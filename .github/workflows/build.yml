@@ -1259,6 +1259,9 @@ jobs:
     - name: Evaluate CQL Query 1 - Blazectl
       run: .github/scripts/evaluate-measure-blazectl.sh q1 56
 
+    - name: Evaluate CQL Query 1 - Inline Measure
+      run: .github/scripts/evaluate-measure-inline.sh q1 56
+
     - name: Evaluate CQL Query 1 - Subject List
       run: .github/scripts/evaluate-measure-subject-list.sh q1 56
 
@@ -1764,6 +1767,9 @@ jobs:
 
     - name: Evaluate CQL Query 1 - Blazectl
       run: .github/scripts/evaluate-measure-blazectl.sh q1 56
+
+    - name: Evaluate CQL Query 1 - Inline Measure
+      run: .github/scripts/evaluate-measure-inline.sh q1 56
 
     - name: Evaluate CQL Query 1 - Subject List
       run: .github/scripts/evaluate-measure-subject-list.sh q1 56
