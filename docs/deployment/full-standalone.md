@@ -156,7 +156,7 @@ More in depth information about the nginx configuration can be found in the READ
 
 ### Frontend
 
-The frontend of Blaze runs as separate container. It will talk to the backend directly over HTTP inside the Docker network and to Keycloak over HTTPS. It is stateless and scaled to multiple instances. Scaling the backend in documented [here](./distributed-backend.md).
+The frontend of Blaze runs as separate container. It will talk to the backend directly over HTTP inside the Docker network and to Keycloak over HTTPS. It holds no state except for a cache of the [patient demographics](../frontend.md#home) on its home page, which each instance has for itself, and so can be scaled to multiple instances. Scaling the backend in documented [here](./distributed-backend.md).
 
 ```yaml-vue
 frontend:
@@ -247,6 +247,8 @@ Without login, API requests carry no access token, so the [ingress](#ingress) ca
 #### Frontend
 
 The command `wget` is available in the Blaze frontend image and can be used for implementing a health check on the `/fhir/` path at port 3000. Use the IPv4 address `127.0.0.1` instead of `localhost`, because the frontend listens only on IPv4 by default, while `localhost` may resolve to the IPv6 address `::1` inside the container.
+
+[Without login](#without-login), please use the path `/fhir/_app/version.json` instead. The `/fhir/` path is the home page, so each health check would count as a visit and keep the [patient demographics](../frontend.md#home) updated every hour.
 
 #### Backend
 

@@ -24,7 +24,9 @@ services:
       PROTOCOL_HEADER: "x-forwarded-proto"
       HOST_HEADER: "x-forwarded-host"
     healthcheck:
-      test: [ "CMD", "wget", "--spider", "http://127.0.0.1:3000/fhir/" ]
+      # Without login, requesting the home page would calculate the patient
+      # demographics and so cache those of partially uploaded test data.
+      test: [ "CMD", "wget", "--spider", "http://127.0.0.1:3000/fhir/_app/version.json" ]
       interval: 10s
       timeout: 5s
       retries: 5

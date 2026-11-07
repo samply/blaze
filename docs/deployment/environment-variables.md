@@ -42,6 +42,12 @@ The base URL of the auth provider. For Keycloak that is the realm base URL.
 
 A secret random string that is used to encrypt the session cookie. This should be a minimum of 32 characters, random string. On UNIX systems you can use openssl rand -hex 32 to generate one.
 
+#### `ENABLE_PATIENT_DEMOGRAPHICS` <Badge type="warning" text="Since 1.15.0"/>
+
+Set this to `false` to remove the age pyramid of all patients from the [home page](../frontend.md#home). The frontend sends no `$evaluate-measure` requests then.
+
+**Default:** `true`
+
 #### `PROTOCOL_HEADER` <Badge type="warning" text="Since 0.26"/>
 
 Set this to `x-forwarded-proto` if the frontend is deployed behind a reverse proxy. Without it, the frontend assumes it is accessed via `https`.

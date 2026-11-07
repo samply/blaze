@@ -46,6 +46,7 @@ export const variables = defineEnvVars({
   AUTH_CLIENT_SECRET: optional,
   AUTH_ISSUER: optional,
   AUTH_SECRET: optional,
+  ENABLE_PATIENT_DEMOGRAPHICS: enabledByDefault,
   // no longer supported, only read to warn about it
   ORIGIN: optional
 });

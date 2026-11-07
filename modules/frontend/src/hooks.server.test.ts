@@ -298,6 +298,21 @@ describe('handleFetch test', () => {
     expect(request.headers.get('Authorization')).toBe('Bearer token');
   });
 
+  it('passes the Prefer header on', async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response('ok'));
+    await handleFetch({
+      request: new Request('http://localhost/fhir/Patient', {
+        headers: { Prefer: 'respond-async' }
+      }),
+      fetch,
+      event: fetchEvent({ accessToken: 'token' })
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+
+    const request = fetch.mock.calls[0][0] as Request;
+    expect(request.headers.get('Prefer')).toBe('respond-async');
+  });
+
   // The origin of the backend request is the one the adapter derived for the
   // page request, so swapping exactly that origin keeps the two in step.
   it('swaps the origin of the page request for the backend base URL', async () => {

@@ -121,4 +121,26 @@ serializes the rejection into the streamed chunk, where it surfaces as a generic
 (`modules/rest-api/src/blaze/rest_api/routes.clj`, applied at the root `""` level), so `handleFetch` sees the 401 while
 a redirect can still be acted upon.
 
+### Data calculated in the background
+
+The patient demographics of the home page aren't streamed, because their calculation can take long and would run on
+every visit. Instead, they are evaluated by an [asynchronous](../api.md#asynchronous-requests) `$evaluate-measure`
+request, whose result is held by the cache created by `createAsyncCache` (`src/lib/server/async-cache.ts`). `load` in
+`src/routes/+page.server.ts` asks that cache, which returns the last result, if there is one, and whether a calculation
+is running. While one is running, the page refreshes its data every two seconds.
+
+* The cache is driven only by visits, including those refreshes: a visit finding no result or one that is at least one
+  hour old starts the request, and a visit finding a running request polls its status once. There is no polling loop in
+  the background, because the evaluation can take longer than the access token of the user who started it is valid. So
+  each request uses the token of the user currently visiting the page.
+* If nobody waits for the result, the next visit picks it up. Its age is that of the `MeasureReport`, not the time it was
+  picked up.
+* After a failure, including a cancelled request, the next one starts after five minutes at the earliest. If the backend
+  is temporarily unavailable while polling, the request is kept.
+* The result is shown to all users. That's fine, because Blaze doesn't restrict the data by user. `load` awaits
+  `$totals` with the token of the visiting user first, so nobody sees the cached result without a valid token.
+* Each evaluation creates an asynchronous interaction job, which shows up in the job list of the admin section.
+* Each instance of the frontend has its own cache, so the age shown can differ between instances.
+* Without login, a health check on the home page counts as a visit. Use `/fhir/_app/version.json` instead.
+
 [1]: <https://www.better-auth.com>

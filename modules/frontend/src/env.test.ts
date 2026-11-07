@@ -55,6 +55,14 @@ describe('variables test', () => {
     expect(variables.ENABLE_AUTH.public).toBe(true);
   });
 
+  it('enables the patient demographics by default', () => {
+    expect(validate('ENABLE_PATIENT_DEMOGRAPHICS', undefined)).toStrictEqual({ value: true });
+  });
+
+  it('accepts false for ENABLE_PATIENT_DEMOGRAPHICS', () => {
+    expect(validate('ENABLE_PATIENT_DEMOGRAPHICS', 'false')).toStrictEqual({ value: false });
+  });
+
   it('lets ORIGIN unset', () => {
     expect(validate('ORIGIN', undefined)).toStrictEqual({ value: '' });
   });

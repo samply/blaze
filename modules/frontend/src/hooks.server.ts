@@ -184,6 +184,12 @@ export const handleFetch: HandleFetch = async ({ request, fetch, event }) => {
     headers['Content-Type'] = contentType;
   }
 
+  const prefer = request.headers.get('prefer');
+
+  if (prefer) {
+    headers['Prefer'] = prefer;
+  }
+
   request = new Request(translateUrl(url), {
     body: request.body,
     credentials: 'omit',
