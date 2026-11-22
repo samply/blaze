@@ -1,9 +1,16 @@
 services:
   keycloak:
     image: "quay.io/keycloak/keycloak:26.4.2@sha256:3617b09bb4b7510a8d8d9b9fc5707399e2d70688dbcc2f8fb013a144829be1b9"
-    command: "start-dev --import-realm --health-enabled=true"
+    # reachable as keycloak.localhost:8090 from the containers (network alias)
+    # and from the host (curl resolves *.localhost to the loopback address), so
+    # all tokens get the same issuer
+    command: "start-dev --import-realm --health-enabled=true --http-port=8090"
     ports:
-    - "8090:8080"
+    - "8090:8090"
+    networks:
+      default:
+        aliases:
+        - "keycloak.localhost"
     volumes:
     - "${GITHUB_WORKSPACE}/.github/openid-auth-test/realm:/opt/keycloak/data/import"
     healthcheck:
@@ -23,7 +30,7 @@ services:
       DB_BLOCK_CACHE_SIZE: "2048"
       DB_SCALE_FACTOR: "2"
       EXTERN_TERMINOLOGY_SERVICE_URL: "http://terminology-server:8080/fhir"
-      EXTERN_TERMINOLOGY_SERVICE_OPENID_PROVIDER_URL: "http://keycloak:8080/realms/blaze"
+      EXTERN_TERMINOLOGY_SERVICE_OPENID_PROVIDER_URL: "http://keycloak.localhost:8090/realms/blaze"
       EXTERN_TERMINOLOGY_SERVICE_OPENID_CLIENT_ID: "account"
       EXTERN_TERMINOLOGY_SERVICE_OPENID_CLIENT_SECRET: "e11a3a8e-6e24-4f9d-b914-da7619e8b31f"
       LOG_LEVEL: "debug"
@@ -52,7 +59,9 @@ services:
       ENABLE_TERMINOLOGY_LOINC: "true"
       ENABLE_TERMINOLOGY_SNOMED_CT: "true"
       SNOMED_CT_RELEASE_PATH: "/app/sct-release"
-      OPENID_PROVIDER_URL: "http://keycloak:8080/realms/blaze"
+      OPENID_PROVIDER_URL: "http://keycloak.localhost:8090/realms/blaze"
+      OPENID_PROVIDER_ISSUER: "http://keycloak.localhost:8090/realms/blaze"
+      OPENID_AUDIENCE: "account"
       LOG_LEVEL: "debug"
     ports:
     - "8081:8081"
