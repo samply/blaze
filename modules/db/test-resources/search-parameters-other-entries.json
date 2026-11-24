@@ -1,0 +1,28 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "OperationOutcome",
+        "issue": []
+      }
+    },
+    {
+      "fullUrl": "url-113512"
+    },
+    {
+      "resource": {
+        "resourceType": "SearchParameter",
+        "url": "url-113427",
+        "name": "issued",
+        "code": "issued",
+        "base": [
+          "Observation"
+        ],
+        "type": "date",
+        "expression": "Observation.issued"
+      }
+    }
+  ]
+}

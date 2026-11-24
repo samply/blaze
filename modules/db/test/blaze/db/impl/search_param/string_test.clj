@@ -4,6 +4,8 @@
    [blaze.byte-buffer :as bb]
    [blaze.byte-string-spec]
    [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.index.index-handle-test-util :as ih-tu]
+   [blaze.db.impl.index.resource-search-param-value :as r-sp-v]
    [blaze.db.impl.index.resource-search-param-value-test-util :as r-sp-v-tu]
    [blaze.db.impl.index.search-param-value-resource-test-util :as sp-vr-tu]
    [blaze.db.impl.protocols :as p]
@@ -14,7 +16,7 @@
    [blaze.db.impl.search-param.util :as u]
    [blaze.db.search-param-registry :as sr]
    [blaze.db.search-param-registry-spec]
-   [blaze.db.test-util :as dtu]
+   [blaze.db.test-util :as dtu :refer [with-db with-system-data]]
    [blaze.fhir-path :as fhir-path]
    [blaze.fhir.hash :as hash]
    [blaze.fhir.hash-spec]
@@ -26,6 +28,7 @@
    [juxt.iota :refer [given]]
    [taoensso.timbre :as log]))
 
+(set! *warn-on-reflection* true)
 (st/instrument)
 (log/set-min-level! :trace)
 
@@ -208,3 +211,77 @@
               (phonetic-param search-param-registry) "text")
         ::anom/category := ::anom/unsupported
         ::anom/message := "Unsupported modifier `text` on search parameter `phonetic`."))))
+
+(deftest index-handles-test
+  (with-system-data [{:blaze.db/keys [node] search-param-registry ::dtu/search-param-registry} dtu/config]
+    [[[:put {:fhir/type :fhir/Patient :id "0"
+             :name [#fhir/HumanName{:family #fhir/string "ab"}
+                    #fhir/HumanName{:family #fhir/string "abc"}]}]
+      [:put {:fhir/type :fhir/Patient :id "1"
+             :name [#fhir/HumanName{:family #fhir/string "b"}]}]
+      [:put {:fhir/type :fhir/Patient :id "2"
+             :name [#fhir/HumanName{:family #fhir/string "abb"}]}]]]
+
+    (let [search-param (sr/get search-param-registry "family" "Patient")
+          patient-tid (codec/tid "Patient")]
+      (with-db [db node]
+        (let [version-ids
+              (fn
+                ([values]
+                 (ih-tu/version-ids
+                  (search-param/index-handles
+                   search-param db patient-tid nil
+                   (search-param/compile-values search-param nil values))))
+                ([values start-id]
+                 (ih-tu/version-ids
+                  (search-param/index-handles
+                   search-param db patient-tid nil
+                   (search-param/compile-values search-param nil values)
+                   start-id))))]
+          (testing "a version with several matching values is returned once"
+            (is (= ["0" "2"] (version-ids ["a"])))
+
+            (testing "starting at a result returns the remaining results"
+              (is (= ["0" "2"] (version-ids ["a"] "0")))
+              (is (= ["2"] (version-ids ["a"] "2")))))
+
+          (testing "overlapping values"
+            (is (= ["0" "2"] (version-ids ["a" "ab"]))))
+
+          (testing "disjoint values"
+            (is (= ["0" "2" "1"] (version-ids ["b" "a"])))
+
+            (testing "starting at the last result"
+              (is (= ["1"] (version-ids ["b" "a"] "1"))))))))))
+
+;; Account.name is a string with at most one value, Location.address an Address
+;; with at most one value, but several indexed strings. The city of location 1
+;; sorts between the strings of location 0.
+(deftest single-value-index-handles-test
+  (with-system-data [{:blaze.db/keys [node] search-param-registry ::dtu/search-param-registry} dtu/config]
+    [[[:put {:fhir/type :fhir/Account :id "0" :name #fhir/string "foo 0"}]
+      [:put {:fhir/type :fhir/Account :id "1" :name #fhir/string "foo 1"}]
+      [:put {:fhir/type :fhir/Location :id "0"
+             :address #fhir/Address{:line [#fhir/string "foo street"]
+                                    :city #fhir/string "foo city"}}]
+      [:put {:fhir/type :fhir/Location :id "1"
+             :address #fhir/Address{:city #fhir/string "foo d"}}]]]
+
+    (with-db [db node]
+      (testing "the values of versions with at most one value aren't walked"
+        (with-redefs [r-sp-v/first-value-filter
+                      (fn [& _] (throw (Exception. "walk-143015")))]
+          (let [search-param (sr/get search-param-registry "name" "Account")
+                compiled-values (search-param/compile-values search-param nil ["foo"])
+                tid (codec/tid "Account")]
+            (is (= ["0" "1"] (ih-tu/version-ids (search-param/index-handles search-param db tid nil compiled-values))))
+            (is (= ["1"] (ih-tu/version-ids (search-param/index-handles search-param db tid nil compiled-values "1"))))
+
+            (testing "starting at a missing resource returns no results"
+              (is (empty? (ih-tu/version-ids (search-param/index-handles search-param db tid nil compiled-values "2"))))))))
+
+      (testing "a version with one value but several indexed strings is returned once"
+        (let [search-param (sr/get search-param-registry "address" "Location")
+              compiled-values (search-param/compile-values search-param nil ["foo"])
+              tid (codec/tid "Location")]
+          (is (= ["0" "1"] (ih-tu/version-ids (search-param/index-handles search-param db tid nil compiled-values)))))))))

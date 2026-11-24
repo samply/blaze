@@ -4,16 +4,21 @@
    [blaze.byte-string :as bs :refer [byte-string?]]
    [blaze.byte-string-spec]
    [blaze.coll.core-spec]
+   [blaze.coll.spec :as cs]
    [blaze.db.impl.codec-spec]
+   [blaze.db.impl.index :as-alias index]
+   [blaze.db.impl.index.index-handle.spec]
    [blaze.db.impl.index.search-param-value-resource :as sp-vr]
    [blaze.db.impl.iterators-spec]
    [blaze.db.kv.spec]
    [blaze.fhir.hash.spec]
    [clojure.spec.alpha :as s]
-   [cognitect.anomalies :as anom]))
+   [cognitect.anomalies :as anom])
+  (:import
+   [blaze.db.impl.index SingleVersionId]))
 
-(s/fdef sp-vr/keys
-  :args (s/cat :snapshot :blaze.db.kv/snapshot :start-key byte-string?))
+(defn- single-version-id? [x]
+  (instance? SingleVersionId x))
 
 (s/fdef sp-vr/by-id-grouper
   :args (s/cat :rf ifn?)
@@ -24,17 +29,38 @@
                       :c-hash :blaze.db/c-hash
                       :tid :blaze.db/tid
                       :prefix-length nat-int?
-                      :start-value byte-string?
-                      :start-id (s/? :blaze.resource/id))
+                      :start-value byte-string?)
                (fn [{:keys [prefix-length start-value]}]
-                 (<= prefix-length (bs/size start-value)))))
+                 (<= prefix-length (bs/size start-value))))
+  :ret (cs/coll-of ::index/handle))
 
-(s/fdef sp-vr/encode-seek-key
-  :args (s/cat :c-hash :blaze.db/c-hash
+(s/fdef sp-vr/index-handles-full-value
+  :args (s/cat :snapshot :blaze.db.kv/snapshot
+               :c-hash :blaze.db/c-hash
                :tid :blaze.db/tid
-               :more (s/? (s/cat :value byte-string?
-                                 :id (s/? :blaze.resource/id))))
+               :value byte-string?
+               :start (s/? (s/cat :start-id :blaze.resource/id
+                                  :start-hash :blaze.resource/hash)))
+  :ret (cs/coll-of ::index/handle))
+
+(s/fdef sp-vr/without-hash-prefix
+  :args (s/cat :key byte-string?)
   :ret byte-string?)
+
+(s/fdef sp-vr/all-keys
+  :args (s/cat :snapshot :blaze.db.kv/snapshot
+               :c-hash :blaze.db/c-hash
+               :tid :blaze.db/tid
+               :start (s/? (s/cat :start-value byte-string?
+                                  :start-id :blaze.resource/id
+                                  :start-hash :blaze.resource/hash)))
+  :ret (cs/coll-of (s/tuple byte-string? single-version-id?)))
+
+(s/fdef sp-vr/all-keys-prev
+  :args (s/cat :snapshot :blaze.db.kv/snapshot
+               :c-hash :blaze.db/c-hash
+               :tid :blaze.db/tid)
+  :ret (cs/coll-of (s/tuple byte-string? single-version-id?)))
 
 (s/fdef sp-vr/index-entry
   :args (s/cat :c-hash :blaze.db/c-hash

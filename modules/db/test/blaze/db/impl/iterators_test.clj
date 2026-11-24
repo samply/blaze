@@ -81,6 +81,94 @@
                   +
                   [1 2])))))))
 
+(defn- walk-decision
+  "Keeps the input at a key with the second byte 0x03, drops it at a key with
+  the second byte 0x02 and walks on otherwise."
+  [key-buf _]
+  (case (long (bb/get-byte! key-buf 1))
+    3 true
+    2 false
+    nil))
+
+(defn- byte-string-encoder [target-buf input]
+  (let [bytes (bs/to-byte-array input)
+        buf (if (< (bb/capacity target-buf) (alength bytes))
+              (bb/allocate (alength bytes))
+              target-buf)]
+    (bb/put-byte-array! buf bytes)))
+
+(deftest walk-filter-test
+  (with-system [{kv-store ::kv/mem} config]
+    (kv/put! kv-store (mapv #(vector :default % bytes/empty)
+                            [(ba 0x00 0x01)
+                             (ba 0x00 0x02)
+                             (ba 0x00 0x03)
+                             (ba 0x01 0x01)
+                             (bytes-of large-size 0x04)]))
+
+    (with-open [snapshot (kv/new-snapshot kv-store)]
+      (let [walk-filter (i/walk-filter snapshot :default byte-string-encoder
+                                       (constantly 1) walk-decision)]
+        (testing "the first decision counts"
+          (is (= [#blaze/byte-string"0003"]
+                 (into [] walk-filter [#blaze/byte-string"00"
+                                       #blaze/byte-string"0003"]))))
+
+        (testing "inputs whose walk ends undecided are kept"
+          (is (= [#blaze/byte-string"01" #blaze/byte-string"02"]
+                 (into [] walk-filter [#blaze/byte-string"01"
+                                       #blaze/byte-string"02"]))))
+
+        (testing "keys and targets which need enlarged byte buffers"
+          (is (= [#blaze/byte-string"04"]
+                 (into [] walk-filter [(bs/from-byte-array (bytes-of larger-size 0x00))
+                                       #blaze/byte-string"04"]))))))))
+
+(defn- value-walk-decision
+  "Keeps the input at a key with the second byte `value`, ends the walk at a key
+  with a larger second byte and walks on otherwise."
+  [key-buf _ value]
+  (let [b (long (bb/get-byte! key-buf 1))]
+    (cond
+      (= (long value) b) true
+      (< (long value) b) false)))
+
+(defn- value-walk-filter [snapshot values]
+  (i/value-walk-filter snapshot :default
+                       (fn [target-buf input _]
+                         (byte-string-encoder target-buf input))
+                       (constantly 1) value-walk-decision values))
+
+(deftest value-walk-filter-test
+  (with-system [{kv-store ::kv/mem} config]
+    (kv/put! kv-store (mapv #(vector :default % bytes/empty)
+                            [(ba 0x00 0x01)
+                             (ba 0x00 0x02)
+                             (ba 0x00 0x03)
+                             (ba 0x01 0x01)
+                             (bytes-of large-size 0x04)]))
+
+    (with-open [snapshot (kv/new-snapshot kv-store)]
+      (testing "walks on until a decision"
+        (is (= [#blaze/byte-string"00"]
+               (into [] (value-walk-filter snapshot [3])
+                     [#blaze/byte-string"00" #blaze/byte-string"01"]))))
+
+      (testing "inputs whose walks end undecided are dropped"
+        (is (empty? (into [] (value-walk-filter snapshot [5])
+                          [#blaze/byte-string"00"]))))
+
+      (testing "a walk of one of the values keeping the input is enough"
+        (is (= [#blaze/byte-string"00"]
+               (into [] (value-walk-filter snapshot [0 3])
+                     [#blaze/byte-string"00"]))))
+
+      (testing "keys and targets which need enlarged byte buffers"
+        (is (= [(bs/from-byte-array (bytes-of larger-size 0x00))]
+               (into [] (value-walk-filter snapshot [3])
+                     [(bs/from-byte-array (bytes-of larger-size 0x00))
+                      #blaze/byte-string"04"])))))))
+
 (defn vec-from-iter [coll]
   (let [iter (.iterator ^Iterable coll)]
     (loop [res []]
@@ -223,6 +311,41 @@
           (is (= #blaze/byte-string"0100" (.next ^Iterator iter)))
           (is (thrown? Exception (.close ^AutoCloseable iter)))
           (is (zero? (dtu/num-borrowed-iterators {:snapshot snapshot}))))))))
+
+(deftest prefix-keys-xf-other-start-key-test
+  (with-system [{kv-store ::kv/mem} config]
+    (kv/put!
+     kv-store
+     [[:default (ba 0x01 0x00) bytes/empty]
+      [:default (ba 0x01 0x01) bytes/empty]
+      [:default (ba 0x01 0x02) bytes/empty]
+      [:default (ba 0x02 0x00) bytes/empty]])
+
+    (with-open [snapshot (kv/new-snapshot kv-store)]
+      (testing "starts at the start key if it exists"
+        (let [keys (i/prefix-keys-xf snapshot :default (map bs/from-byte-buffer!)
+                                     1 #blaze/byte-string"0101"
+                                     #blaze/byte-string"0100")]
+          (is (= [#blaze/byte-string"0101" #blaze/byte-string"0102"]
+                 (vec keys)
+                 (vec-from-iter keys)))))
+
+      (testing "starts at the other start key if the start key doesn't exist"
+        (let [keys (i/prefix-keys-xf snapshot :default (map bs/from-byte-buffer!)
+                                     1 #blaze/byte-string"010101"
+                                     #blaze/byte-string"0100")]
+          (is (= [#blaze/byte-string"0100" #blaze/byte-string"0101"
+                  #blaze/byte-string"0102"]
+                 (vec keys)
+                 (vec-from-iter keys)))))
+
+      (testing "starts at the other start key if no key is at or past the start key"
+        (let [keys (i/prefix-keys-xf snapshot :default (map bs/from-byte-buffer!)
+                                     1 #blaze/byte-string"0201"
+                                     #blaze/byte-string"0200")]
+          (is (= [#blaze/byte-string"0200"]
+                 (vec keys)
+                 (vec-from-iter keys))))))))
 
 (deftest prefix-keys-prev-xf-test
   (with-system [{kv-store ::kv/mem} config]

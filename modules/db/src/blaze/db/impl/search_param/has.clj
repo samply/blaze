@@ -72,7 +72,7 @@
    (sorted-set-by ResourceHandle/ID_CMP)
    (comp (u/resource-handle-xf db join-tid)
          (mapcat (partial resolve-resource-handles db chain-search-param tid)))
-   (p/-index-handles search-param db join-tid nil value)))
+   (p/-index-handles search-param db join-tid nil [value])))
 
 ;; TODO: make this cache public and configurable?
 (def ^:private ^Cache resource-handles-cache
@@ -94,6 +94,20 @@
 (defn- matches?
   [db {:keys [tid] :as resource-handle} values]
   (some #(contains? (resource-handles db tid %) resource-handle) values))
+
+(defn- index-handles
+  "Returns a reducible collection of index handles of resources of type `tid`
+  referenced by resources matching `compiled-value`, ordered by id, starting
+  with `start-id` (optional)."
+  ([db tid compiled-value]
+   (coll/eduction
+    (map ih/from-resource-handle)
+    (resource-handles db tid compiled-value)))
+  ([db tid compiled-value start-id]
+   (coll/eduction
+    (comp (drop-lesser-ids start-id)
+          (map ih/from-resource-handle))
+    (resource-handles db tid compiled-value))))
 
 (defrecord SearchParamHas [index name type code]
   p/SearchParam
@@ -118,16 +132,12 @@
   (-ordered-index-handles [_ _ _ _ _ _]
     (ba/unsupported))
 
-  (-index-handles [_ db tid _ compiled-value]
-    (coll/eduction
-     (map ih/from-resource-handle)
-     (resource-handles db tid compiled-value)))
+  (-index-handles [_ db tid _ compiled-values]
+    (u/per-value-index-handles (partial index-handles db tid) compiled-values))
 
-  (-index-handles [_ db tid _ compiled-value start-id]
-    (coll/eduction
-     (comp (drop-lesser-ids start-id)
-           (map ih/from-resource-handle))
-     (resource-handles db tid compiled-value)))
+  (-index-handles [_ db tid _ compiled-values start-id]
+    (u/per-value-index-handles db tid (partial index-handles db tid)
+                               compiled-values start-id))
 
   (-supports-ordered-compartment-index-handles [_ _ _]
     false)

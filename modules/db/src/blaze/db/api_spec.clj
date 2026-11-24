@@ -197,7 +197,7 @@
 
 (s/fdef d/explain-query
   :args (s/cat :db :blaze.db/db :query :blaze.db/query)
-  :ret :blaze.db.query/plan)
+  :ret (s/or :plan :blaze.db.query/plan :anomaly ::anom/anomaly))
 
 (s/fdef d/query-clauses
   :args (s/cat :query :blaze.db/query)

@@ -123,9 +123,13 @@
 
     Returns an anomaly on errors.")
   (-index-handles
-    [search-param db tid modifier compiled-value]
-    [search-param db tid modifier compiled-value start-id]
-    "Returns a reducible collection of unordered index handles.")
+    [search-param db tid modifier compiled-values]
+    [search-param db tid modifier compiled-values start-id]
+    "Returns a reducible collection of unordered index handles of the versions
+    satisfying at least one of `compiled-values`, starting at the resource with
+    `start-id` (optional).
+
+    Each version is held by at most one index handle.")
   (-supports-ordered-index-handles
     [search-param db tid modifier compiled-values]
     "Returns true if `search-param` supports ordered index handles.")
@@ -152,7 +156,10 @@
     [search-param db modifier values compiled-values]
     "Returns a transducer that will be applied on every matching resource-handle
      at the end of the query execution. Can also be used to finally remove
-     unwanted matches.")
+     unwanted matches.
+
+     Returns nil if the matches need no postprocessing, so that the query
+     skips this step.")
   (-compartment-ids [_ resolver resource])
   (-index-values [_ resolver resource])
   (-index-value-compiler [_]))

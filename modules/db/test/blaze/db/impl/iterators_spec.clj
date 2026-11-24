@@ -36,6 +36,17 @@
                :values (s/coll-of some? :min-count 1))
   :ret fn?)
 
+(s/fdef i/walk-filter
+  :args (s/cat :snapshot :blaze.db.kv/snapshot :column-family simple-keyword?
+               :encode fn? :prefix-length fn? :decide fn?)
+  :ret fn?)
+
+(s/fdef i/value-walk-filter
+  :args (s/cat :snapshot :blaze.db.kv/snapshot :column-family simple-keyword?
+               :encode fn? :prefix-length fn? :decide fn?
+               :values (s/coll-of some? :min-count 1))
+  :ret fn?)
+
 (s/fdef i/target-length-matcher
   :args (s/cat :matches? fn?)
   :ret fn?)
@@ -53,7 +64,8 @@
 (s/fdef i/prefix-keys-xf
   :args (s/and (s/cat :snapshot :blaze.db.kv/snapshot
                       :column-family simple-keyword? :xform fn?
-                      :prefix-length nat-int? :start-key byte-string?)
+                      :prefix-length nat-int? :start-key byte-string?
+                      :other-start-key (s/? byte-string?))
                (fn [{:keys [prefix-length start-key]}]
                  (<= prefix-length (bs/size start-key))))
   :ret (cs/coll-of some?))

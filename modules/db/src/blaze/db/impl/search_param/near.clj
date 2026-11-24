@@ -110,6 +110,20 @@
                            :system #fhir/uri "http://unitsofmeasure.org"
                            :code #fhir/code "m"})}))
 
+(defn- index-handles
+  "Returns a reducible collection of index handles of all resources of type
+  `tid` near `compiled-value`, starting with `start-id` (optional)."
+  ([search-param db tid modifier compiled-value]
+   (coll/eduction
+    (comp (p/-matcher search-param db modifier [compiled-value])
+          (map ih/from-resource-handle))
+    (p/-type-list db tid)))
+  ([search-param db tid modifier compiled-value start-id]
+   (coll/eduction
+    (comp (p/-matcher search-param db modifier [compiled-value])
+          (map ih/from-resource-handle))
+    (p/-type-list db tid start-id))))
+
 (defrecord SearchParamNear [name type code]
   p/SearchParam
   (-validate-modifier [_ modifier]
@@ -132,27 +146,24 @@
 
   (-ordered-index-handles [search-param db tid modifier compiled-values]
     (if (= 1 (count compiled-values))
-      (p/-index-handles search-param db tid modifier (first compiled-values))
-      (let [index-handles #(p/-index-handles search-param db tid modifier %)]
+      (p/-index-handles search-param db tid modifier compiled-values)
+      (let [index-handles #(p/-index-handles search-param db tid modifier [%])]
         (u/union-index-handles (map index-handles compiled-values)))))
 
   (-ordered-index-handles [search-param db tid modifier compiled-values start-id]
     (if (= 1 (count compiled-values))
-      (p/-index-handles search-param db tid modifier (first compiled-values) start-id)
-      (let [index-handles #(p/-index-handles search-param db tid modifier % start-id)]
+      (p/-index-handles search-param db tid modifier compiled-values start-id)
+      (let [index-handles #(p/-index-handles search-param db tid modifier [%] start-id)]
         (u/union-index-handles (map index-handles compiled-values)))))
 
-  (-index-handles [search-param db tid modifier compiled-value]
-    (coll/eduction
-     (comp (p/-matcher search-param db modifier [compiled-value])
-           (map ih/from-resource-handle))
-     (p/-type-list db tid)))
+  (-index-handles [search-param db tid modifier compiled-values]
+    (u/per-value-index-handles
+     (partial index-handles search-param db tid modifier) compiled-values))
 
-  (-index-handles [search-param db tid modifier compiled-value start-id]
-    (coll/eduction
-     (comp (p/-matcher search-param db modifier [compiled-value])
-           (map ih/from-resource-handle))
-     (p/-type-list db tid start-id)))
+  (-index-handles [search-param db tid modifier compiled-values start-id]
+    (u/per-value-index-handles
+     db tid (partial index-handles search-param db tid modifier)
+     compiled-values start-id))
 
   (-supports-ordered-compartment-index-handles [_ _ _]
     false)

@@ -1,0 +1,32 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "SearchParameter",
+        "url": "url-104637",
+        "name": "custom-104637",
+        "code": "custom-104637",
+        "base": [
+          "Resource"
+        ],
+        "type": "uri",
+        "expression": "Resource.meta.source"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "SearchParameter",
+        "url": "url-152331",
+        "name": "custom-104637",
+        "code": "custom-104637",
+        "base": [
+          "Observation"
+        ],
+        "type": "token",
+        "expression": "Observation.meta.tag"
+      }
+    }
+  ]
+}

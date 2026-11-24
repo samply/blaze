@@ -49,11 +49,11 @@
   (-ordered-index-handles [_ _ _ _ _ _]
     (ba/unsupported))
 
-  (-index-handles [_ db tid _ compiled-value]
-    (spq/index-handles db c-hash tid prefix-length compiled-value))
+  (-index-handles [_ db tid _ compiled-values]
+    (spq/index-handles db c-hash tid prefix-length compiled-values))
 
-  (-index-handles [_ db tid _ compiled-value start-id]
-    (spq/index-handles db c-hash tid prefix-length compiled-value start-id))
+  (-index-handles [_ db tid _ compiled-values start-id]
+    (spq/index-handles db c-hash tid prefix-length compiled-values start-id))
 
   (-supports-ordered-compartment-index-handles [_ _ _]
     false)

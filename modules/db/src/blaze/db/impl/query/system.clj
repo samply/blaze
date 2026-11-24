@@ -1,5 +1,6 @@
 (ns blaze.db.impl.query.system
   (:require
+   [blaze.anomaly :as ba :refer [when-ok]]
    [blaze.async.comp :as ac :refer [do-sync]]
    [blaze.coll.core :as coll]
    [blaze.db.impl.codec :as codec]
@@ -13,8 +14,17 @@
 (defn- type-query-total [db clauses tid]
   (index/type-query-total db tid (:search-clauses clauses)))
 
-(defn- type-queries [db clauses]
-  (mapcat #(index/type-query db % clauses)))
+(defn- type-queries
+  "Returns a vector of the results of the type queries with `clauses` for each
+  of `tids` or the first anomaly of one of them.
+
+  A type query returns an anomaly if no plan can be made for it."
+  [db clauses tids]
+  (transduce
+   (comp (map #(index/type-query db % clauses))
+         (halt-when ba/anomaly?))
+   conj
+   tids))
 
 (defn- tid-lt
   "Returns true if `tid` comes before `start-tid` in the order of the
@@ -31,7 +41,8 @@
       (do-sync [_ (ac/all-of futures)]
         (transduce (map ac/join) + futures))))
   (-execute [_ db]
-    (coll/eduction (type-queries db clauses) tids))
+    (when-ok [results (type-queries db clauses tids)]
+      (coll/eduction cat results)))
   (-execute [_ db start-type start-id]
     (let [start-tid (codec/tid start-type)
           [tid & tids] (drop-while (partial tid-lt start-tid) tids)]
@@ -39,13 +50,13 @@
         (nil? tid) []
 
         (= start-tid tid)
-        (coll/eduction
-         cat
-         [(index/type-query db tid clauses start-id)
-          (coll/eduction (type-queries db clauses) tids)])
+        (when-ok [start-result (index/type-query db tid clauses start-id)
+                  results (type-queries db clauses tids)]
+          (coll/eduction cat (cons start-result results)))
 
         :else
-        (coll/eduction (type-queries db clauses) (cons tid tids)))))
+        (when-ok [results (type-queries db clauses (cons tid tids))]
+          (coll/eduction cat results)))))
   (-query-clauses [_]
     (qu/decode-clauses clauses))
   (-query-plan [_ _]

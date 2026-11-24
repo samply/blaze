@@ -1,14 +1,13 @@
 (ns blaze.db.impl.search-param.string
   (:require
    [blaze.anomaly :as ba :refer [when-ok]]
-   [blaze.byte-string :as bs]
    [blaze.coll.core :as coll]
    [blaze.db.impl.codec :as codec]
    [blaze.db.impl.index.resource-search-param-value :as r-sp-v]
-   [blaze.db.impl.index.search-param-value-resource :as sp-vr]
    [blaze.db.impl.protocols :as p]
    [blaze.db.impl.search-param.core :as sc]
    [blaze.db.impl.search-param.util :as u]
+   [blaze.db.impl.search-param.value-scan :as vs]
    [blaze.fhir-path :as fhir-path]
    [clojure.string :as str]
    [taoensso.timbre :as log]))
@@ -54,26 +53,17 @@
   [url value]
   (log/warn (u/format-skip-indexing-msg value url "string")))
 
-(defn- resource-value
-  "Returns the value of the resource with `tid` and `id` according to the
-  search parameter with `c-hash`."
-  {:arglists '([db c-hash tid id])}
-  [{:keys [snapshot] :as db} c-hash tid id]
-  (r-sp-v/next-value snapshot (p/-resource-handle db tid id) c-hash))
+(def ^:private multi-entry-types
+  "The types of elements whose values have several index entries."
+  #{"Address" "HumanName"})
 
-(defn- index-handles
-  "Returns a reducible collection of index handles starting at `start-id`
-  (optional)."
-  {:arglists '([db c-hash tid value] [db c-hash tid value start-id])}
-  ([{:keys [snapshot]} c-hash tid value]
-   (sp-vr/index-handles snapshot c-hash tid (bs/size value) value))
-  ([{:keys [snapshot] :as db} c-hash tid _value start-id]
-   (let [start-value (resource-value db c-hash tid start-id)]
-     (assert start-value)
-     (sp-vr/index-handles snapshot c-hash tid (bs/size start-value) start-value
-                          start-id))))
+(defn- value-range
+  "Returns the range of all values starting with `value`."
+  [value]
+  {:start value :end (vs/prefix-end value)})
 
-(defrecord SearchParamString [name type base code c-hash expression normalize]
+(defrecord SearchParamString [name type base code c-hash expression normalize
+                              single-value-tids]
   p/SearchParam
   (-validate-modifier [_ modifier]
     (some->> modifier (u/modifier-anom #{"contains" "exact" "missing" "text"} code)))
@@ -93,11 +83,13 @@
   (-ordered-index-handles [_ _ _ _ _ _]
     (ba/unsupported))
 
-  (-index-handles [_ db tid _ compiled-value]
-    (index-handles db c-hash tid compiled-value))
+  (-index-handles [_ db tid _ compiled-values]
+    (vs/value-scan single-value-tids db c-hash tid
+                   (mapv value-range compiled-values)))
 
-  (-index-handles [_ db tid _ compiled-value start-id]
-    (index-handles db c-hash tid compiled-value start-id))
+  (-index-handles [_ db tid _ compiled-values start-id]
+    (vs/value-scan single-value-tids db c-hash tid
+                   (mapv value-range compiled-values) start-id))
 
   (-supports-ordered-compartment-index-handles [_ _ _]
     false)
@@ -125,11 +117,13 @@
     (mapcat (partial index-entries normalize))))
 
 (defmethod sc/search-param "string"
-  [_ {:keys [name url type base code expression]}]
+  [{:keys [single-value-tids]} {:keys [name url type base code expression]}]
   (if expression
-    (when-ok [expression (u/compile-expression expression)]
+    (when-ok [form (fhir-path/parse expression)
+              expression (fhir-path/compile form)]
       (->SearchParamString name type base code (codec/c-hash code) expression
                            (if (str/ends-with? url "phonetic")
                              u/soundex
-                             normalize-string)))
+                             normalize-string)
+                           (single-value-tids form multi-entry-types)))
     (ba/unsupported (u/missing-expression-msg url))))

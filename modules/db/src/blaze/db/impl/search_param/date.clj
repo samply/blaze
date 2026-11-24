@@ -8,11 +8,13 @@
    [blaze.db.impl.index.index-handle :as ih]
    [blaze.db.impl.index.resource-search-param-value :as r-sp-v]
    [blaze.db.impl.index.search-param-value-resource :as sp-vr]
+   [blaze.db.impl.index.single-version-id :as svi]
    [blaze.db.impl.index.t-by-instant :as t-by-instant]
    [blaze.db.impl.index.type-as-of :as tao]
    [blaze.db.impl.protocols :as p]
    [blaze.db.impl.search-param.core :as sc]
    [blaze.db.impl.search-param.util :as u]
+   [blaze.db.impl.search-param.value-scan :as vs]
    [blaze.fhir-path :as fhir-path]
    [blaze.fhir.spec.type.system :as system]
    [cognitect.anomalies :as anom]
@@ -50,29 +52,15 @@
   [url value]
   (log/warn (u/format-skip-indexing-msg value url "date")))
 
-(defn- resource-value
-  "Returns the value of the resource with `tid` and `id` according to the
-  search parameter with `c-hash`."
-  {:arglists '([db c-hash tid id])}
-  [{:keys [snapshot] :as db} c-hash tid id]
-  (r-sp-v/next-value snapshot (p/-resource-handle db tid id) c-hash))
-
 (defn- all-keys
   "Returns a reducible collection of `[value single-version-id]` tuples of the
-  whole range prefixed with `c-hash` and `tid` starting with `start-id`
-  (optional)."
-  ([{:keys [snapshot]} c-hash tid]
-   (sp-vr/all-keys snapshot c-hash tid))
-  ([{:keys [snapshot] :as db} c-hash tid start-id]
-   (let [start-value (resource-value db c-hash tid start-id)]
-     (sp-vr/all-keys snapshot c-hash tid start-value start-id))))
+  whole range prefixed with `c-hash` and `tid`."
+  [{:keys [snapshot]} c-hash tid]
+  (sp-vr/all-keys snapshot c-hash tid))
 
 (defn- all-keys-prev
-  ([{:keys [snapshot]} c-hash tid]
-   (sp-vr/all-keys-prev snapshot c-hash tid))
-  ([{:keys [snapshot] :as db} c-hash tid start-id]
-   (sp-vr/all-keys-prev snapshot c-hash tid (resource-value db c-hash tid start-id)
-                        start-id)))
+  [{:keys [snapshot]} c-hash tid]
+  (sp-vr/all-keys-prev snapshot c-hash tid))
 
 (def ^:private drop-value
   (map #(nth % 1)))
@@ -84,100 +72,14 @@
   (and (bs/<= param-lb (codec-date/lower-bound-bytes value))
        (bs/<= (codec-date/upper-bound-bytes value) param-ub)))
 
-(defn- eq-filter [param-ub]
-  (filter
-   (fn [[value]]
-     (bs/<= (codec-date/upper-bound-bytes value) param-ub))))
-
-(defn- eq-stop [param-ub]
-  (take-while
-   (fn [[value]]
-     (not (bs/< param-ub (codec-date/lower-bound-bytes value))))))
-
-(defn- eq-handles
-  "Returns a reducible collection of index handles of all keys were the
-  parameter value interval `[param-lb param-ub]` fully contains the resource
-  value interval starting at `start-id` (optional)."
-  ([{:keys [snapshot]} c-hash tid param-lb param-ub]
-   (coll/eduction
-    (comp (eq-stop param-ub)
-          (eq-filter param-ub)
-          drop-value
-          u/by-id-grouper)
-    (sp-vr/prefix-keys-value snapshot c-hash tid param-lb)))
-  ([db c-hash tid _param-lb param-ub start-id]
-   (coll/eduction
-    (comp (eq-stop param-ub)
-          (eq-filter param-ub)
-          drop-value
-          u/by-id-grouper)
-    (all-keys db c-hash tid start-id))))
-
 (defn- not-equal? [value param-lb param-ub]
   (not (equal? value param-lb param-ub)))
-
-(defn- ne-filter [param-lb param-ub]
-  (filter
-   (fn [[value]]
-     (not-equal? value param-lb param-ub))))
-
-(defn- ne-handles
-  "Returns a reducible collection of index handles."
-  ([db c-hash tid param-lb param-ub]
-   (coll/eduction
-    (comp (ne-filter param-lb param-ub)
-          drop-value
-          u/by-id-grouper)
-    (all-keys db c-hash tid)))
-  ([db c-hash tid param-lb param-ub start-id]
-   (coll/eduction
-    (comp (ne-filter param-lb param-ub)
-          drop-value
-          u/by-id-grouper)
-    (all-keys db c-hash tid start-id))))
 
 (defn- greater-than? [param-ub value]
   (bs/< param-ub (codec-date/upper-bound-bytes value)))
 
-(defn- gt-filter [param-ub]
-  (filter
-   (fn [[value]]
-     (greater-than? param-ub value))))
-
-(defn- gt-handles
-  "Returns a reducible collection of index handles of all keys with overlapping
-  date/time intervals with the interval specified by `param-ub` and an infinite
-  upper bound starting at `start-id` (optional)."
-  ([db c-hash tid param-ub]
-   (coll/eduction
-    (comp (gt-filter param-ub)
-          drop-value
-          u/by-id-grouper)
-    (all-keys db c-hash tid)))
-  ([db c-hash tid param-ub start-id]
-   (coll/eduction
-    (comp (gt-filter param-ub)
-          drop-value
-          u/by-id-grouper)
-    (all-keys db c-hash tid start-id))))
-
 (defn- less-than? [value param-lb]
   (bs/< (codec-date/lower-bound-bytes value) param-lb))
-
-(defn- lt-handles
-  "Returns a reducible collection of index handles of all keys with overlapping
-  date/time intervals with the interval specified by an infinite lower bound and
-  `param-lb` starting at `start-id` (optional)."
-  ([{:keys [snapshot]} c-hash tid param-lb]
-   (coll/eduction
-    (comp drop-value
-          u/by-id-grouper)
-    (sp-vr/prefix-keys-value-prev snapshot c-hash tid param-lb)))
-  ([db c-hash tid _param-lb start-id]
-   (coll/eduction
-    (comp drop-value
-          u/by-id-grouper)
-    (all-keys-prev db c-hash tid start-id))))
 
 (defn- greater-equal?
   "The range above the parameter value intersects (i.e. overlaps) with the range
@@ -187,92 +89,15 @@
   (or (bs/<= param-ub (codec-date/upper-bound-bytes value))
       (bs/<= param-lb (codec-date/lower-bound-bytes value))))
 
-(defn- ge-filter [param-lb param-ub]
-  (filter
-   (fn [[value]]
-     (greater-equal? param-lb param-ub value))))
-
-(defn- ge-handles
-  "Returns a reducible collection of index handles of all keys with overlapping
-  date/time intervals with the interval specified by `param-lb` and an infinite
-  upper bound starting at `start-id` (optional)."
-  ([db c-hash tid param-lb param-ub]
-   (coll/eduction
-    (comp (ge-filter param-lb param-ub)
-          drop-value
-          u/by-id-grouper)
-    (all-keys db c-hash tid)))
-  ([db c-hash tid param-lb param-ub start-id]
-   (coll/eduction
-    (comp (ge-filter param-lb param-ub)
-          drop-value
-          u/by-id-grouper)
-    (all-keys db c-hash tid start-id))))
-
 (defn- less-equal? [value param-lb param-ub]
   (or (bs/<= (codec-date/lower-bound-bytes value) param-lb)
       (bs/<= (codec-date/upper-bound-bytes value) param-ub)))
 
-(defn- le-filter [param-lb param-ub]
-  (filter
-   (fn [[value]]
-     (less-equal? value param-lb param-ub))))
-
-(defn- le-handles
-  "Returns a reducible collection of index handles of all keys with overlapping
-  date/time intervals with the interval specified by an infinite lower bound and
-  `param-ub` starting at `start-id` (optional)."
-  ([db c-hash tid param-lb param-ub]
-   (coll/eduction
-    (comp (le-filter param-lb param-ub)
-          drop-value
-          u/by-id-grouper)
-    (all-keys db c-hash tid)))
-  ([db c-hash tid param-lb param-ub start-id]
-   (coll/eduction
-    (comp (le-filter param-lb param-ub)
-          drop-value
-          u/by-id-grouper)
-    (all-keys db c-hash tid start-id))))
-
 (defn- starts-after? [param-ub value]
   (bs/<= param-ub (codec-date/lower-bound-bytes value)))
 
-(defn- sa-handles
-  "Returns a reducible collection of index handles."
-  ([{:keys [snapshot]} c-hash tid param-ub]
-   (coll/eduction
-    (comp drop-value
-          u/by-id-grouper)
-    (sp-vr/prefix-keys-value snapshot c-hash tid param-ub)))
-  ([db c-hash tid _param-ub start-id]
-   (coll/eduction
-    (comp drop-value
-          u/by-id-grouper)
-    (all-keys db c-hash tid start-id))))
-
 (defn- ends-before? [value param-lb]
   (bs/<= (codec-date/upper-bound-bytes value) param-lb))
-
-(defn- eb-filter [param-lb]
-  (filter
-   (fn [[value]]
-     (ends-before? value param-lb))))
-
-(defn- eb-handles
-  "Returns a reducible collection of index handles."
-  ([db c-hash tid param-lb]
-   (coll/eduction
-    (comp (eb-filter param-lb)
-          drop-value
-          u/by-id-grouper)
-    (all-keys db c-hash tid)))
-  ([db c-hash tid param-lb start-id]
-   (coll/eduction
-    (comp (eb-filter param-lb)
-          drop-value
-          u/by-id-grouper)
-    (all-keys db c-hash tid start-id))))
 
 (defn- approximately?
   "Returns true if the interval `v` overlaps with the interval `q`."
@@ -283,87 +108,52 @@
         (bs/<= param-lb v-ub param-ub)
         (and (bs/< v-lb param-lb) (bs/< param-ub v-ub)))))
 
-(defn- ap-filter [param-lb a-lb]
-  (filter
-   (fn [[value]]
-     (approximately? value param-lb a-lb))))
+(defn- matches?
+  "Returns true if the resource value `value` matches `compiled-value`."
+  {:arglists '([value compiled-value])}
+  [value {:keys [op] param-lb :lower-bound param-ub :upper-bound}]
+  (case op
+    :eq (equal? value param-lb param-ub)
+    :ne (not-equal? value param-lb param-ub)
+    :gt (greater-than? param-ub value)
+    :lt (less-than? value param-lb)
+    :ge (greater-equal? param-lb param-ub value)
+    :le (less-equal? value param-lb param-ub)
+    :sa (starts-after? param-ub value)
+    :eb (ends-before? value param-lb)
+    :ap (approximately? value param-lb param-ub)))
 
-(defn- ap-handles
-  "Returns a reducible collection of index handles of all keys with overlapping
-  date/time intervals with the interval specified by `param-lb` and `param-ub`
-  starting at `start-id` (optional)."
-  ([db c-hash tid param-lb param-ub]
-   (coll/eduction
-    (comp (ap-filter param-lb param-ub)
-          drop-value
-          u/by-id-grouper)
-    (all-keys db c-hash tid)))
-  ([db c-hash tid param-lb param-ub start-id]
-   (coll/eduction
-    (comp (ap-filter param-lb param-ub)
-          drop-value
-          u/by-id-grouper)
-    (all-keys db c-hash tid start-id))))
+(def ^:private no-value
+  #blaze/byte-string"")
 
-(defn- index-handles
-  "Returns a reducible collection of index handles."
-  ([db c-hash tid
-    {:keys [op] param-lb :lower-bound param-ub :upper-bound}]
-   (case op
-     :eq (eq-handles db c-hash tid param-lb param-ub)
-     :ne (ne-handles db c-hash tid param-lb param-ub)
-     :gt (gt-handles db c-hash tid param-ub)
-     :lt (lt-handles db c-hash tid param-lb)
-     :ge (ge-handles db c-hash tid param-lb param-ub)
-     :le (le-handles db c-hash tid param-lb param-ub)
-     :sa (sa-handles db c-hash tid param-ub)
-     :eb (eb-handles db c-hash tid param-lb)
-     :ap (ap-handles db c-hash tid param-lb param-ub)))
-  ([db c-hash tid
-    {:keys [op] param-lb :lower-bound param-ub :upper-bound}
-    start-id]
-   (case op
-     :eq (eq-handles db c-hash tid param-lb param-ub start-id)
-     :ne (ne-handles db c-hash tid param-lb param-ub start-id)
-     :gt (gt-handles db c-hash tid param-ub start-id)
-     :lt (lt-handles db c-hash tid param-lb start-id)
-     :ge (ge-handles db c-hash tid param-lb param-ub start-id)
-     :le (le-handles db c-hash tid param-lb param-ub start-id)
-     :sa (sa-handles db c-hash tid param-ub start-id)
-     :eb (eb-handles db c-hash tid param-lb start-id)
-     :ap (ap-handles db c-hash tid param-lb param-ub start-id))))
+(defn- value-range
+  "Returns the range of the values matching `compiled-value`.
 
-(defn- matcher [{:keys [snapshot]} c-hash values]
-  (r-sp-v/value-filter
-   snapshot (r-sp-v/resource-handle-search-param-encoder c-hash)
-   (fn [value {:keys [op] param-lb :lower-bound param-ub :upper-bound}]
-     (case op
-       :eq (equal? value param-lb param-ub)
-       :ne (not-equal? value param-lb param-ub)
-       :gt (greater-than? param-ub value)
-       :lt (less-than? value param-lb)
-       :ge (greater-equal? param-lb param-ub value)
-       :le (less-equal? value param-lb param-ub)
-       :sa (starts-after? param-ub value)
-       :eb (ends-before? value param-lb)
-       :ap (approximately? value param-lb param-ub)))
-   values))
+  The index orders values by their lower bound. So the ranges of operators
+  depending on the upper bound of values hold all values and filter them."
+  {:arglists '([compiled-value])}
+  [{:keys [op] param-lb :lower-bound param-ub :upper-bound :as compiled-value}]
+  (case op
+    :eq {:start param-lb :end (vs/prefix-end param-ub)
+         :filter #(matches? % compiled-value)}
+    :lt {:start no-value :end param-lb}
+    :sa {:start param-ub}
+    (:ne :gt :ge :le :eb :ap) {:start no-value
+                               :filter #(matches? % compiled-value)}))
+
+(defn- matcher [{:keys [snapshot]} c-hash compiled-values]
+  (r-sp-v/range-filter
+   snapshot
+   (r-sp-v/resource-handle-search-param-value-encoder c-hash)
+   (fn [resource-handle] (r-sp-v/key-size (:id resource-handle)))
+   (mapv value-range compiled-values)))
 
 (defn- single-version-id-matcher [{:keys [snapshot]} tid c-hash compiled-values]
-  (r-sp-v/value-filter
-   snapshot (r-sp-v/single-version-id-search-param-encoder tid c-hash)
-   (fn [value {:keys [op] param-lb :lower-bound param-ub :upper-bound}]
-     (case op
-       :eq (equal? value param-lb param-ub)
-       :ne (not-equal? value param-lb param-ub)
-       :gt (greater-than? param-ub value)
-       :lt (less-than? value param-lb)
-       :ge (greater-equal? param-lb param-ub value)
-       :le (less-equal? value param-lb param-ub)
-       :sa (starts-after? param-ub value)
-       :eb (ends-before? value param-lb)
-       :ap (approximately? value param-lb param-ub)))
-   compiled-values))
+  (r-sp-v/range-filter
+   snapshot
+   (r-sp-v/single-version-id-search-param-value-encoder tid c-hash)
+   (fn [single-version-id] (r-sp-v/key-size (svi/id single-version-id)))
+   (mapv value-range compiled-values)))
 
 (defn- invalid-date-time-value-msg [value]
   (format "Invalid date-time value `%s`." value))
@@ -379,7 +169,8 @@
 (defn le-value [date-time]
   (dual-bound-value :le date-time))
 
-(defrecord SearchParamDate [name url type base code c-hash expression]
+(defrecord SearchParamDate [name url type base code c-hash expression
+                            single-value-tids]
   p/SearchParam
   (-validate-modifier [_ modifier]
     (some->> modifier (u/modifier-anom #{"missing"} code)))
@@ -410,11 +201,13 @@
   (-ordered-index-handles [_ _ _ _ _ _]
     (ba/unsupported))
 
-  (-index-handles [_ db tid _ compiled-value]
-    (index-handles db c-hash tid compiled-value))
+  (-index-handles [_ db tid _ compiled-values]
+    (vs/value-scan single-value-tids db c-hash tid
+                   (mapv value-range compiled-values)))
 
-  (-index-handles [_ db tid _ compiled-value start-id]
-    (index-handles db c-hash tid compiled-value start-id))
+  (-index-handles [_ db tid _ compiled-values start-id]
+    (vs/value-scan single-value-tids db c-hash tid
+                   (mapv value-range compiled-values) start-id))
 
   (-sorted-index-handles [_ db tid direction]
     (coll/eduction
@@ -646,11 +439,13 @@
   (-ordered-index-handles [_ _ _ _ _ _]
     (ba/unsupported))
 
-  (-index-handles [_ db tid _ compiled-value]
-    (last-updated-index-handles db tid compiled-value))
+  (-index-handles [_ db tid _ compiled-values]
+    (u/per-value-index-handles (partial last-updated-index-handles db tid)
+                               compiled-values))
 
-  (-index-handles [_ db tid _ compiled-value start-id]
-    (last-updated-index-handles db tid compiled-value start-id))
+  (-index-handles [_ db tid _ compiled-values start-id]
+    (u/per-value-index-handles db tid (partial last-updated-index-handles db tid)
+                               compiled-values start-id))
 
   (-sorted-index-handles [_ db tid direction]
     (last-updated-sorted-index-handles db tid direction))
@@ -688,10 +483,14 @@
     (mapcat (partial index-entries url))))
 
 (defmethod sc/search-param "date"
-  [_ {:keys [name url type base code expression]}]
+  [{:keys [single-value-tids]} {:keys [name url type base code expression]}]
   (if expression
-    (when-ok [expression (u/compile-expression expression)]
+    (when-ok [form (fhir-path/parse expression)
+              compiled-expression (fhir-path/compile form)]
       (if (= "_lastUpdated" code)
-        (->SearchParamDateLastUpdated name url type base code (codec/c-hash code) expression)
-        (->SearchParamDate name url type base code (codec/c-hash code) expression)))
+        (->SearchParamDateLastUpdated name url type base code (codec/c-hash code)
+                                      compiled-expression)
+        (->SearchParamDate name url type base code (codec/c-hash code)
+                           compiled-expression
+                           (single-value-tids form))))
     (ba/unsupported (u/missing-expression-msg url))))

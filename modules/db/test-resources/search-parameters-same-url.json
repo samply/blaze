@@ -1,0 +1,19 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "SearchParameter",
+        "url": "http://hl7.org/fhir/SearchParameter/clinical-date",
+        "name": "date",
+        "code": "date",
+        "base": [
+          "Observation"
+        ],
+        "type": "date",
+        "expression": "Observation.issued"
+      }
+    }
+  ]
+}

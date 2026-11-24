@@ -6,12 +6,11 @@
    [blaze.coll.core :as coll]
    [blaze.db.impl.codec :as codec]
    [blaze.db.impl.index.resource-search-param-value :as r-sp-v]
-   [blaze.db.impl.index.search-param-value-resource :as sp-vr]
    [blaze.db.impl.index.single-version-id :as svi]
    [blaze.db.impl.protocols :as p]
    [blaze.db.impl.search-param.core :as sc]
    [blaze.db.impl.search-param.util :as u]
-   [blaze.db.kv :as kv]
+   [blaze.db.impl.search-param.value-scan :as vs]
    [blaze.fhir-path :as fhir-path]
    [blaze.fhir.spec.type.system :as system]
    [blaze.util :refer [str]]
@@ -61,185 +60,93 @@
   [url value]
   (log/warn (u/format-skip-indexing-msg value url "quantity")))
 
-(defn- resource-value
-  "Returns the value of the resource with `tid` and `id` according to the
-  search parameter with `c-hash` starting with `prefix`.
+(defn- value-range
+  "Returns the range of the values matching `compiled-value`.
 
-  The `prefix` is important, because resources have more than one index entry
-  and so more than one value per search parameter. Different unit
-  representations and other possible prefixes from composite search parameters
-  are responsible for the multiple values."
-  {:arglists '([db c-hash tid id prefix])}
-  [{:keys [snapshot] :as db} c-hash tid id prefix]
-  (r-sp-v/next-value snapshot (p/-resource-handle db tid id) c-hash
-                     (bs/size prefix) prefix))
+  The `prefix-length` is the length of the prefix of the value of
+  `compiled-value` that all matching values have to have."
+  {:arglists '([prefix-length compiled-value])}
+  [prefix-length {:keys [op lower-bound exact-value upper-bound]}]
+  (case op
+    :eq {:start lower-bound :end (vs/successor upper-bound)}
+    :gt {:start (vs/after exact-value)
+         :end (vs/prefix-end (bs/subs exact-value 0 prefix-length))}
+    :ge {:start exact-value
+         :end (vs/prefix-end (bs/subs exact-value 0 prefix-length))}
+    :lt {:start (bs/subs exact-value 0 prefix-length) :end exact-value}
+    :le {:start (bs/subs exact-value 0 prefix-length)
+         :end (vs/successor exact-value)}))
 
-(defn- id-start-key [db c-hash tid prefix start-id]
-  (let [start-value (resource-value db c-hash tid start-id prefix)]
-    (assert start-value)
-    (sp-vr/encode-seek-key c-hash tid start-value start-id)))
+(defn value-ranges
+  "Returns the ranges of the values matching one of `compiled-values`.
 
-(defn- take-while-less-equal [c-hash tid value]
-  (let [prefix-key (sp-vr/encode-seek-key c-hash tid value)]
-    (take-while (fn [[prefix]] (bs/<= prefix prefix-key)))))
-
-(def ^:private drop-value
-  (map #(nth % 1)))
-
-(defn- eq-handles
-  "Returns a reducible collection of index handles of values between
-  `lower-bound` and `upper-bound` starting at `start-id` (optional)."
-  ([{:keys [snapshot]} c-hash tid lower-bound upper-bound]
-   (coll/eduction
-    (comp
-     (take-while-less-equal c-hash tid upper-bound)
-     drop-value
-     u/by-id-grouper)
-    (sp-vr/keys snapshot (sp-vr/encode-seek-key c-hash tid lower-bound))))
-  ([{:keys [snapshot] :as db} c-hash tid lower-bound-prefix upper-bound
-    start-id]
-   (coll/eduction
-    (comp
-     (take-while-less-equal c-hash tid upper-bound)
-     drop-value
-     u/by-id-grouper)
-    (sp-vr/keys snapshot (id-start-key db c-hash tid lower-bound-prefix
-                                       start-id)))))
-
-(defn- gt-handles
-  "Returns a reducible collection of index handles of values greater
-  than `value` starting at `start-id` (optional).
-
-  The `prefix-length` is the length of the prefix of `value` that all found
-  values have to have."
-  ([{:keys [snapshot]} c-hash tid prefix-length value]
-   (sp-vr/index-handles' snapshot c-hash tid prefix-length value))
-  ([{:keys [snapshot] :as db} c-hash tid prefix-length value start-id]
-   (let [start-value (resource-value db c-hash tid start-id
-                                     (bs/subs value 0 prefix-length))]
-     (assert start-value)
-     (sp-vr/index-handles snapshot c-hash tid prefix-length start-value
-                          start-id))))
-
-(defn- lt-handles
-  "Returns a reducible collection of index handles of values less than `value`
-  starting at `start-id` (optional).
-
-  The `prefix-length` is the length of the prefix of `value` that all found
-  values have to have."
-  ([{:keys [snapshot]} c-hash tid prefix-length value]
-   (sp-vr/index-handles-prev' snapshot c-hash tid prefix-length value))
-  ([{:keys [snapshot] :as db} c-hash tid prefix-length value start-id]
-   (let [start-value (resource-value db c-hash tid start-id
-                                     (bs/subs value 0 prefix-length))]
-     (assert start-value)
-     (sp-vr/index-handles-prev snapshot c-hash tid prefix-length start-value
-                               start-id))))
-
-(defn- ge-handles
-  "Returns a reducible collection of index handles of values greater or equal
-  `value` starting at `start-id` (optional).
-
-  The `prefix-length` is the length of the prefix of `value` that all found
-  values have to have."
-  ([{:keys [snapshot]} c-hash tid prefix-length value]
-   (sp-vr/index-handles snapshot c-hash tid prefix-length value))
-  ([{:keys [snapshot] :as db} c-hash tid prefix-length value start-id]
-   (let [start-value (resource-value db c-hash tid start-id
-                                     (bs/subs value 0 prefix-length))]
-     (assert start-value)
-     (sp-vr/index-handles snapshot c-hash tid prefix-length start-value
-                          start-id))))
-
-(defn- le-handles
-  "Returns a reducible collection of index handles of values less or equal
-  `value` starting at `start-id` (optional).
-
-  The `prefix-length` is the length of the prefix of `value` that all found
-  values have to have."
-  ([{:keys [snapshot]} c-hash tid prefix-length value]
-   (sp-vr/index-handles-prev snapshot c-hash tid prefix-length value))
-  ([{:keys [snapshot] :as db} c-hash tid prefix-length value start-id]
-   (let [start-value (resource-value db c-hash tid start-id
-                                     (bs/subs value 0 prefix-length))]
-     (assert start-value)
-     (sp-vr/index-handles-prev snapshot c-hash tid prefix-length start-value
-                               start-id))))
+  The `prefix-length` is the length of the prefix of the value of each compiled
+  value that all values matching it have to have."
+  [prefix-length compiled-values]
+  (mapv (partial value-range prefix-length) compiled-values))
 
 (defn index-handles
-  "Returns a reducible collection of index handles of values according to `op`
-  and values starting at `start-id` (optional).
+  "Returns a reducible collection of index handles of values matching one of
+  `compiled-values` starting at `start-id` (optional).
 
-  The `prefix-length` is the length of the prefix of `value` that all found
-  values have to have."
-  {:arglists
-   '([db c-hash tid prefix-length value]
-     [db c-hash tid prefix-length value start-id])}
-  ([db c-hash tid prefix-length
-    {:keys [op lower-bound exact-value upper-bound]}]
-   (case op
-     :eq (eq-handles db c-hash tid lower-bound upper-bound)
-     :gt (gt-handles db c-hash tid prefix-length exact-value)
-     :lt (lt-handles db c-hash tid prefix-length exact-value)
-     :ge (ge-handles db c-hash tid prefix-length exact-value)
-     :le (le-handles db c-hash tid prefix-length exact-value)))
-  ([db c-hash tid prefix-length
-    {:keys [op lower-bound exact-value upper-bound]}
-    start-id]
-   (case op
-     :eq (eq-handles db c-hash tid (bs/subs lower-bound 0 prefix-length)
-                     upper-bound start-id)
-     :gt (gt-handles db c-hash tid prefix-length exact-value start-id)
-     :lt (lt-handles db c-hash tid prefix-length exact-value start-id)
-     :ge (ge-handles db c-hash tid prefix-length exact-value start-id)
-     :le (le-handles db c-hash tid prefix-length exact-value start-id))))
+  The `prefix-length` is the length of the prefix of the value of each compiled
+  value that all values matching it have to have."
+  ([db c-hash tid prefix-length compiled-values]
+   (vs/index-handles db c-hash tid (value-ranges prefix-length compiled-values)))
+  ([db c-hash tid prefix-length compiled-values start-id]
+   (vs/index-handles db c-hash tid (value-ranges prefix-length compiled-values)
+                     start-id)))
 
-(defn- resource-handle-search-param-value-encoder [c-hash]
-  (let [encoder (r-sp-v/resource-handle-search-param-value-encoder c-hash)]
-    (fn [target-buf resource-handle {:keys [op] :as value}]
-      (encoder target-buf resource-handle
-               (value (if (identical? :eq op) :lower-bound :exact-value))))))
+(defn- encoded-value
+  "Returns the encoded value of `compiled-value`, its lower bound for `:eq`."
+  [{:keys [op] :as compiled-value}]
+  (compiled-value (if (identical? :eq op) :lower-bound :exact-value)))
 
-(defn matcher [{:keys [snapshot]} c-hash prefix-length values]
-  (r-sp-v/value-filter
+(defn matcher
+  "Returns a transducer filtering resource handles having a value matching one
+  of `compiled-values`."
+  [{:keys [snapshot]} c-hash prefix-length compiled-values]
+  (r-sp-v/range-filter
    snapshot
-   (fn [{:keys [op]}]
-     (case op (:lt :le) kv/seek-for-prev-buffer! kv/seek-buffer!))
-   (resource-handle-search-param-value-encoder c-hash)
-   (fn [value {:keys [op exact-value upper-bound]}]
-     (case op
-       :eq (bs/<= value upper-bound)
-       :gt (bs/> value exact-value)
-       :lt (bs/< value exact-value)
-       true))
+   (r-sp-v/resource-handle-search-param-value-encoder c-hash)
    (fn [resource-handle]
-     (+ (r-sp-v/key-size (:id resource-handle))
-        (long prefix-length)))
-   values))
+     (+ (r-sp-v/key-size (:id resource-handle)) (long prefix-length)))
+   (value-ranges prefix-length compiled-values)))
 
-(defn- single-version-id-search-param-value-encoder [tid c-hash]
-  (let [encoder (r-sp-v/single-version-id-search-param-value-encoder tid c-hash)]
-    (fn [target-buf single-version-id {:keys [op] :as value}]
-      (encoder target-buf single-version-id
-               (value (if (identical? :eq op) :lower-bound :exact-value))))))
-
-(defn single-version-id-matcher [{:keys [snapshot]} tid c-hash prefix-length values]
-  (r-sp-v/value-filter
+(defn single-version-id-matcher
+  "Returns a transducer filtering single-version-ids having a value matching
+  one of `compiled-values`."
+  [{:keys [snapshot]} tid c-hash prefix-length compiled-values]
+  (r-sp-v/range-filter
    snapshot
-   (fn [{:keys [op]}]
-     (case op (:lt :le) kv/seek-for-prev-buffer! kv/seek-buffer!))
-   (single-version-id-search-param-value-encoder tid c-hash)
-   (fn [value {:keys [op exact-value upper-bound]}]
-     (case op
-       :eq (bs/<= value upper-bound)
-       :gt (bs/> value exact-value)
-       :lt (bs/< value exact-value)
-       true))
+   (r-sp-v/single-version-id-search-param-value-encoder tid c-hash)
    (fn [single-version-id]
      (+ (r-sp-v/key-size (svi/id single-version-id)) (long prefix-length)))
-   values))
+   (value-ranges prefix-length compiled-values)))
 
-(defrecord SearchParamQuantity [name url type base code c-hash expression]
+(defn- unit-prefix
+  "Returns the prefix of the encoded value of `compiled-value` that encodes its
+  unit."
+  [compiled-value]
+  (bs/subs (encoded-value compiled-value) 0 codec/v-hash-size))
+
+(defn- same-unit?
+  "Returns true if all `compiled-values` have the same unit."
+  [compiled-values]
+  (apply = (map unit-prefix compiled-values)))
+
+(defn- scan-single-value-tids
+  "Returns the `single-value-tids` for a scan of `compiled-values`, which are
+  none if the compiled values have different units.
+
+  A value has an index entry with its unit prefix for each of no unit, its
+  code, its unit and its system with code. So it can match compiled values with
+  different units, one with each of its entries."
+  [single-value-tids compiled-values]
+  (if (same-unit? compiled-values) single-value-tids #{}))
+
+(defrecord SearchParamQuantity [name url type base code c-hash expression
+                                single-value-tids]
   p/SearchParam
   (-validate-modifier [_ modifier]
     (some->> modifier (u/modifier-anom #{"missing"} code)))
@@ -268,11 +175,13 @@
   (-ordered-index-handles [_ _ _ _ _ _]
     (ba/unsupported))
 
-  (-index-handles [_ db tid _ compiled-value]
-    (index-handles db c-hash tid codec/v-hash-size compiled-value))
+  (-index-handles [_ db tid _ compiled-values]
+    (vs/value-scan (scan-single-value-tids single-value-tids compiled-values)
+                   db c-hash tid (value-ranges codec/v-hash-size compiled-values)))
 
-  (-index-handles [_ db tid _ compiled-value start-id]
-    (index-handles db c-hash tid codec/v-hash-size compiled-value
+  (-index-handles [_ db tid _ compiled-values start-id]
+    (vs/value-scan (scan-single-value-tids single-value-tids compiled-values)
+                   db c-hash tid (value-ranges codec/v-hash-size compiled-values)
                    start-id))
 
   (-supports-ordered-compartment-index-handles [_ _ _]
@@ -311,9 +220,11 @@
     expression))
 
 (defmethod sc/search-param "quantity"
-  [_ {:keys [name url type base code expression]}]
+  [{:keys [single-value-tids]} {:keys [name url type base code expression]}]
   (if expression
-    (when-ok [expression (u/compile-expression (fix-expr url expression))]
+    (when-ok [form (fhir-path/parse (fix-expr url expression))
+              expression (fhir-path/compile form)]
       (->SearchParamQuantity name url type base code (codec/c-hash code)
-                             expression))
+                             expression
+                             (single-value-tids form)))
     (ba/unsupported (u/missing-expression-msg url))))

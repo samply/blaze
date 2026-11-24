@@ -138,6 +138,9 @@
                     nil
                     [(key "0") (key "1")])))))))
 
+(deftest without-hash-prefix-test
+  (is (= #blaze/byte-string"0102" (sp-vr/without-hash-prefix #blaze/byte-string"010203040506"))))
+
 (def ^:private config
   {::kv/mem {:column-families {:search-param-value-index nil}}})
 

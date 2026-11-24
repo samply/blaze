@@ -57,6 +57,12 @@
                :form ::fhir-path/form)
   :ret (s/nilable keyword?))
 
+(s/fdef sr/single-value-types
+  :args (s/cat :single-value-paths (s/map-of ::fhir-path/form (s/coll-of string? :kind set?))
+               :form ::fhir-path/form
+               :multi-entry-types (s/? (s/coll-of string? :kind set?)))
+  :ret (s/coll-of :fhir.resource/type :kind set?))
+
 (s/fdef sr/compartment-resources
   :args (s/cat :search-param-registry :blaze.db/search-param-registry
                :compartment-type :fhir.resource/type

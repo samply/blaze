@@ -1,6 +1,5 @@
 (ns blaze.db.impl.index.search-param-value-resource
   "Functions for accessing the SearchParamValueResource index."
-  (:refer-clojure :exclude [keys])
   (:require
    [blaze.byte-string :as bs]
    [blaze.byte-string-builder :as bsb]
@@ -22,14 +21,6 @@
   [buf]
   (SearchParamValueResource/decodeKey buf))
 
-(defn keys
-  "Returns a reducible collection of `[prefix single-version-id]` tuples
-  starting at `start-key`.
-
-  The prefix contains the c-hash, tid and value parts as encoded byte string."
-  [snapshot start-key]
-  (i/keys snapshot :search-param-value-index decode-key start-key))
-
 (def ^:const ^long base-key-size
   (+ codec/c-hash-size codec/tid-size))
 
@@ -39,7 +30,16 @@
   (^long [value id]
    (+ (key-size value) (codec/id-size id) 2)))
 
-(defn encode-seek-key
+(defn- key-builder [c-hash tid value id hash]
+  (-> (bsb/allocate (unchecked-add-int (key-size value id) hash/prefix-size))
+      (bsb/put-int! c-hash)
+      (bsb/put-int! tid)
+      (bsb/put-null-terminated-byte-string! value)
+      (bsb/put-iso-8859-1-string! id)
+      (bsb/put-byte! (codec/id-size id))
+      (hash/prefix-into-byte-string-builder! hash)))
+
+(defn- encode-seek-key
   ([c-hash tid]
    (-> (bsb/allocate base-key-size)
        (bsb/put-int! c-hash)
@@ -51,14 +51,8 @@
        (bsb/put-int! tid)
        (bsb/put-byte-string! value)
        bsb/build))
-  ([c-hash tid value id]
-   (-> (bsb/allocate (key-size value id))
-       (bsb/put-int! c-hash)
-       (bsb/put-int! tid)
-       (bsb/put-null-terminated-byte-string! value)
-       (bsb/put-iso-8859-1-string! id)
-       (bsb/put-byte! (codec/id-size id))
-       bsb/build)))
+  ([c-hash tid value id hash]
+   (bsb/build (key-builder c-hash tid value id hash))))
 
 (defn- encode-seek-key-full-value [c-hash tid value]
   (-> (bsb/allocate (inc (key-size value)))
@@ -73,12 +67,8 @@
 (defn- encode-seek-key-for-prev
   "It is important to cover at least the hash prefix because it could be all
   binary ones. Other parts like the id will be never all binary ones."
-  ([c-hash tid]
-   (bs/concat (encode-seek-key c-hash tid) max-hash-prefix))
-  ([c-hash tid value]
-   (bs/concat (encode-seek-key c-hash tid value) max-hash-prefix))
-  ([c-hash tid value id]
-   (bs/concat (encode-seek-key c-hash tid value id) max-hash-prefix)))
+  [c-hash tid]
+  (bs/concat (encode-seek-key c-hash tid) max-hash-prefix))
 
 (defn decode-value-single-version-id
   "Decodes a tuple of `[value single-version-id]` from `buf`."
@@ -87,8 +77,8 @@
 
 (defn all-keys
   "Returns a reducible collection of `[value single-version-id]` tuples of the
-  whole range prefixed with `c-hash` and `tid` starting with `start-value` and
-  `start-id` (optional)."
+  whole range prefixed with `c-hash` and `tid` starting at the key with
+  `start-value` of the version with `start-id` and `start-hash` (optional)."
   ([snapshot c-hash tid]
    (let [prefix (encode-seek-key c-hash tid)]
      (i/prefix-keys
@@ -97,32 +87,24 @@
       decode-value-single-version-id
       (bs/size prefix)
       prefix)))
-  ([snapshot c-hash tid start-value start-id]
+  ([snapshot c-hash tid start-value start-id start-hash]
    (i/prefix-keys
     snapshot
     :search-param-value-index
     decode-value-single-version-id
     base-key-size
-    (encode-seek-key c-hash tid start-value start-id))))
+    (encode-seek-key c-hash tid start-value start-id start-hash))))
 
 (defn all-keys-prev
   "Returns a reducible collection of decoded `[value single-version-id]` tuples
-  of the whole range prefixed with `c-hash` and `tid` starting with
-  `start-value` and `start-id` (optional), iterating in reverse."
-  ([snapshot c-hash tid]
-   (i/prefix-keys-prev
-    snapshot
-    :search-param-value-index
-    decode-value-single-version-id
-    base-key-size
-    (encode-seek-key-for-prev c-hash tid)))
-  ([snapshot c-hash tid start-value start-id]
-   (i/prefix-keys-prev
-    snapshot
-    :search-param-value-index
-    decode-value-single-version-id
-    base-key-size
-    (encode-seek-key-for-prev c-hash tid start-value start-id))))
+  of the whole range prefixed with `c-hash` and `tid`, iterating in reverse."
+  [snapshot c-hash tid]
+  (i/prefix-keys-prev
+   snapshot
+   :search-param-value-index
+   decode-value-single-version-id
+   base-key-size
+   (encode-seek-key-for-prev c-hash tid)))
 
 (defn prefix-keys-value
   "Returns a reducible collection of decoded `[value single-version-id]` tuples
@@ -136,14 +118,6 @@
      decode-value-single-version-id
      base-key-size
      start-key)))
-
-(defn prefix-keys-value-prev [snapshot c-hash tid value-prefix]
-  (i/prefix-keys-prev
-   snapshot
-   :search-param-value-index
-   decode-value-single-version-id
-   base-key-size
-   (encode-seek-key c-hash tid value-prefix)))
 
 (defn decode-single-version-id
   "Decodes a single-version-id from `buf`."
@@ -159,81 +133,55 @@
   the SearchParamValueResource index."
   (fn [rf] (ByIdGrouper/ofSearchParamValueResourceKeys rf)))
 
-(defn- index-handles* [snapshot prefix-length seek-key]
-  (i/prefix-keys-xf
-   snapshot
-   :search-param-value-index
-   by-id-grouper
-   (+ base-key-size (long prefix-length))
-   seek-key))
+(defn- index-handles*
+  ([snapshot prefix-length seek-key]
+   (i/prefix-keys-xf
+    snapshot
+    :search-param-value-index
+    by-id-grouper
+    (+ base-key-size (long prefix-length))
+    seek-key))
+  ([snapshot prefix-length seek-key other-seek-key]
+   (i/prefix-keys-xf
+    snapshot
+    :search-param-value-index
+    by-id-grouper
+    (+ base-key-size (long prefix-length))
+    seek-key
+    other-seek-key)))
 
-(defn- index-handles-prev* [snapshot prefix-length seek-key]
-  (i/prefix-keys-prev-xf
-   snapshot
-   :search-param-value-index
-   by-id-grouper
-   (+ base-key-size (long prefix-length))
-   seek-key))
+(defn without-hash-prefix
+  "Returns `key` without the hash prefix it ends with."
+  [key]
+  (bs/subs key 0 (- (bs/size key) hash/prefix-size)))
 
 (defn index-handles
-  "Returns a reducible collection of index handles from keys starting at
-  `start-value` and optional `start-id` and ending when `prefix-length` bytes
-  of `start-value` is no longer a prefix of the values processed."
-  ([snapshot c-hash tid prefix-length start-value]
-   (let [seek-key (encode-seek-key c-hash tid start-value)]
-     (index-handles* snapshot prefix-length seek-key)))
-  ([snapshot c-hash tid prefix-length start-value start-id]
-   (let [seek-key (encode-seek-key c-hash tid start-value start-id)]
-     (index-handles* snapshot prefix-length seek-key))))
-
-(defn index-handles-full-value
-  "Returns a reducible collection of index handles from keys with `value` and
-  optional `start-id` and ending when `value` is no longer present."
-  ([snapshot c-hash tid value]
-   (let [seek-key (encode-seek-key-full-value c-hash tid value)]
-     (index-handles* snapshot (inc (bs/size value)) seek-key)))
-  ([snapshot c-hash tid value start-id]
-   (let [seek-key (encode-seek-key c-hash tid value start-id)]
-     (index-handles* snapshot (inc (bs/size value)) seek-key))))
-
-(defn index-handles'
   "Returns a reducible collection of index handles from keys starting at
   `start-value` and ending when `prefix-length` bytes of `start-value` is no
   longer a prefix of the values processed."
   [snapshot c-hash tid prefix-length start-value]
-  (index-handles* snapshot prefix-length
-                  (encode-seek-key-for-prev c-hash tid start-value)))
+  (let [seek-key (encode-seek-key c-hash tid start-value)]
+    (index-handles* snapshot prefix-length seek-key)))
 
-(defn index-handles-prev
-  "Returns a reducible collection of index handles from keys starting at
-  `start-value` and optional `start-id` and ending when `prefix-length` bytes
-  of `start-value` is no longer a prefix of the values processed, iterating in
-  reverse."
-  ([snapshot c-hash tid prefix-length start-value]
-   (index-handles-prev* snapshot prefix-length
-                        (encode-seek-key-for-prev c-hash tid start-value)))
-  ([snapshot c-hash tid prefix-length start-value start-id]
-   (index-handles-prev* snapshot prefix-length
-                        (encode-seek-key-for-prev c-hash tid start-value
-                                                  start-id))))
+(defn index-handles-full-value
+  "Returns a reducible collection of index handles from keys with `value`,
+  starting at the version with `start-id` and `start-hash` (optional), and
+  ending when `value` is no longer present.
 
-(defn index-handles-prev'
-  "Returns a reducible collection of index handles from keys starting at
-  `start-value` and ending when `prefix-length` bytes of `start-value` is no
-  longer a prefix of the values processed, iterating in reverse."
-  [snapshot c-hash tid prefix-length start-value]
-  (index-handles-prev* snapshot prefix-length
-                       (encode-seek-key c-hash tid start-value)))
+  Starts at the key of the version if it exists and at the first key of
+  `start-id` otherwise. The keys of an id that continues `start-id` with the
+  character of its size byte can sort between that size byte and the hash
+  prefix. Without the key of the version, they come after it in id order."
+  ([snapshot c-hash tid value]
+   (let [seek-key (encode-seek-key-full-value c-hash tid value)]
+     (index-handles* snapshot (inc (bs/size value)) seek-key)))
+  ([snapshot c-hash tid value start-id start-hash]
+   (let [seek-key (encode-seek-key c-hash tid value start-id start-hash)]
+     (index-handles* snapshot (inc (bs/size value)) seek-key
+                     (without-hash-prefix seek-key)))))
 
 (defn encode-key [c-hash tid value id hash]
-  (-> (bsb/allocate (unchecked-add-int (key-size value id) hash/prefix-size))
-      (bsb/put-int! c-hash)
-      (bsb/put-int! tid)
-      (bsb/put-null-terminated-byte-string! value)
-      (bsb/put-iso-8859-1-string! id)
-      (bsb/put-byte! (codec/id-size id))
-      (hash/prefix-into-byte-string-builder! hash)
-      bsb/to-bytes))
+  (bsb/to-bytes (key-builder c-hash tid value id hash)))
 
 (defn index-entry
   "Returns an entry of the SearchParamValueResource index build from `c-hash`,

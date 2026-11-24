@@ -15,14 +15,38 @@
 (set! *warn-on-reflection* true)
 (set! *unchecked-math* :warn-on-boxed)
 
-(defn- decode-value
-  "Decodes the value from the key."
+(defn- skip-to-value!
+  "Sets the position of the key `buf` to the start of its value."
   [buf]
   (bb/set-position! buf (unchecked-add-int (bb/position buf) codec/tid-size))
   (let [id-size (long (bb/size-up-to-null buf))]
     (bb/set-position! buf (+ (bb/position buf) id-size 1 hash/prefix-size
-                             codec/c-hash-size))
-    (bs/from-byte-buffer! buf)))
+                             codec/c-hash-size))))
+
+(defn- decode-value
+  "Decodes the value from the key."
+  [buf]
+  (skip-to-value! buf)
+  (bs/from-byte-buffer! buf))
+
+(defn- value-at-most?
+  "Returns true if `value` is at most the value of the key `buf` from its
+  position on. Compares unsigned bytes, like the keys are ordered, without
+  copying the value of the key or changing the position of `buf`."
+  [value buf]
+  (let [start (long (bb/position buf))
+        size (long (bs/size value))
+        other-size (long (bb/remaining buf))]
+    (loop [i 0]
+      (if (< i size)
+        (if (< i other-size)
+          (let [a (Byte/toUnsignedInt (bs/nth value i))
+                b (Byte/toUnsignedInt (bb/get-byte! buf (+ start i)))]
+            (if (= a b)
+              (recur (inc i))
+              (< a b)))
+          false)
+        true))))
 
 (defn- key-size* ^long [^long id-size]
   (+ codec/tid-size 1 id-size hash/prefix-size codec/c-hash-size))
@@ -66,23 +90,6 @@
        (bsb/put-byte-string! value)
        bsb/build)))
 
-(defn next-value
-  "Returns the decoded value of the key that is at or past the key encoded from
-  `resource-handle`, `c-hash` and optional `value` with `value-prefix-length`
-  bytes of value matching."
-  {:arglists
-   '([snapshot resource-handle c-hash]
-     [snapshot resource-handle c-hash value-prefix-length value])}
-  ([snapshot {:keys [tid id hash-prefix]} c-hash]
-   (let [target (encode-key tid id hash-prefix c-hash)]
-     (i/seek-key snapshot :resource-value-index decode-value
-                 (bs/size target) target)))
-  ([snapshot {:keys [tid id hash-prefix]} c-hash value-prefix-length value]
-   (let [target (encode-key tid id hash-prefix c-hash value)]
-     (i/seek-key snapshot :resource-value-index decode-value
-                 (+ (- (bs/size target) (bs/size value)) (long value-prefix-length))
-                 target))))
-
 (defn- seek-filter
   "Returns a stateful transducer that filters inputs by seeking forward to the
   key `encode` returns for the input and each of the `values`. Inputs pass if
@@ -98,60 +105,49 @@
    encode
    values))
 
-(defn value-filter
-  "Returns a stateful transducer that filters inputs depending on having one of
-  the `values` match via `matches?`.
+(defn- range-decision
+  "Returns true if the value of the key `buf` lies in `range` and satisfies its
+  filter, false if it lies at or past the end of `range` and nil otherwise."
+  {:arglists '([buf range])}
+  [buf {:keys [end] matches? :filter}]
+  (skip-to-value! buf)
+  (cond
+    (and end (value-at-most? end buf)) false
+    (nil? matches?) true
+    (matches? (bs/from-byte-buffer! buf)) true))
 
-  The optional `seek` function gets each value from `values` and has to return
-  either `kv/seek-buffer!` or `kv/seek-for-prev-buffer!`.
+(defn range-filter
+  "Returns a stateful transducer that filters inputs having a value in one of
+  `ranges` on a search param.
 
-  Inputs will be given to `encode` and the optional `value-prefix-length` function.
-  Inputs can be resource handles or single-version-ids."
-  ([snapshot encode matches? values]
-   (seek-filter
-    snapshot
-    (i/target-length-matcher
-     (fn [key-buf _ value]
-       (matches? (decode-value key-buf) value)))
-    encode
-    values))
-  ([snapshot seek encode matches? value-prefix-length values]
-   (i/seek-key-filter
-    snapshot
-    :resource-value-index
-    seek
-    (i/prefix-length-matcher
-     value-prefix-length
-     (fn [key-buf _ value]
-       (matches? (decode-value key-buf) value)))
-    encode
-    values)))
+  A range is a map of `:start`, the inclusive lower bound of its values, `:end`,
+  the exclusive upper bound of its values or nil if they are unbounded, and
+  `:filter`, an optional predicate on values. An input has a value in a range if
+  one of its values lies between the bounds and satisfies the filter.
+
+  The `encode` function gets the target byte buffer, the input and the start of
+  a range and encodes the key of the input with that value. The `prefix-length`
+  function gets the input and returns the length of the prefix that the keys of
+  all values in the range share with that key. Inputs can be resource handles or
+  single-version-ids."
+  [snapshot encode prefix-length ranges]
+  (i/value-walk-filter
+   snapshot
+   :resource-value-index
+   (fn [target-buf input {:keys [start]}]
+     (encode target-buf input start))
+   prefix-length
+   (fn [key-buf _ range]
+     (range-decision key-buf range))
+   ranges))
 
 (defn- ensure-size [target-buf size]
   (if (< (bb/capacity target-buf) (long size))
     (bb/allocate (max (long size) (bit-shift-left (bb/capacity target-buf) 1)))
     target-buf))
 
-(defn resource-handle-search-param-encoder
-  "Returns an encoder that can be used with `value-filter` that will encode the
-  resource handle and search param with `c-hash`."
-  [c-hash]
-  (fn [target-buf resource-handle _]
-    (-> (ensure-size target-buf (key-size* (codec/id-size (:id resource-handle))))
-        (encode-resource-handle-key-buf-1! resource-handle c-hash))))
-
-(defn single-version-id-search-param-encoder
-  "Returns an encoder that can be used with `value-filter` that will encode the
-  single-version-id and search param with `tid` and `c-hash`."
-  [tid c-hash]
-  (fn [target-buf single-version-id _]
-    (let [id (svi/id single-version-id)
-          hash-prefix (svi/hash-prefix single-version-id)
-          target-buf (ensure-size target-buf (key-size id))]
-      (encode-key-buf-1! target-buf tid id hash-prefix c-hash))))
-
 (defn resource-handle-search-param-value-encoder
-  "Returns an encoder that can be used with `value-filter` that will encode the
+  "Returns an encoder that can be used with `range-filter` that will encode the
   resource handle, search param with `c-hash` and value it gets."
   [c-hash]
   (fn [target-buf resource-handle value]
@@ -161,7 +157,7 @@
         (bb/put-byte-string! value))))
 
 (defn single-version-id-search-param-value-encoder
-  "Returns an encoder that can be used with `value-filter` that will encode the
+  "Returns an encoder that can be used with `range-filter` that will encode the
   single-version-id, search param with `c-hash` and value it gets."
   [tid c-hash]
   (fn [target-buf single-version-id value]
@@ -170,6 +166,33 @@
           target-buf (ensure-size target-buf (+ (key-size id) (bs/size value)))]
       (encode-key-buf-1! target-buf tid id hash-prefix c-hash)
       (bb/put-byte-string! target-buf value))))
+
+(defn first-value-filter
+  "Returns a stateful transducer that receives `[value single-version-id]`
+  entries of resources with `tid` and keeps the entries whose value is the
+  first value of their version on the search param with `c-hash`.
+
+  The first value of a version is its smallest value at or past `start-value`
+  that satisfies `matches?`, among the values starting with the first
+  `prefix-length` bytes of `start-value` (optional). All entries of one
+  reduction share one iterator."
+  ([snapshot tid c-hash start-value matches?]
+   (first-value-filter snapshot tid c-hash 0 start-value matches?))
+  ([snapshot tid c-hash prefix-length start-value matches?]
+   (let [encode (single-version-id-search-param-value-encoder tid c-hash)
+         prefix-length (long prefix-length)]
+     (i/walk-filter
+      snapshot
+      :resource-value-index
+      (fn [target-buf [_ single-version-id]]
+        (encode target-buf single-version-id start-value))
+      (fn [[_ single-version-id]]
+        (+ (key-size (svi/id single-version-id)) prefix-length))
+      (fn [key-buf [value]]
+        (skip-to-value! key-buf)
+        (cond
+          (value-at-most? value key-buf) true
+          (matches? (bs/from-byte-buffer! key-buf)) false))))))
 
 (def ^:private key-starts-with-target?
   "Returns true if the key byte buffer starts with the target byte buffer."

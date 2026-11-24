@@ -3,6 +3,7 @@
   (:require
    [blaze.anomaly :as ba :refer [if-ok when-ok]]
    [blaze.coll.core :as coll]
+   [blaze.db.impl.codec :as codec]
    [blaze.db.impl.protocols :as p]
    [blaze.db.impl.search-param :as search-param]
    [blaze.db.impl.search-param.chained :as spc]
@@ -15,6 +16,7 @@
    [clojure.java.io :as io]
    [clojure.spec.alpha :as s]
    [clojure.string :as str]
+   [cognitect.anomalies :as anom]
    [integrant.core :as ig]
    [jsonista.core :as j]
    [taoensso.timbre :as log])
@@ -176,19 +178,92 @@
      :fullUrl))
    (:entry (read-classpath-json-resource "blaze/db/search-parameters.json"))))
 
-(defn- read-bundle-entries [extra-bundle-file]
-  (cond-> (read-standard-entries)
-    true
-    (into (:entry (read-classpath-json-resource "blaze/db/Bundle-JobSearchParameterBundle.json")))
-    extra-bundle-file
-    (into (:entry (read-file-json-resource extra-bundle-file)))))
+(defn- read-built-in-entries []
+  (into (read-standard-entries)
+        (:entry (read-classpath-json-resource "blaze/db/Bundle-JobSearchParameterBundle.json"))))
+
+(defn- search-param-entry?
+  {:arglists '([entry])}
+  [{:keys [resource]}]
+  (= "SearchParameter" (:resourceType resource)))
+
+(defn- skip-entry-msg [index]
+  (format "Skip entry %d of the custom search param bundle, because it isn't a SearchParameter."
+          index))
+
+(defn- missing-url-msg [index]
+  (format "Entry %d of the custom search param bundle has no URL." index))
+
+(defn- missing-code-msg [index]
+  (format "Entry %d of the custom search param bundle has no code." index))
+
+(defn- missing-expression-msg [index]
+  (format "Entry %d of the custom search param bundle has no expression." index))
+
+(defn- no-string?
+  "Returns true if `x` isn't a string or is blank, so that it counts as no URL,
+  code or expression of a SearchParameter."
+  [x]
+  (or (not (string? x)) (str/blank? x)))
+
+(defn- search-param-entry
+  "Returns `entry` of the custom search param bundle at `index` if it has a
+  SearchParameter with URL, code and expression and an anomaly if its
+  SearchParameter has no URL, code or expression. A URL, code or expression
+  that is blank or isn't a string counts as none. Logs a warning and returns
+  nil otherwise."
+  [index entry]
+  (cond
+    (not (search-param-entry? entry))
+    (do (log/warn (skip-entry-msg index))
+        nil)
+
+    (no-string? (-> entry :resource :url))
+    (ba/incorrect (missing-url-msg index))
+
+    (no-string? (-> entry :resource :code))
+    (ba/incorrect (missing-code-msg index))
+
+    (no-string? (-> entry :resource :expression))
+    (ba/incorrect (missing-expression-msg index))
+
+    :else
+    entry))
+
+(defn- search-param-entries
+  "Returns the `entries` of the custom search param bundle with a
+  SearchParameter or an anomaly if one of their SearchParameters has no URL,
+  code or expression. Logs a warning for each other entry."
+  [entries]
+  (into [] (comp (keep-indexed search-param-entry) (halt-when ba/anomaly?))
+        entries))
+
+(defn- reserved-code? [code]
+  (and code (str/starts-with? code "_")))
+
+(defn- reserved-code-msg [url code]
+  (format "The custom search param `%s` has the code `%s` starting with an underscore, which is reserved for built-in search params."
+          url code))
+
+(defn- check-custom-codes
+  "Returns an anomaly if the code of one of the custom search params of
+  `entries` starts with an underscore, nil otherwise."
+  [entries]
+  (when-let [{:keys [url code]}
+             (coll/first (coll/eduction (comp (map :resource)
+                                              (filter (comp reserved-code? :code)))
+                                        entries))]
+    (ba/incorrect (reserved-code-msg url code))))
+
+(defn- search-param-error-msg [url msg]
+  (format "The search param `%s` can't be created: %s" url msg))
 
 (defn- index-search-param [context {:keys [url] :as sp}]
   (if-ok [search-param (sc/search-param context sp)]
     (assoc-in context [:index url] search-param)
     #(if (ba/unsupported? %)
        context
-       (reduced %))))
+       (reduced (update % ::anom/message (partial search-param-error-msg url))))))
 
 (defn- index-compartment-def
   {:arglists '([search-param-index compartment-def])}
@@ -248,6 +323,23 @@
       (assoc-in [:index "Resource" "_has"] (sc/search-param context has-search-param))
       (assoc-in [:index "Location" "near"] (sc/search-param context near-search-param))))
 
+(defn- same-url-msg [url]
+  (format "The search param `%s` is defined twice." url))
+
+(defn- add-url
+  {:arglists '([urls search-param])}
+  [urls {:keys [url]}]
+  (if (contains? urls url)
+    (reduced (ba/conflict (same-url-msg url)))
+    (conj urls url)))
+
+(defn- check-urls
+  "Returns `entries` or an anomaly if two of their search params have the same
+  URL."
+  [entries]
+  (when-ok [_ (transduce (map :resource) (completing add-url) #{} entries)]
+    entries))
+
 (defn- build-url-index* [context filter entries]
   (transduce
    (comp (map :resource)
@@ -273,22 +365,53 @@
                                             remove-composite entries)]
     (build-url-index* non-composite filter-composite entries)))
 
+(defn- base-code-urls
+  "Returns a `[base code url]` tuple for each distinct base of `search-param`."
+  {:arglists '([search-param])}
+  [{:keys [url base code]}]
+  (map #(vector % code url) (distinct base)))
+
+(defn- code-conflict
+  "Returns the tuple of type and URL of a search param in `urls-by-code` with
+  `code` on `base` or, through the base `Resource`, on the same type, or nil if
+  there is none.
+
+  For the base `Resource`, a search param with `code` on any type conflicts.
+  The one with the smallest type is returned."
+  [urls-by-code base code]
+  (let [urls (urls-by-code code {})]
+    (if (= "Resource" base)
+      (first (sort-by key urls))
+      (when-let [url (or (urls base) (urls "Resource"))]
+        [base url]))))
+
+(defn- same-code-msg [url-1 url-2 code type]
+  (format "The search params `%s` and `%s` have the same code `%s` on the type `%s`."
+          url-1 url-2 code type))
+
+(defn- add-search-param
+  {:arglists '([url-index index-and-urls-by-code base-code-url])}
+  [url-index {:keys [index urls-by-code]} [base code url]]
+  (if-let [[type other-url] (code-conflict urls-by-code base code)]
+    (reduced (ba/conflict (same-code-msg other-url url code type)))
+    {:index (assoc-in index [base code] (url-index url))
+     :urls-by-code (assoc-in urls-by-code [code base] url)}))
+
 (defn- build-index
-  "Builds an index from [type code] to search param."
+  "Builds an index from [type code] to search param.
+
+  Returns an anomaly if two search params have the same code on a type, also
+  if one of them has the base `Resource`."
   [url-index entries]
-  (transduce
-   (map :resource)
-   (completing
-    (fn [index {:keys [url base code]}]
-      (if-let [search-param (clojure.core/get url-index url)]
-        (reduce
-         (fn [index base]
-           (assoc-in index [base code] search-param))
-         index
-         base)
-        index)))
-   {}
-   entries))
+  (when-ok [{:keys [index]}
+            (transduce
+             (comp (map :resource)
+                   (filter (comp url-index :url))
+                   (mapcat base-code-urls))
+             (completing (partial add-search-param url-index))
+             {:index {} :urls-by-code {}}
+             entries)]
+    index))
 
 (defn- build-target-index [url-index entries]
   (transduce
@@ -388,6 +511,62 @@
     (when (= 1 (count kinds))
       (first kinds))))
 
+(defn- path-type
+  "Returns the type symbol the FHIRPath form of a path starts at."
+  [[_ type]]
+  type)
+
+(def ^:private abstract-type?
+  '#{Resource DomainResource})
+
+(defn- single-value-path?
+  "Returns true if the elements of `path` have at most one value, looked up in
+  `single-value-paths`, and none of their types is in `multi-entry-types`."
+  [single-value-paths multi-entry-types path]
+  (when-let [types (single-value-paths path)]
+    (not-any? multi-entry-types types)))
+
+(defn- single-value-type?
+  "Returns true if resources of the type of `paths` have at most one value of
+  the elements of `paths`."
+  [single-value-path? [_ paths]]
+  (and (= 1 (count (distinct paths)))
+       (single-value-path? (first paths))))
+
+(defn single-value-types
+  "Returns the set of resource types whose resources have at most one value of
+  the FHIRPath `form`, looking up the paths of its union branches in
+  `single-value-paths` (the result of `sdr/single-value-paths`).
+
+  The values of elements of a type in `multi-entry-types` (optional) count as
+  several values, because the search param indexes several entries for each of
+  them.
+
+  Returns an empty set if a branch doesn't select the elements of a path or if
+  a branch starts at an abstract type."
+  ([single-value-paths form]
+   (single-value-types single-value-paths form #{}))
+  ([single-value-paths form multi-entry-types]
+   (let [paths (mapv fhir-path/element-path (fhir-path/union-branches form))]
+     (if (or (some nil? paths)
+             (some (comp abstract-type? path-type) paths))
+       #{}
+       (into #{}
+             (comp (filter (partial single-value-type?
+                                    (partial single-value-path? single-value-paths
+                                             multi-entry-types)))
+                   (map (comp name key)))
+             (group-by path-type paths))))))
+
+(defn- single-value-tids
+  "Returns the set of the tids of the resource types `single-value-types`
+  returns."
+  ([single-value-paths form]
+   (into #{} (map codec/tid) (single-value-types single-value-paths form)))
+  ([single-value-paths form multi-entry-types]
+   (into #{} (map codec/tid)
+         (single-value-types single-value-paths form multi-entry-types))))
+
 (defmethod m/pre-init-spec :blaze.db/search-param-registry [_]
   (s/keys :req-un [:blaze.fhir/structure-definition-repo]
           :opt-un [::extra-bundle-file]))
@@ -398,13 +577,18 @@
    (cond-> "Init in-memory fixed R4 search parameter registry"
      extra-bundle-file
      (str " including extra search parameters from file: " extra-bundle-file)))
-  (let [entries (read-bundle-entries extra-bundle-file)
-        patient-compartment (read-classpath-json-resource "blaze/db/compartment/patient.json")
+  (let [patient-compartment (read-classpath-json-resource "blaze/db/compartment/patient.json")
         expression-types (sdr/expression-types structure-definition-repo)
-        context {:expression-type (partial expression-type expression-types)}]
-    (if-ok [{url-index :index} (build-url-index context entries)]
-      (let [index (build-index url-index entries)
-            {:keys [index]} (add-special (assoc context :index index))
+        single-value-paths (sdr/single-value-paths structure-definition-repo)
+        context {:expression-type (partial expression-type expression-types)
+                 :single-value-tids (partial single-value-tids single-value-paths)}]
+    (if-ok [custom-entries (some-> extra-bundle-file read-file-json-resource
+                                   :entry search-param-entries)
+            entries (check-urls (into (read-built-in-entries) custom-entries))
+            _ (check-custom-codes custom-entries)
+            {url-index :index} (build-url-index context entries)
+            index (build-index url-index entries)]
+      (let [{:keys [index]} (add-special (assoc context :index index))
             index-compartment-resources-by-type (index-compartment-resources-by-type patient-compartment)]
         (->MemSearchParamRegistry
          url-index

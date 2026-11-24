@@ -29,25 +29,20 @@
   (-supports-ordered-index-handles [_ _ _ _ _]
     true)
 
-  (-ordered-index-handles
-    [search-param db tid modifier compiled-values]
-    (if (= 1 (count compiled-values))
-      (p/-index-handles search-param db tid modifier (first compiled-values))
-      (let [index-handles #(p/-index-handles search-param db tid modifier %)]
-        (u/union-index-handles (map index-handles compiled-values)))))
+  (-ordered-index-handles [_ db tid _ compiled-values]
+    (spt/ordered-index-handles (partial spt/index-handles db c-hash tid)
+                               compiled-values))
 
-  (-ordered-index-handles
-    [search-param db tid modifier compiled-values start-id]
-    (if (= 1 (count compiled-values))
-      (p/-index-handles search-param db tid modifier (first compiled-values) start-id)
-      (let [index-handles #(p/-index-handles search-param db tid modifier % start-id)]
-        (u/union-index-handles (map index-handles compiled-values)))))
+  (-ordered-index-handles [_ db tid _ compiled-values start-id]
+    (spt/ordered-index-handles db tid (partial spt/index-handles db c-hash tid)
+                               compiled-values start-id))
 
-  (-index-handles [_ db tid _ compiled-value]
-    (spt/index-handles db c-hash tid compiled-value))
+  (-index-handles [search-param db tid modifier compiled-values]
+    (p/-ordered-index-handles search-param db tid modifier compiled-values))
 
-  (-index-handles [_ db tid _ compiled-value start-id]
-    (spt/index-handles db c-hash tid compiled-value start-id))
+  (-index-handles [search-param db tid modifier compiled-values start-id]
+    (p/-ordered-index-handles search-param db tid modifier compiled-values
+                              start-id))
 
   (-supports-ordered-compartment-index-handles [_ _ _]
     false)

@@ -1,0 +1,32 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "SearchParameter",
+        "url": "url-093514",
+        "name": "custom-093514",
+        "code": "custom-093514",
+        "base": [
+          "Observation"
+        ],
+        "type": "date",
+        "expression": "Observation.issued"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "SearchParameter",
+        "url": "url-141729",
+        "name": "custom-141729",
+        "code": "custom-141729",
+        "base": [
+          "Observation"
+        ],
+        "type": "date",
+        "expression": "Observation.foo()"
+      }
+    }
+  ]
+}
