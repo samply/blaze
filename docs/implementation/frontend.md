@@ -121,4 +121,24 @@ serializes the rejection into the streamed chunk, where it surfaces as a generic
 (`modules/rest-api/src/blaze/rest_api/routes.clj`, applied at the root `""` level), so `handleFetch` sees the 401 while
 a redirect can still be acted upon.
 
+### Binary Content
+
+A page holds the resources it shows several times in memory: as parsed JSON, in the rendered HTML and in the data for
+hydration. So that large binary content can't exhaust the memory of this app, `handleFetch` sends the preference
+[`blaze.max-binary-size`](../api/prefer.md#maximum-binary-size) with the value of `MAX_BINARY_SIZE` with every backend
+request. The backend tags resources with omitted content `SUBSETTED`, like the resources of a summary. So
+`bundleSummaryMode` and the `subsetted` badge tell both causes apart by the `omitted-binary-size` extension.
+
+The content of a `Binary` is downloaded by content negotiation: `binary-data.svelte` links the version shown with the
+query parameter `_format=application/octet-stream`. Its `contentType` can't be the format, because Blaze returns the
+resource itself for a FHIR format, and `text/html` requests the page. The page route takes browser navigations to this
+URL, so the handle `binaryContent` in `src/lib/server/binary-content.ts` answers it before the route. It forwards the
+`_format` to the backend and streams the raw content without buffering it. If the backend answers with an error, the
+page renders it.
+
+The browser can't get the content from the backend directly, because with auth, only this app holds the access token.
+The download link has no `download` attribute, so that the download is a document load: a rejected access token still
+leads to the sign-in page, and the browser shows an error as a page instead of saving it as a file. The header
+`Content-Disposition: attachment` makes the browser save the content and stay on the page.
+
 [1]: <https://www.better-auth.com>

@@ -8,7 +8,8 @@ vi.mock('$app/env/private', () => ({
   AUTH_CLIENT_SECRET: '',
   AUTH_ISSUER: '',
   AUTH_SECRET: '',
-  ORIGIN: ''
+  ORIGIN: '',
+  MAX_BINARY_SIZE: 0
 }));
 const createAuth = vi.hoisted(() => vi.fn());
 vi.mock('#lib/server/auth.js', () => ({ createAuth, authHandle: vi.fn() }));
@@ -78,6 +79,7 @@ describe('handleFetch test', () => {
     expect(request.url).toBe('http://backend:8080/fhir/Patient');
     expect(request.headers.get('Authorization')).toBeNull();
     expect(request.headers.get('Forwarded')).toBe('host=localhost;proto=http');
+    expect(request.headers.get('Prefer')).toBe('blaze.max-binary-size=0');
   });
 
   // There is no sign-in page to redirect to.

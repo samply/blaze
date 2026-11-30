@@ -6,12 +6,14 @@ import {
   AUTH_ISSUER,
   AUTH_SECRET,
   BACKEND_BASE_URL,
+  MAX_BINARY_SIZE,
   ORIGIN
 } from '$app/env/private';
 import { sequence, type Handle, type HandleFetch, type ServerInit } from '@sveltejs/kit/hooks';
 import { authConfig } from '#lib/server/auth-config.js';
 import { authHandle, createAuth } from '#lib/server/auth.js';
 import { authenticate, type AuthApi } from '#lib/server/session.js';
+import { binaryContent } from '#lib/server/binary-content.js';
 import {
   createBrowserOriginCheck,
   createOriginCheck,
@@ -131,8 +133,8 @@ export const expireAuthJsCookies: Handle = async ({ event, resolve }) => {
 };
 
 export const handle = auth
-  ? sequence(checkOrigin, expireAuthJsCookies, authHandle(auth), authorize(auth.api))
-  : sequence(checkOrigin, expireAuthJsCookies, rejectAuthOnlyRoutes);
+  ? sequence(checkOrigin, expireAuthJsCookies, authHandle(auth), authorize(auth.api), binaryContent)
+  : sequence(checkOrigin, expireAuthJsCookies, rejectAuthOnlyRoutes, binaryContent);
 
 /**
  * The `Forwarded` header telling the backend the origin the browser uses, so
@@ -171,7 +173,10 @@ export const handleFetch: HandleFetch = async ({ request, fetch, event }) => {
 
   const headers: Record<string, string> = {
     Accept: request.headers.get('accept') || 'application/fhir+json',
-    Forwarded: forwarded(event.url)
+    Forwarded: forwarded(event.url),
+    Prefer: [request.headers.get('prefer'), `blaze.max-binary-size=${MAX_BINARY_SIZE}`]
+      .filter(Boolean)
+      .join(', ')
   };
 
   if (session) {

@@ -36,6 +36,23 @@ const enabledByDefault = {
   }
 };
 
+/**
+ * Accepts a non-negative integer up to `max`, falling back to `defaultValue`
+ * for an unset variable.
+ */
+const nonNegativeInteger = (defaultValue: number, max: number) => ({
+  schema: (input: string | undefined) => {
+    if (!input) {
+      return defaultValue;
+    }
+    const value = Number(input);
+    if (!/^\d+$/.test(input) || value > max) {
+      throw new Error(`has to be a non-negative integer up to ${max}`);
+    }
+    return value;
+  }
+});
+
 export const variables = defineEnvVars({
   BACKEND_BASE_URL: required,
   // public, because the layout hides the admin section and the user menu without auth
@@ -46,6 +63,8 @@ export const variables = defineEnvVars({
   AUTH_CLIENT_SECRET: optional,
   AUTH_ISSUER: optional,
   AUTH_SECRET: optional,
+  // the largest size of Base64 content Blaze can represent
+  MAX_BINARY_SIZE: nonNegativeInteger(65536, 2 ** 31 - 1),
   // no longer supported, only read to warn about it
   ORIGIN: optional
 });
