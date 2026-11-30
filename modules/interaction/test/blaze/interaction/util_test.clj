@@ -6,6 +6,7 @@
    [blaze.interaction.util :as iu]
    [blaze.interaction.util-spec]
    [blaze.module.test-util :refer [with-system]]
+   [blaze.preference.handling :as-alias handling]
    [blaze.test-util :as tu :refer [satisfies-prop]]
    [clojure.spec.test.alpha :as st]
    [clojure.string :as str]
@@ -62,6 +63,56 @@
       "1.1"
       "72057594037927936"
       "9223372036854775808")))
+
+(deftest summary-mode-test
+  (testing "without _summary"
+    (doseq [handling [::handling/strict ::handling/lenient nil]]
+      (is (nil? (iu/summary-mode #{"true"} handling {})))))
+
+  (testing "with a mode"
+    (doseq [handling [::handling/strict ::handling/lenient nil]]
+      (is (= "true" (iu/summary-mode #{"true"} handling {"_summary" "true"})))))
+
+  (testing "false selects no mode"
+    (doseq [handling [::handling/strict ::handling/lenient nil]]
+      (is (nil? (iu/summary-mode #{"true"} handling {"_summary" "false"})))))
+
+  (testing "a supported value among unsupported ones is tolerated"
+    (doseq [handling [::handling/strict ::handling/lenient nil]]
+      (is (= "true" (iu/summary-mode #{"true"} handling {"_summary" ["text" "true"]})))))
+
+  (testing "a value that isn't one of the modes"
+    (doseq [handling [::handling/lenient nil]]
+      (is (nil? (iu/summary-mode #{"true"} handling {"_summary" "count"}))))
+
+    (given (iu/summary-mode #{"true"} ::handling/strict {"_summary" "count"})
+      ::anom/category := ::anom/unsupported
+      ::anom/message := "Unsupported _summary search param with value(s): count"))
+
+  (testing "unsupported values"
+    (given (iu/summary-mode #{"true"} ::handling/strict {"_summary" ["data" "text"]})
+      ::anom/category := ::anom/unsupported
+      ::anom/message := "Unsupported _summary search param with value(s): data, text")))
+
+(deftest read-variant-test
+  (testing "the complete variant"
+    (are [request] (= :complete (iu/read-variant request))
+      {}
+      {:query-params {"_summary" "false"}}
+      {:query-params {"_summary" "text"}}
+      {:query-params {"_summary" "count"}}))
+
+  (testing "the summary variant"
+    (are [request] (= :summary (iu/read-variant request))
+      {:query-params {"_summary" "true"}}
+      {:headers {"prefer" "handling=strict"} :query-params {"_summary" "true"}}))
+
+  (testing "unsupported values with strict handling"
+    (doseq [summary ["text" "data" "count"]]
+      (given (iu/read-variant {:headers {"prefer" "handling=strict"}
+                               :query-params {"_summary" summary}})
+        ::anom/category := ::anom/unsupported
+        ::anom/message := (str "Unsupported _summary search param with value(s): " summary)))))
 
 (deftest put-tx-op-test
   (testing "on empty database"

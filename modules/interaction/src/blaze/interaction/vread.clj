@@ -3,7 +3,7 @@
 
   https://www.hl7.org/fhir/http.html#read"
   (:require
-   [blaze.anomaly :as ba]
+   [blaze.anomaly :as ba :refer [if-ok]]
    [blaze.async.comp  :as ac :refer [do-sync]]
    [blaze.db.api :as d]
    [blaze.db.spec]
@@ -23,13 +23,18 @@
     (format "Resource `%s/%s` with version `%d` was not found." type id t)
     :http/headers [["Cache-Control" "no-cache"]])))
 
+(defn- pull-historic [db type id t request]
+  (if-ok [variant (iu/read-variant request)]
+    (do-sync [resource (fhir-util/pull-historic db type id t variant)]
+      (iu/response resource))
+    ac/completed-future))
+
 (def ^:private handler
   (fn [{{{:fhir.resource/keys [type]} :data} ::reitit/match
-        {:keys [id vid]} :path-params :blaze/keys [db]}]
+        {:keys [id vid]} :path-params :blaze/keys [db] :as request}]
     (if-let [t (fhir-util/parse-nat-long vid)]
       (if (<= t (d/t db))
-        (do-sync [resource (fhir-util/pull-historic db type id t)]
-          (iu/response resource))
+        (pull-historic db type id t request)
         (ac/completed-future (not-found-anom type id t)))
       (ac/completed-future (not-found-anom type id)))))
 

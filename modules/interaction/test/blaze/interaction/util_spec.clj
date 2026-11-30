@@ -3,6 +3,7 @@
    [blaze.db.spec]
    [blaze.db.tx-log.spec]
    [blaze.fhir.spec.spec]
+   [blaze.http.spec]
    [blaze.interaction.util :as iu]
    [blaze.spec]
    [blaze.util-spec]
@@ -34,3 +35,13 @@
 (s/fdef iu/keep?
   :args (s/cat :tx-op (s/nilable :blaze.db/tx-op))
   :ret boolean?)
+
+(s/fdef iu/summary-mode
+  :args (s/cat :modes (s/coll-of string? :kind set?)
+               :handling (s/nilable :blaze.preference/handling)
+               :query-params (s/nilable map?))
+  :ret (s/or :mode (s/nilable string?) :anomaly ::anom/anomaly))
+
+(s/fdef iu/read-variant
+  :args (s/cat :request map?)
+  :ret (s/or :variant :blaze.resource/variant :anomaly ::anom/anomaly))

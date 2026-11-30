@@ -138,8 +138,24 @@
     :fhir+xml (encode-response-xml response "application/fhir+xml;charset=utf-8")
     (encode-response-binary writing-context response)))
 
+(defn- fhir-format? [request]
+  (#{:fhir+json :fhir+xml} (request-format request)))
+
+(defn- remove-summary
+  "Removes the `_summary` query param from `request`, because it doesn't apply
+  if the raw content of a binary resource is returned.
+
+  See: https://hl7.org/fhir/R4/binary.html#rest"
+  [request]
+  (update request :query-params dissoc "_summary"))
+
 (defn wrap-binary-output
-  "Middleware to output binary resources."
+  "Middleware to output binary resources.
+
+  Removes the `_summary` query param if the raw content is requested, so that
+  the handler returns the complete resource."
   [handler writing-context]
   (fn [request respond raise]
-    (handler request #(respond (handle-binary-response writing-context request %)) raise)))
+    (handler (cond-> request (not (fhir-format? request)) remove-summary)
+             #(respond (handle-binary-response writing-context request %))
+             raise)))

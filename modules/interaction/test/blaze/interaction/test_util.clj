@@ -7,6 +7,7 @@
    [blaze.db.node :as node]
    [blaze.db.tx-log :as tx-log]
    [blaze.fhir.spec.type :as type]
+   [blaze.fhir.util :as fu]
    [blaze.handler.util :as handler-util])
   (:import
    [java.util.concurrent CountDownLatch]))
@@ -15,6 +16,18 @@
 
 (def v3-ObservationValue
   "http://terminology.hl7.org/CodeSystem/v3-ObservationValue")
+
+(def patient-with-non-summary-element
+  "A patient with the summary element `gender` and the non-summary element
+  `multipleBirth`."
+  {:fhir/type :fhir/Patient :id "0"
+   :gender #fhir/code "female"
+   :multipleBirth #fhir/boolean true})
+
+(defn subsetted?
+  "Returns true if `resource` is marked with the SUBSETTED tag."
+  [resource]
+  (boolean (some fu/subsetted? (-> resource :meta :tag))))
 
 (def icd-10-gm
   "http://fhir.de/CodeSystem/bfarm/icd-10-gm")

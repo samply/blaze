@@ -372,6 +372,20 @@
             :id := "0"
             :active := #fhir/boolean true))))
 
+    (testing "summary variant"
+      (with-system-data [{:blaze.db/keys [node]} api-stub/mem-node-config]
+        [[[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean false
+                 :multipleBirth #fhir/boolean true}]]
+         [[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean true}]]]
+
+        (with-db [db node]
+          (given @(fhir-util/pull-historic db "Patient" "0" 1 :summary)
+            :fhir/type := :fhir/Patient
+            :id := "0"
+            :active := #fhir/boolean false
+            :multipleBirth := nil
+            [:meta :tag 0 :code] := #fhir/code "SUBSETTED"))))
+
     (testing "deleted version"
       (with-system-data [{:blaze.db/keys [node]} api-stub/mem-node-config]
         [[[:delete "Patient" "0"]]]

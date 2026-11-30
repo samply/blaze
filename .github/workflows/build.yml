@@ -2020,6 +2020,9 @@ jobs:
     - name: Binary Content Download - found (via vread)
       run: .github/scripts/vread-binary-content-found.sh
 
+    - name: Binary Summary (via read and vread)
+      run: .github/scripts/read-binary-summary.sh
+
     - name: Binary Content Upload (via raw data)
       run: .github/scripts/write-binary-content-via-raw-data.sh
 

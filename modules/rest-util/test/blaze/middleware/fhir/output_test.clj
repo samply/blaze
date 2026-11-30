@@ -73,6 +73,19 @@
          content-type (assoc :contentType (type/code content-type))))))
    writing-context))
 
+(def ^:private binary-resource-handler-200-honoring-summary
+  "A handler which uses the binary middleware and returns a binary resource
+  without data if the `_summary` query param is given, like the read
+  interaction does."
+  (wrap-binary-output
+   (fn [{:keys [query-params]} respond _]
+     (respond
+      (ring/response
+       (cond-> {:fhir/type :fhir/Binary :contentType #fhir/code "text/plain"}
+         (nil? (get query-params "_summary"))
+         (assoc :data #fhir/base64Binary "MTA1NjE0Cg==")))))
+   writing-context))
+
 (def ^:private binary-resource-handler-200-no-body
   "A handler which uses the binary middleware and
   returns a response with 200 and no body."
@@ -270,6 +283,24 @@
         [:headers "Content-Type"] := "application/fhir+json"
         [:body parse-json :fhir/type] := :fhir/OperationOutcome
         [:body parse-json :issue 0 :diagnostics] := #fhir/string "Input byte array has wrong 4-byte ending unit"))))
+
+(deftest binary-resource-summary-test
+  (testing "the summary applies to the binary resource as FHIR resource"
+    (given (call binary-resource-handler-200-honoring-summary
+                 {:headers {"accept" "application/fhir+json"}
+                  :query-params {"_summary" "true"}})
+      :status := 200
+      [:headers "Content-Type"] := "application/fhir+json;charset=utf-8"
+      [:body parse-json] := {:fhir/type :fhir/Binary
+                             :contentType #fhir/code "text/plain"}))
+
+  (testing "the summary doesn't apply to the raw binary data"
+    (given (call binary-resource-handler-200-honoring-summary
+                 {:headers {"accept" "text/plain"}
+                  :query-params {"_summary" "true" "foo" "bar"}})
+      :status := 200
+      [:headers "Content-Type"] := "text/plain"
+      [:body bs/from-byte-array] := #blaze/byte-string"3130353631340A")))
 
 (deftest not-acceptable-test
   (is (nil? (call resource-handler-200-with-patient {:headers {"accept" "text/plain"}}))))

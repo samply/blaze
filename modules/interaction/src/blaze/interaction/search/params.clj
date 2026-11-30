@@ -1,17 +1,15 @@
 (ns blaze.interaction.search.params
-  (:refer-clojure :exclude [str])
   (:require
    [blaze.anomaly :as ba :refer [when-ok]]
    [blaze.async.comp :as ac :refer [do-sync]]
    [blaze.fhir.search-clauses :as fsc]
    [blaze.handler.fhir.util :as fhir-util]
    [blaze.interaction.search.params.include :as include]
+   [blaze.interaction.util :as iu]
    [blaze.page-store :as page-store]
    [blaze.page-store.spec]
-   [blaze.util :as u :refer [str]]
    [blaze.value-set-expander :as vse]
-   [clojure.spec.alpha :as s]
-   [clojure.string :as str]))
+   [clojure.spec.alpha :as s]))
 
 (defn- token-params
   "Returns the params of a page id with `token` holding the `clauses` from the
@@ -44,34 +42,9 @@
      (when-ok [clauses (fsc/clauses query-params)]
        {:clauses clauses}))))
 
-(def ^:private summary-mode-values
-  "The `_summary` values that select a summary mode."
+(def ^:private summary-modes
+  "The `_summary` values that select a summary mode in search."
   #{"true" "count"})
-
-(def ^:private supported-summary-values
-  "The `_summary` values Blaze honors.
-
-  Besides the modes, this includes `false`, which asks for the complete
-  resource. That's what Blaze returns anyway if no mode is selected, so `false`
-  is honored without selecting one."
-  (conj summary-mode-values "false"))
-
-(defn- summary-mode
-  "Returns the summary mode requested by the `_summary` query param or nil if
-  none is requested.
-
-  Returns nil for `false` as well, because it asks for the complete resource,
-  which is what a missing summary mode already means.
-
-  Returns an unsupported anomaly if `handling` is strict and none of the given
-  values is supported."
-  [handling {summary "_summary"}]
-  (let [values (u/to-seq summary)]
-    (if (and (identical? :blaze.preference.handling/strict handling)
-             (seq values)
-             (not-any? supported-summary-values values))
-      (ba/unsupported (str "Unsupported _summary search param with value(s): " (str/join ", " values)))
-      (some summary-mode-values values))))
 
 (defn- count?
   "Returns true if a summary=count result is requested."
@@ -104,7 +77,7 @@
   [page-store handling query-params paging-params]
   (do-sync [{:keys [clauses token client-clauses]} (clauses page-store query-params paging-params)]
     (when-ok [include-defs (include/include-defs handling query-params)
-              summary (summary-mode handling query-params)]
+              summary (iu/summary-mode summary-modes handling query-params)]
       (let [total (total query-params)]
         (cond->
          {:clauses clauses

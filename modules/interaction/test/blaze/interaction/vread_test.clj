@@ -8,7 +8,9 @@
    [blaze.anomaly-spec]
    [blaze.db.api-stub :as api-stub :refer [with-system-data]]
    [blaze.db.spec]
-   [blaze.interaction.test-util :refer [wrap-error]]
+   [blaze.fhir.spec.type :as type]
+   [blaze.interaction.test-util
+    :refer [patient-with-non-summary-element subsetted? wrap-error]]
    [blaze.interaction.vread]
    [blaze.middleware.fhir.db :refer [wrap-db]]
    [blaze.middleware.fhir.db-spec]
@@ -218,3 +220,80 @@
             [:issue 0 :severity] := #fhir/code "error"
             [:issue 0 :code] := #fhir/code "not-found"
             [:issue 0 :diagnostics] := #fhir/string "Resource `Patient/0` with version `3` was not found."))))))
+
+(deftest handler-summary-test
+  (with-handler [handler]
+    [[[:put patient-with-non-summary-element]]
+     [[:put (assoc patient-with-non-summary-element :gender #fhir/code "male")]]
+     [[:delete "Patient" "0"]]]
+
+    (testing "with _summary=true"
+      (let [{:keys [status headers body]}
+            @(handler {:path-params {:id "0" :vid "1"}
+                       :query-params {"_summary" "true"}})]
+
+        (is (= 200 status))
+
+        (testing "Version in ETag header"
+          (is (= "W/\"1\"" (get headers "ETag"))))
+
+        (testing "the resource is subsetted"
+          (is (subsetted? body)))
+
+        (given body
+          :fhir/type := :fhir/Patient
+          :id := "0"
+          [:meta :versionId] := #fhir/id "1"
+          :gender := #fhir/code "female"
+          :multipleBirth := nil)))
+
+    (testing "with _summary=false"
+      (let [{:keys [status body]}
+            @(handler {:path-params {:id "0" :vid "1"}
+                       :query-params {"_summary" "false"}})]
+
+        (is (= 200 status))
+
+        (testing "the resource isn't subsetted"
+          (is (not (subsetted? body))))
+
+        (given body
+          :multipleBirth := #fhir/boolean true)))
+
+    (testing "with _summary=true on deleted version"
+      (let [{:keys [status body]}
+            @(handler {:path-params {:id "0" :vid "3"}
+                       :query-params {"_summary" "true"}})]
+
+        (is (= 410 status))
+
+        (given body
+          :fhir/type := :fhir/OperationOutcome
+          [:issue 0 :code] := #fhir/code "deleted")))
+
+    (testing "with unsupported _summary value"
+      (doseq [summary ["text" "data" "count"]]
+        (testing "and lenient handling"
+          (let [{:keys [status body]}
+                @(handler {:path-params {:id "0" :vid "1"}
+                           :query-params {"_summary" summary}})]
+
+            (is (= 200 status))
+
+            (testing "the complete resource is returned"
+              (is (not (subsetted? body)))
+              (given body
+                :multipleBirth := #fhir/boolean true))))
+
+        (testing "and strict handling"
+          (let [{:keys [status body]}
+                @(handler {:path-params {:id "0" :vid "1"}
+                           :headers {"prefer" "handling=strict"}
+                           :query-params {"_summary" summary}})]
+
+            (is (= 422 status))
+
+            (given body
+              :fhir/type := :fhir/OperationOutcome
+              [:issue 0 :code] := #fhir/code "not-supported"
+              [:issue 0 :diagnostics] := (type/string (str "Unsupported _summary search param with value(s): " summary)))))))))

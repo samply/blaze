@@ -88,7 +88,7 @@
 
 (s/fdef fhir-util/pull-historic
   :args (s/cat :db :blaze.db/db :type :fhir.resource/type :id :blaze.resource/id
-               :t :blaze.db/t)
+               :t :blaze.db/t :variant (s/? :blaze.resource/variant))
   :ret ac/completable-future?)
 
 (s/fdef fhir-util/match-type-query-params

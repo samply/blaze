@@ -3,7 +3,8 @@
 
   https://www.hl7.org/fhir/http.html#read"
   (:require
-   [blaze.async.comp :refer [do-sync]]
+   [blaze.anomaly :refer [if-ok]]
+   [blaze.async.comp :as ac :refer [do-sync]]
    [blaze.db.spec]
    [blaze.handler.fhir.util :as fhir-util]
    [blaze.interaction.util :as iu]
@@ -13,9 +14,11 @@
 
 (def ^:private handler
   (fn [{{{:fhir.resource/keys [type]} :data} ::reitit/match
-        {:keys [id]} :path-params :blaze/keys [db]}]
-    (do-sync [resource (fhir-util/pull db type id)]
-      (iu/response resource))))
+        {:keys [id]} :path-params :blaze/keys [db] :as request}]
+    (if-ok [variant (iu/read-variant request)]
+      (do-sync [resource (fhir-util/pull db type id variant)]
+        (iu/response resource))
+      ac/completed-future)))
 
 (defmethod ig/init-key :blaze.interaction/read [_ _]
   (log/info "Init FHIR read interaction handler")
