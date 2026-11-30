@@ -3,8 +3,7 @@
 
   import { page } from '$app/state';
 
-  import TotalCard from '#lib/total-card.svelte';
-  import TotalBadge from '#lib/total-badge.svelte';
+  import ResultBar from '#lib/result-bar.svelte';
   import EntryCard from '#lib/resource/entry-card.svelte';
   import SummaryControl from '#lib/summary-control.svelte';
   import SummaryBanner from '#lib/summary-banner.svelte';
@@ -17,14 +16,10 @@
 </svelte:head>
 
 <main class="mx-auto flex max-w-7xl flex-col sm:px-6 lg:px-8">
-  <TotalCard bundle={data.bundle}>
-    <p class="grow py-1.5">
-      {#if data.bundle.total !== undefined}
-        <TotalBadge total={data.bundle.total} />
-      {/if}
-    </p>
+  <ResultBar bundle={data.bundle}>
+    <p class="grow"></p>
     <SummaryControl {...data.summaryState} kind="history" url={page.url} />
-  </TotalCard>
+  </ResultBar>
 
   <SummaryBanner {...data.summaryState} url={page.url} />
 
@@ -32,9 +27,9 @@
     {#each data.bundle.entry as entry ((entry.fullUrl || '') + (entry.response?.etag || ''))}
       <EntryCard {entry} />
     {/each}
-    <TotalCard bundle={data.bundle}>
+    <ResultBar bundle={data.bundle}>
       <p class="grow"></p>
-    </TotalCard>
+    </ResultBar>
   {:else}
     <div class="overflow-hidden py-10 text-center text-3xl text-gray-700 dark:text-gray-300">
       The history is empty

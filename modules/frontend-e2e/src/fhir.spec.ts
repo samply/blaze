@@ -50,7 +50,12 @@ test('History Page', async ({ page }) => {
   await page.getByRole('link', { name: 'History', exact: true }).click();
 
   await expect(page).toHaveTitle('History - Blaze');
-  await expectBadge(page.getByRole('note').filter({ hasText: /Total: \d+/ }));
+  await expectBadge(
+    page
+      .getByRole('note')
+      .filter({ hasText: /Total: \d+/ })
+      .first()
+  );
   await expectBadge(page.getByRole('note').filter({ hasText: 'subsetted' }).first());
 });
 
@@ -276,6 +281,112 @@ test('Patients Page', async ({ page }) => {
   // Go to next page
   await page.getByRole('link', { name: 'Next' }).first().click();
   await expect(page.getByText('Non-First Page')).toBeVisible();
+});
+
+/**
+ * Paging through search results.
+ *
+ * Blaze sends a `first` link only on search result pages having a predecessor,
+ * a `previous` link on every page but the first (as long as the predecessor is
+ * one of the last ten pages) and a `next` link while a further page exists. The result header has to offer all of them, so that
+ * paging works in both directions instead of being a one-way street. A control
+ * without a link is shown as disabled rather than dropped, so the group keeps
+ * its size while paging. The first control is disabled on the first page,
+ * because the server sends no first link there.
+ *
+ * The pages are identified by the link target of their first result rather
+ * than by the browser URL: paging URLs carry an opaque page id, and the
+ * `first` link is a page URL as well — so the URL says nothing about which
+ * page is shown, while the first result does.
+ */
+test.describe('Search Result Paging', () => {
+  type PagingLink = 'First' | 'Previous' | 'Next';
+
+  /** The paging control with the given name while it is enabled, hence a link. */
+  function pagingLink(page: Page, name: PagingLink): Locator {
+    return page.getByRole('link', { name: name, exact: true });
+  }
+
+  /** The paging control with the given name while it is disabled, hence a button. */
+  function disabledPagingControl(page: Page, name: PagingLink): Locator {
+    return page.getByRole('button', { name: name, exact: true });
+  }
+
+  /** The title link of the first result, which identifies the current page. */
+  function firstResultLink(page: Page): Locator {
+    return page.locator('main h3 a').first();
+  }
+
+  async function firstResultHref(page: Page): Promise<string> {
+    const href = await firstResultLink(page).getAttribute('href');
+    expect(href).not.toBeNull();
+    return href as string;
+  }
+
+  /**
+   * Follows the given paging link and waits until a different page is shown.
+   *
+   * Waits for hydration first: a click landing before hydration races the
+   * client-side load of the page it happens on, which aborts the navigation
+   * the click triggers.
+   */
+  async function followPagingLink(page: Page, name: PagingLink): Promise<void> {
+    const href = await firstResultHref(page);
+    await page.waitForLoadState('networkidle');
+    await pagingLink(page, name).click();
+    await expect(firstResultLink(page)).not.toHaveAttribute('href', href);
+  }
+
+  /** Opens the Patient search result, which has more than two pages. */
+  async function goToPatients(page: Page): Promise<void> {
+    await page.goto('/fhir/Patient');
+    await expect(page).toHaveTitle('Patient - Blaze');
+    await expect(pagingLink(page, 'Next')).toBeVisible();
+  }
+
+  test('the first page disables the first and the previous control', async ({ page }) => {
+    await goToPatients(page);
+
+    await expect(disabledPagingControl(page, 'First')).toBeDisabled();
+    await expect(disabledPagingControl(page, 'Previous')).toBeDisabled();
+  });
+
+  test('a later page offers first, previous and next', async ({ page }) => {
+    await goToPatients(page);
+    await followPagingLink(page, 'Next');
+
+    await expect(pagingLink(page, 'First')).toBeVisible();
+    await expect(pagingLink(page, 'Previous')).toBeVisible();
+    await expect(pagingLink(page, 'Next')).toBeVisible();
+  });
+
+  test('the previous link goes back one page', async ({ page }) => {
+    await goToPatients(page);
+    const firstPage = await firstResultHref(page);
+
+    await followPagingLink(page, 'Next');
+    const secondPage = await firstResultHref(page);
+    await followPagingLink(page, 'Next');
+
+    await followPagingLink(page, 'Previous');
+    await expect(firstResultLink(page)).toHaveAttribute('href', secondPage);
+
+    await followPagingLink(page, 'Previous');
+    await expect(firstResultLink(page)).toHaveAttribute('href', firstPage);
+    await expect(disabledPagingControl(page, 'Previous')).toBeDisabled();
+  });
+
+  test('the first link goes back to the first page', async ({ page }) => {
+    await goToPatients(page);
+    const firstPage = await firstResultHref(page);
+
+    await followPagingLink(page, 'Next');
+    await followPagingLink(page, 'Next');
+
+    await followPagingLink(page, 'First');
+    await expect(firstResultLink(page)).toHaveAttribute('href', firstPage);
+    await expect(disabledPagingControl(page, 'Previous')).toBeDisabled();
+  });
 });
 
 test('Patient Page', async ({ page }) => {

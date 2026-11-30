@@ -9,8 +9,7 @@
   import BreadcrumbEntryHistory from '#lib/breadcrumb/type-history.svelte';
   import BreadcrumbEntryPage from '#lib/breadcrumb/page.svelte';
 
-  import TotalCard from '#lib/total-card.svelte';
-  import TotalBadge from '#lib/total-badge.svelte';
+  import ResultBar from '#lib/result-bar.svelte';
   import EntryCard from '#lib/resource/entry-card.svelte';
   import SummaryControl from '#lib/summary-control.svelte';
   import SummaryBanner from '#lib/summary-banner.svelte';
@@ -35,15 +34,11 @@
 </header>
 
 <main class="mx-auto flex max-w-7xl flex-col sm:px-6 lg:px-8">
-  <TotalCard bundle={data.bundle}>
-    <p class="grow py-1.5">
-      {#if data.bundle.total !== undefined}
-        <TotalBadge total={data.bundle.total} />
-      {/if}
-    </p>
+  <ResultBar bundle={data.bundle}>
+    <p class="grow"></p>
     <!-- a paged result set is fixed to the summary mode of the history it belongs to -->
     <SummaryControl mode={summaryMode} fixed kind="history" url={page.url} />
-  </TotalCard>
+  </ResultBar>
 
   <SummaryBanner mode={summaryMode} fixed url={page.url} />
 

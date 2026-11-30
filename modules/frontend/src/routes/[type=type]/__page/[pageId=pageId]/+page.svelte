@@ -9,8 +9,7 @@
   import BreadcrumbEntryPage from '#lib/breadcrumb/page.svelte';
 
   import SearchForm from '../../search-form.svelte';
-  import TotalCard from '#lib/total-card.svelte';
-  import TotalBadge from '#lib/total-badge.svelte';
+  import ResultBar from '#lib/result-bar.svelte';
   import DurationBadge from '#lib/duration-badge.svelte';
   import EntryCard from '#lib/resource/entry-card.svelte';
   import NoResultsCard from '../../no-results-card.svelte';
@@ -43,18 +42,13 @@
     {@const bundle = bundleWithDuration.bundle}
     {@const summaryMode = bundleSummaryMode(bundle)}
 
-    <TotalCard {bundle}>
-      <p class="py-1.5">
-        {#if bundle.total !== undefined}
-          <TotalBadge total={bundle.total} />
-        {/if}
-      </p>
+    <ResultBar {bundle}>
       <p class="grow py-1.5">
         <DurationBadge duration={bundleWithDuration.duration} />
       </p>
       <!-- a paged result set is fixed to the summary mode of the search it belongs to -->
       <SummaryControl mode={summaryMode} fixed kind="search" url={page.url} />
-    </TotalCard>
+    </ResultBar>
 
     <SummaryBanner mode={summaryMode} fixed url={page.url} />
 
