@@ -2,12 +2,21 @@ import type { PageServerLoad } from './$types';
 import type { FhirResource } from 'fhir/r4';
 
 import { backendUrl } from '#lib/backend.js';
+import {
+  readSummaryQuery,
+  resourceTypeCustomization
+} from '#lib/resource/type-customizations/index.js';
 import { error } from '@sveltejs/kit';
 
 export const load: PageServerLoad = async ({ fetch, params }) => {
-  const res = await fetch(backendUrl(`/${params.type}/${params.id}/_history/${params.vid}`), {
-    headers: { Accept: 'application/fhir+json' }
-  });
+  const customization = resourceTypeCustomization(params.type);
+  const res = await fetch(
+    backendUrl(
+      `/${params.type}/${params.id}/_history/${params.vid}`,
+      readSummaryQuery(customization)
+    ),
+    { headers: { Accept: 'application/fhir+json' } }
+  );
 
   if (!res.ok) {
     error(
