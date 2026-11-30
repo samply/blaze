@@ -1010,6 +1010,26 @@
             [:issue 0 :code] := #fhir/code "incomplete"
             [:issue 0 :diagnostics] := #fhir/string "The resource content of `Patient/0` with hash `C9ADE22457D5AD750735B6B166E3CE8D6878D09B64C2C2868DCB6DE4C9EFBD4F` was not found."))))))
 
+(deftest handler-unsupported-summary-parameter-test
+  (testing "with strict handling"
+    (testing "returns error"
+      (with-handler [handler]
+        (doseq [[summary diagnostics]
+                [["text" #fhir/string "Unsupported _summary search param with value(s): text"]
+                 ["data" #fhir/string "Unsupported _summary search param with value(s): data"]]]
+          (let [{:keys [status body]}
+                @(handler
+                  {:headers {"prefer" "handling=strict"}
+                   :params {"_summary" summary}})]
+
+            (is (= 422 status))
+
+            (given body
+              :fhir/type := :fhir/OperationOutcome
+              [:issue 0 :severity] := #fhir/code "error"
+              [:issue 0 :code] := #fhir/code "not-supported"
+              [:issue 0 :diagnostics] := diagnostics)))))))
+
 (deftest handler-execute-query-anomaly-test
   (testing "an anomaly returned by d/execute-query is propagated as an error response"
     (with-redefs [d/execute-query (fn [& _] (ba/fault "msg-104114"))]

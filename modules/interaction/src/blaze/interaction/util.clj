@@ -1,12 +1,15 @@
 (ns blaze.interaction.util
+  (:refer-clojure :exclude [str])
   (:require
-   [blaze.anomaly :as ba]
+   [blaze.anomaly :as ba :refer [when-ok]]
    [blaze.db.api :as d]
    [blaze.db.spec]
    [blaze.fhir.hash :as hash]
    [blaze.fhir.search-clauses :as fsc]
    [blaze.fhir.spec.type :as type]
    [blaze.handler.fhir.util :as fhir-util]
+   [blaze.handler.util :as handler-util]
+   [blaze.util :as u :refer [str]]
    [clojure.spec.alpha :as s]
    [clojure.string :as str]
    [ring.util.codec :as ring-codec]
@@ -98,6 +101,40 @@
   {:arglists '([tx-op])}
   [[op]]
   (identical? :keep op))
+
+(defn summary-mode
+  "Returns the summary mode out of `modes` requested by the `_summary` query
+  param or nil if none is requested.
+
+  Returns nil for `false` as well, because it asks for the complete resource,
+  which is what a missing summary mode already means.
+
+  Returns an unsupported anomaly if `handling` is strict and none of the given
+  values is one of `modes` or `false`."
+  {:arglists '([modes handling query-params])}
+  [modes handling {summary "_summary"}]
+  (let [values (u/to-seq summary)]
+    (if (and (identical? :blaze.preference.handling/strict handling)
+             (seq values)
+             (not-any? (conj modes "false") values))
+      (ba/unsupported (str "Unsupported _summary search param with value(s): " (str/join ", " values)))
+      (some modes values))))
+
+(def ^:private read-summary-modes
+  "The `_summary` values that select a summary mode in the read and vread
+  interactions. The value `count` is reserved for search."
+  #{"true"})
+
+(defn read-variant
+  "Returns the content variant requested by the `_summary` query param of
+  `request` in the read and vread interactions or an unsupported anomaly in
+  case of an unsupported value with strict handling."
+  {:arglists '([request])}
+  [{:keys [headers query-params]}]
+  (when-ok [mode (summary-mode read-summary-modes
+                               (handler-util/preference headers "handling")
+                               query-params)]
+    (if mode :summary :complete)))
 
 (defn response [resource]
   (let [{:blaze.db/keys [tx]} (meta resource)]

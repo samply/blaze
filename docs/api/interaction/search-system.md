@@ -6,7 +6,14 @@ GET [base]?param1=value&...
 
 ## Handling Errors
 
-By default, Blaze ignores unknown or unsupported search parameters. If you prefer to get an error instead, you can set the `Prefer` header to `handling=strict`. In this case, Blaze will return a `400 Bad Request` with an `OperationOutcome` detailing the unknown or unsupported search parameters.
+By default, Blaze ignores unknown or unsupported search parameters. If you prefer to get an error instead, you can set the `Prefer` header to `handling=strict`.
+
+| Status Code                | Description                                                                                                                                             |
+|----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `400 Bad Request`          | A search parameter is unknown or unsupported and the `Prefer` header is set to `handling=strict`. The `OperationOutcome` details the search parameters. |
+| `422 Unprocessable Entity` | The `_summary` parameter has an unsupported value, like `text` or `data`, and the `Prefer` header is set to `handling=strict`.                          |
+
+All error responses contain an `OperationOutcome` with details in the body.
 
 ## Search Parameters <Badge type="warning" text="Since 1.11.0"/>
 

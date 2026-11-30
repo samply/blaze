@@ -248,10 +248,12 @@
   Returns a not-found anomaly if the resource was not found or is deleted. In
   case it is deleted, sets :http/status to 410 and :http/headers Last-Modified
   and ETag to appropriate values."
-  [db type id t]
-  (if-ok [resource-handle (existing-historic-resource-handle db type id t)]
-    (pull* db resource-handle :complete)
-    ac/completed-future))
+  ([db type id t]
+   (pull-historic db type id t :complete))
+  ([db type id t variant]
+   (if-ok [resource-handle (existing-historic-resource-handle db type id t)]
+     (pull* db resource-handle variant)
+     ac/completed-future)))
 
 (def ^:private return-preference-url
   (canonical/url "StructureDefinition/return-preference"))

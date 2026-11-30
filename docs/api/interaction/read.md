@@ -16,6 +16,18 @@ ETag: W/"23"
 
 The version id in the `ETag` header is identical to `meta.versionId` of the returned resource and can be used in an `If-Match` header of a subsequent [update](update.md) to detect concurrent modifications.
 
+## Summary <Badge type="warning" text="Since 1.15.0"/>
+
+With the `_summary` parameter set to `true`, Blaze returns only the elements of the resource marked as summary elements in the FHIR specification. Such a resource is marked with the `SUBSETTED` tag and can't be used as the base of an [update](update.md).
+
+```
+GET [base]/[type]/[id]?_summary=true
+```
+
+The summary is useful to read the metadata of a `Binary` resource without its content, because `Binary.data` isn't a summary element. The value `false` returns the complete resource, as does a missing `_summary` parameter.
+
+The values `text` and `data` aren't supported, and `count` is only defined for search. By default, Blaze ignores them and returns the complete resource. With the `Prefer` header set to `handling=strict`, Blaze returns a `422 Unprocessable Entity` instead.
+
 ## Binary Resources <Badge type="warning" text="Since 0.31"/>
 
 `Binary` resources can be read either as FHIR resource or in binary form. Blaze decides based on the `Accept` header of the request:
@@ -29,13 +41,16 @@ curl -H 'Accept: application/pdf' "http://localhost:8080/fhir/Binary/AT4S2E5FQTP
 
 The `Content-Type` header of such a binary response is taken from `Binary.contentType`, defaulting to `application/octet-stream` if that property is missing. Blaze doesn't match it against the media types requested in the `Accept` header.
 
+The [`_summary`](#summary) parameter doesn't apply to the raw content and is ignored in that case. <Badge type="warning" text="Since 1.15.0"/>
+
 ## Handling Errors
 
-| Status Code       | Description                                                                                                                                                                                                               |
-|-------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `400 Bad Request` | The id given in the URL is invalid. Ids are restricted to 64 characters of `A-Z`, `a-z`, `0-9`, `-` and `.`.                                                                                                              |
-| `404 Not Found`   | No resource with the given id exists.                                                                                                                                                                                     |
-| `410 Gone`        | The resource existed but is deleted. The `ETag` and `Last-Modified` headers refer to the deletion. Past versions are still accessible via the [versioned read](vread.md) and [history](history-instance.md) interactions. |
+| Status Code                | Description                                                                                                                                                                                                               |
+|----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `400 Bad Request`          | The id given in the URL is invalid. Ids are restricted to 64 characters of `A-Z`, `a-z`, `0-9`, `-` and `.`.                                                                                                              |
+| `404 Not Found`            | No resource with the given id exists.                                                                                                                                                                                     |
+| `410 Gone`                 | The resource existed but is deleted. The `ETag` and `Last-Modified` headers refer to the deletion. Past versions are still accessible via the [versioned read](vread.md) and [history](history-instance.md) interactions. |
+| `422 Unprocessable Entity` | The `_summary` parameter has an unsupported value and the `Prefer` header is set to `handling=strict`. See [Summary](#summary).                                                                                           |
 
 All error responses contain an `OperationOutcome` with details in the body.
 
