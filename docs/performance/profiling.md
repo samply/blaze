@@ -10,7 +10,7 @@ The test scripts under `docs/performance/fhir-search` and the `search-all*.sh` s
 docs/performance/fhir-search/simple-code-search.sh docker-compose.yml
 ```
 
-Between tests, the scripts restart Blaze with `docker compose up --force-recreate --wait`, so that every test starts with empty in-memory caches of Blaze. Each test runs once for warmup and then the number of times given in the `REPEATS` environment variable, which defaults to 3. Only the runs after the warmup are taken for the statistics.
+Between tests, the scripts restart Blaze with `docker compose up --force-recreate -d --wait`, so that every test starts with empty in-memory caches of Blaze. Each test runs once for warmup and then the number of times given in the `REPEATS` environment variable, which defaults to 3. Only the runs after the warmup are taken for the statistics.
 
 ## Docker Setup
 
@@ -18,7 +18,7 @@ The scripts run the async-profiler command line tools inside the container of th
 
 In addition, Blaze has to load async-profiler as agent at JVM start. To do so, add `-agentpath:/opt/async-profiler/lib/libasyncProfiler.so` to the `JAVA_TOOL_OPTIONS` environment variable. The scripts then control the already loaded agent instead of attaching to the running JVM.
 
-The service also needs a healthcheck, so that `docker compose up --wait` waits until Blaze is ready.
+The service also needs a healthcheck, so that `docker compose up -d --wait` waits until Blaze is ready.
 
 ```yaml
 services:

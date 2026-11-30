@@ -1381,7 +1381,7 @@ jobs:
         # The Patient $purge integration test uses $graph to preview the purge
         ENABLE_OPERATION_GRAPH: ${{ matrix.feature == 'full' || matrix.feature == 'graph' || matrix.feature == 'patient-purge' }}
         ENABLE_OPERATION_CQL: ${{ matrix.feature == 'full' || matrix.feature == 'cql' }}
-      run: docker compose -f .github/${{ matrix.variant }}-test/docker-compose.yml up --wait
+      run: docker compose -f .github/${{ matrix.variant }}-test/docker-compose.yml up -d --wait
 
     - name: Docker Logs
       run: docker compose -f .github/${{ matrix.variant }}-test/docker-compose.yml logs -t
@@ -2449,7 +2449,7 @@ jobs:
       run: make -C .github/integration-test-value-set-expand install
 
     - name: Wait for the Servers
-      run: docker compose -f .github/integration-test-kds/docker-compose.yml up --wait
+      run: docker compose -f .github/integration-test-kds/docker-compose.yml up -d --wait
 
     - name: Check Capability Statement of the Data Server
       run: .github/scripts/check-capability-statement-no-auth.sh
@@ -2568,7 +2568,7 @@ jobs:
       run: tar -C test-data-synthea-1000 -xf synthea-1000.tar
 
     - name: Wait for the Servers
-      run: docker compose -f .github/integration-test-extern-terminology-${{ matrix.auth }}/docker-compose.yml up --wait
+      run: docker compose -f .github/integration-test-extern-terminology-${{ matrix.auth }}/docker-compose.yml up -d --wait
 
     - name: Check Capability Statement of the Data Server
       run: .github/scripts/check-capability-statement-no-auth.sh
@@ -2726,7 +2726,7 @@ jobs:
       run: make -C .github/integration-test-value-set-expand install
 
     - name: Wait for Blaze
-      run: docker compose -f .github/integration-test-value-set-expand/docker-compose.yml up --wait
+      run: docker compose -f .github/integration-test-value-set-expand/docker-compose.yml up -d --wait
 
     - name: Check Capability Statement
       run: .github/scripts/check-capability-statement-terminology-service.sh
@@ -3407,7 +3407,7 @@ jobs:
       run: docker pull ghcr.io/${{ github.repository_owner }}/blaze:${{ github.sha }} && docker tag ghcr.io/${{ github.repository_owner }}/blaze:${{ github.sha }} blaze:latest
 
     - name: Run Blaze
-      run: docker compose -f .github/openid-auth-test/docker-compose.yml up --wait
+      run: docker compose -f .github/openid-auth-test/docker-compose.yml up -d --wait
 
     - name: Docker Logs Keycloak
       run: docker compose -f .github/openid-auth-test/docker-compose.yml logs keycloak
@@ -3462,7 +3462,7 @@ jobs:
       run: docker pull ghcr.io/${{ github.repository_owner }}/blaze:${{ github.sha }} && docker tag ghcr.io/${{ github.repository_owner }}/blaze:${{ github.sha }} blaze:latest
 
     - name: Run Keycloak and Blaze
-      run: docker compose -f .github/custom-search-parameters-test/docker-compose.yml up --wait
+      run: docker compose -f .github/custom-search-parameters-test/docker-compose.yml up -d --wait
 
     - name: Docker Logs Blaze
       run: docker compose -f .github/custom-search-parameters-test/docker-compose.yml logs blaze
@@ -3634,7 +3634,7 @@ jobs:
       uses: ./.github/actions/install-playwright
 
     - name: Run Everything Else
-      run: docker compose -f modules/frontend-e2e/docker-compose.yml up --wait
+      run: docker compose -f modules/frontend-e2e/docker-compose.yml up -d --wait
 
     - name: Docker Logs
       run: docker compose -f modules/frontend-e2e/docker-compose.yml logs -t
@@ -3710,7 +3710,7 @@ jobs:
       uses: ./.github/actions/install-playwright
 
     - name: Run Everything Else
-      run: docker compose -f modules/frontend-e2e/docker-compose-no-auth.yml up --wait
+      run: docker compose -f modules/frontend-e2e/docker-compose-no-auth.yml up -d --wait
 
     - name: Docker Logs
       run: docker compose -f modules/frontend-e2e/docker-compose-no-auth.yml logs -t
@@ -3892,7 +3892,7 @@ jobs:
       run: docker pull ghcr.io/${{ github.repository_owner }}/blaze:${{ github.sha }} && docker tag ghcr.io/${{ github.repository_owner }}/blaze:${{ github.sha }} blaze:latest
 
     - name: Run Kafka, Cassandra and Blaze
-      run: docker compose -f .github/distributed-test/docker-compose.yml up --wait
+      run: docker compose -f .github/distributed-test/docker-compose.yml up -d --wait
 
     - name: Docker Logs
       run: docker compose -f .github/distributed-test/docker-compose.yml logs -t

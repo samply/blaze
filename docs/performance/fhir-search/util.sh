@@ -42,7 +42,7 @@ selected-tests() {
 # Recreates the Blaze container of the compose file and waits until it's
 # ready, so that Blaze starts with empty in-memory caches.
 recreate() {
-  docker compose -f "$1" up --force-recreate --wait
+  docker compose -f "$1" up --force-recreate -d --wait
 }
 
 # Stops Blaze of the compose file given as first argument, runs the reset

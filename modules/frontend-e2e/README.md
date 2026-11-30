@@ -18,7 +18,7 @@ In this module dir:
 make install
 make -C test-data install
 make install-playwright
-docker compose up --wait
+docker compose up -d --wait
 ./upload.sh
 ```
 
@@ -41,7 +41,7 @@ ingress. In this module dir:
 ```sh
 make install
 make install-playwright
-docker compose -f docker-compose-no-auth.yml up --wait
+docker compose -f docker-compose-no-auth.yml up -d --wait
 ./upload-no-auth.sh
 ```
 

@@ -7,7 +7,7 @@ First run `make clean build` to install all NPM dependencies and build the front
 Second, start Keycloak:
 
 ```sh
-docker compose up --wait
+docker compose up -d --wait
 ```
 
 Third, run the frontend in dev mode:
