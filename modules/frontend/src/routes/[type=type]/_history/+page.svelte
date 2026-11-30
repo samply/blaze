@@ -8,8 +8,7 @@
   import BreadcrumbEntryType from '#lib/breadcrumb/type.svelte';
   import BreadcrumbEntryHistory from '#lib/breadcrumb/type-history.svelte';
 
-  import TotalCard from '#lib/total-card.svelte';
-  import TotalBadge from '#lib/total-badge.svelte';
+  import ResultBar from '#lib/result-bar.svelte';
   import EntryCard from '#lib/resource/entry-card.svelte';
   import SummaryControl from '#lib/summary-control.svelte';
   import SummaryBanner from '#lib/summary-banner.svelte';
@@ -30,14 +29,10 @@
 </header>
 
 <main class="mx-auto flex max-w-7xl flex-col sm:px-6 lg:px-8">
-  <TotalCard bundle={data.bundle}>
-    <p class="grow py-1.5">
-      {#if data.bundle.total !== undefined}
-        <TotalBadge total={data.bundle.total} />
-      {/if}
-    </p>
+  <ResultBar bundle={data.bundle}>
+    <p class="grow"></p>
     <SummaryControl {...data.summaryState} kind="history" url={page.url} />
-  </TotalCard>
+  </ResultBar>
 
   <SummaryBanner {...data.summaryState} url={page.url} />
 

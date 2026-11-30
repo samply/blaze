@@ -7,8 +7,7 @@
   import BreadcrumbEntryType from '#lib/breadcrumb/type.svelte';
 
   import SearchForm from './search-form.svelte';
-  import TotalCard from '#lib/total-card.svelte';
-  import TotalBadge from '#lib/total-badge.svelte';
+  import ResultBar from '#lib/result-bar.svelte';
   import DurationBadge from '#lib/duration-badge.svelte';
   import EntryCard from '#lib/resource/entry-card.svelte';
   import NoResultsCard from './no-results-card.svelte';
@@ -53,17 +52,12 @@
   {:then bundleWithDuration}
     {@const bundle = bundleWithDuration.bundle}
 
-    <TotalCard {bundle}>
-      <p class="py-1.5">
-        {#if bundle.total !== undefined}
-          <TotalBadge total={bundle.total} />
-        {/if}
-      </p>
+    <ResultBar {bundle}>
       <p class="grow py-1.5">
         <DurationBadge duration={bundleWithDuration.duration} />
       </p>
       <SummaryControl {...data.summaryState} kind="search" url={page.url} />
-    </TotalCard>
+    </ResultBar>
 
     <SummaryBanner {...data.summaryState} url={page.url} />
 

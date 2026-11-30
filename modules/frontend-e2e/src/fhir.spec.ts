@@ -50,7 +50,12 @@ test('History Page', async ({ page }) => {
   await page.getByRole('link', { name: 'History', exact: true }).click();
 
   await expect(page).toHaveTitle('History - Blaze');
-  await expectBadge(page.getByRole('note').filter({ hasText: /Total: \d+/ }));
+  await expectBadge(
+    page
+      .getByRole('note')
+      .filter({ hasText: /Total: \d+/ })
+      .first()
+  );
   await expectBadge(page.getByRole('note').filter({ hasText: 'subsetted' }).first());
 });
 

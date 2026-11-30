@@ -5,6 +5,7 @@
   import { fade } from 'svelte/transition';
   import { quintIn } from 'svelte/easing';
   import { ArrowRight } from 'svelte-heros-v2';
+  import TotalBadge from './total-badge.svelte';
 
   interface Props {
     bundle: Bundle;
@@ -24,6 +25,11 @@
   in:fade|global={{ duration: 300, easing: quintIn }}
   class="flex gap-2 border-b border-gray-200 px-4 py-5 sm:px-6 dark:border-gray-600"
 >
+  <p class="py-1.5">
+    {#if bundle.total !== undefined}
+      <TotalBadge total={bundle.total} />
+    {/if}
+  </p>
   {@render children?.()}
   {#if showFirstLink && firstLinkUrl}
     <a
