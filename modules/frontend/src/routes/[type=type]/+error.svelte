@@ -29,6 +29,6 @@
 </header>
 
 <main class="mx-auto flex max-w-7xl flex-col py-4 sm:px-6 lg:px-8">
-  <SearchForm {searchMetadata} type={params.type} />
+  <SearchForm {searchMetadata} type={params.type} searchParams={page.url.searchParams} />
   <ErrorCard />
 </main>

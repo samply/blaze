@@ -18,6 +18,7 @@
   import SummaryControl from '#lib/summary-control.svelte';
   import SummaryBanner from '#lib/summary-banner.svelte';
   import { bundleSummaryMode } from '#lib/resource/subsetted.js';
+  import { selfLinkSearchParams } from '#lib/fhir.js';
 
   let { data, params }: PageProps = $props();
 </script>
@@ -35,12 +36,18 @@
 </header>
 
 <main class="mx-auto flex max-w-7xl flex-col sm:px-6 lg:px-8">
-  <SearchForm searchMetadata={data.searchMetadata} type={params.type} />
   {#await data.streamed.bundle}
     <LoadingIndicator start={data.streamed.start} />
   {:then bundleWithDuration}
     {@const bundle = bundleWithDuration.bundle}
     {@const summaryMode = bundleSummaryMode(bundle)}
+
+    <!-- the page URL is opaque, so the search is taken from the self link of the bundle -->
+    <SearchForm
+      searchMetadata={data.searchMetadata}
+      type={params.type}
+      searchParams={selfLinkSearchParams(bundle)}
+    />
 
     <ResultBar {bundle}>
       <p class="grow py-1.5">

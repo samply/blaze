@@ -35,6 +35,18 @@ export function bundleLink(bundle: Bundle, relation: string): BundleLink | undef
   return bundle.link?.filter((l) => l.relation == relation)[0];
 }
 
+/**
+ * Returns the search params of the self link of `bundle`, which describe the
+ * search the bundle is a page of, or no params if there is no self link.
+ *
+ * Unlike the opaque paging URLs, the self link carries the search params in
+ * clear and is the same on every page of a search.
+ */
+export function selfLinkSearchParams(bundle: Bundle): URLSearchParams {
+  const url = bundleLink(bundle, 'self')?.url;
+  return url === undefined ? new URLSearchParams() : new URL(url).searchParams;
+}
+
 export function coding(concept: CodeableConcept, system: string): Coding | undefined {
   return concept.coding?.filter((c) => c.system == system)[0];
 }
