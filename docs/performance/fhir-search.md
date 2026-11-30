@@ -744,7 +744,7 @@ If only a subset of a resource's information is needed, the `_elements` search p
 
 ## Simple Date Search
 
-This section evaluates the performance of FHIR Search for selecting Observation resources with a specific effective year.
+This section evaluates the performance of FHIR Search for selecting Observation resources with a specific effective month.
 
 ### Script
 
@@ -752,22 +752,12 @@ The script `simple-date-search.sh` is used.
 
 ### Counting
 
-| System | Dataset | Year | # Hits | Time (s) | StdDev | Res/s ¹ |
-|--------|---------|------|-------:|---------:|-------:|--------:|
-| LEA36  | 100k    | 2013 |  3.1 M |     2.12 |  0.023 |    0.67 |
-| LEA36  | 100k    | 2019 |  6.0 M |     3.81 |  0.062 |    0.63 |
-| LEA47  | 100k    | 2013 |  3.1 M |     2.13 |  0.068 |    0.68 |
-| LEA47  | 100k    | 2019 |  6.0 M |     4.17 |  0.175 |    0.69 |
-| LEA58  | 100k    | 2013 |  3.1 M |     2.22 |  0.071 |    0.71 |
-| LEA58  | 100k    | 2019 |  6.0 M |     4.19 |  0.056 |    0.70 |
-| LEA47  | 1M      | 2013 | 31.1 M |   108.65 |  0.558 | 286.0 k |
-| LEA47  | 1M      | 2019 | 60.1 M |   209.27 |  1.670 | 287.0 k |
-| LEA58  | 1M      | 2013 | 31.1 M |   107.81 |  1.260 | 288.2 k |
-| LEA58  | 1M      | 2019 | 60.1 M |   210.81 |  0.364 | 284.9 k |
-| LEA79  | 1M      | 2013 | 31.1 M |    44.65 |  0.247 | 695.8 k |
-| LEA79  | 1M      | 2019 | 60.1 M |   160.97 |  0.698 | 373.1 k |
-| A5N46  | 1M      | 2013 | 31.1 M |    61.20 |  0.176 | 507.8 k |
-| A5N46  | 1M      | 2019 | 60.1 M |   120.82 |  0.064 | 497.1 k |
+| System | Dataset | Month   | # Hits | Time (s) | StdDev | Res/s ¹ |
+|--------|---------|---------|-------:|---------:|-------:|--------:|
+| LEA79  | 1M      | 2013-06 |  4.1 M |     3.47 |  0.037 |   1.2 M |
+| LEA79  | 1M      | 2019-06 |  4.9 M |     3.98 |  0.030 |   1.2 M |
+| A5N46  | 1M      | 2013-06 |  4.1 M |     2.08 |  0.432 |   2.0 M |
+| A5N46  | 1M      | 2019-06 |  4.9 M |     2.01 |  0.069 |   2.4 M |
 
 ¹ resources per second
 
@@ -776,25 +766,15 @@ The script `simple-date-search.sh` is used.
 <BarChart src="fhir-search/chart-data/simple-date-search-download-1M.txt"
   title="Simple Date Search - Download - Dataset 1M"
   x-label="System" :x-col="2"
-  y-label="Resources/s" :y-col="4" :y-max="250"
-  :series="['2013', '2019']" />
+  y-label="Resources/s" :y-col="4" :y-max="300"
+  :series="['2013-06', '2019-06']" />
 
-| System | Dataset | Year | # Hits | Time (s) | StdDev | Res/s ¹ |
-|--------|---------|------|-------:|---------:|-------:|--------:|
-| LEA36  | 100k    | 2013 |  3.1 M |    52.42 |  0.545 |   16.77 |
-| LEA36  | 100k    | 2019 |  6.0 M |   129.84 |  5.393 |   21.71 |
-| LEA47  | 100k    | 2013 |  3.1 M |    53.41 |  0.377 |   17.08 |
-| LEA47  | 100k    | 2019 |  6.0 M |   107.15 |  0.116 |   17.92 |
-| LEA58  | 100k    | 2013 |  3.1 M |    53.07 |  0.090 |   16.98 |
-| LEA58  | 100k    | 2019 |  6.0 M |   100.73 |  0.473 |   16.84 |
-| LEA47  | 1M      | 2013 | 31.1 M |   819.06 |  1.965 |  37.9 k |
-| LEA47  | 1M      | 2019 | 60.1 M |  1634.48 | 16.647 |  36.7 k |
-| LEA58  | 1M      | 2013 | 31.1 M |   596.05 | 18.812 |  52.1 k |
-| LEA58  | 1M      | 2019 | 60.1 M |  1451.13 | 77.328 |  41.4 k |
-| LEA79  | 1M      | 2013 | 31.1 M |   126.87 |  0.200 | 244.9 k |
-| LEA79  | 1M      | 2019 | 60.1 M |   427.60 |  0.261 | 140.4 k |
-| A5N46  | 1M      | 2013 | 31.1 M |   158.20 |  0.066 | 196.4 k |
-| A5N46  | 1M      | 2019 | 60.1 M |   307.03 |  0.419 | 195.6 k |
+| System | Dataset | Month   | # Hits | Time (s) | StdDev | Res/s ¹ |
+|--------|---------|---------|-------:|---------:|-------:|--------:|
+| LEA79  | 1M      | 2013-06 |  4.1 M |    16.06 |  0.373 | 254.4 k |
+| LEA79  | 1M      | 2019-06 |  4.9 M |    19.03 |  0.402 | 257.8 k |
+| A5N46  | 1M      | 2013-06 |  4.1 M |    16.84 |  0.226 | 242.6 k |
+| A5N46  | 1M      | 2019-06 |  4.9 M |    20.58 |  0.103 | 238.4 k |
 
 ¹ resources per second
 
@@ -802,22 +782,38 @@ The script `simple-date-search.sh` is used.
 
 If only a subset of a resource's information is needed, the `_elements` search parameter can be used to retrieve only specific properties. In this case, `_elements=subject` was used.
 
-| System | Dataset | Year | # Hits | Time (s) | StdDev | Res/s ¹ |
-|--------|---------|------|-------:|---------:|-------:|--------:|
-| LEA36  | 100k    | 2013 |  3.1 M |    32.07 |  0.278 |   10.26 |
-| LEA36  | 100k    | 2019 |  6.0 M |    79.92 |  4.179 |   13.36 |
-| LEA47  | 100k    | 2013 |  3.1 M |    31.99 |  0.061 |   10.23 |
-| LEA47  | 100k    | 2019 |  6.0 M |    66.33 |  0.045 |   11.09 |
-| LEA58  | 100k    | 2013 |  3.1 M |    32.43 |  0.340 |   10.37 |
-| LEA58  | 100k    | 2019 |  6.0 M |    62.14 |  0.488 |   10.39 |
-| LEA47  | 1M      | 2013 | 31.1 M |   627.50 |  9.911 |  49.5 k |
-| LEA47  | 1M      | 2019 | 60.1 M |  1282.05 |  4.997 |  46.8 k |
-| LEA58  | 1M      | 2013 | 31.1 M |   439.48 |  1.237 |  70.7 k |
-| LEA58  | 1M      | 2019 | 60.1 M |  1238.84 |  3.080 |  48.5 k |
-| LEA79  | 1M      | 2013 | 31.1 M |    86.79 |  0.171 | 358.0 k |
-| LEA79  | 1M      | 2019 | 60.1 M |   422.09 |  0.536 | 142.3 k |
-| A5N46  | 1M      | 2013 | 31.1 M |   154.09 |  0.066 | 201.6 k |
-| A5N46  | 1M      | 2019 | 60.1 M |   298.95 |  0.234 | 200.9 k |
+| System | Dataset | Month   | # Hits | Time (s) | StdDev | Res/s ¹ |
+|--------|---------|---------|-------:|---------:|-------:|--------:|
+| LEA79  | 1M      | 2013-06 |  4.1 M |    10.08 |  0.028 | 405.4 k |
+| LEA79  | 1M      | 2019-06 |  4.9 M |    12.14 |  0.036 | 404.2 k |
+| A5N46  | 1M      | 2013-06 |  4.1 M |    15.34 |  0.043 | 266.3 k |
+| A5N46  | 1M      | 2019-06 |  4.9 M |    18.03 |  0.014 | 272.0 k |
+
+¹ resources per second
+
+## Multiple Dates Search
+
+This section evaluates the performance of FHIR Search for selecting Observation resources with one of two effective dates, six years apart.
+
+### Script
+
+The script `multiple-dates-search.sh` is used.
+
+### Counting
+
+| System | Dataset | Dates                 | # Hits | Time (s) | StdDev | Res/s ¹ |
+|--------|---------|-----------------------|-------:|---------:|-------:|--------:|
+| LEA79  | 1M      | 2013-06-03,2019-06-03 |  297 k |     0.23 |  0.007 |   1.3 M |
+| A5N46  | 1M      | 2013-06-03,2019-06-03 |  297 k |     0.16 |  0.002 |   1.9 M |
+
+¹ resources per second
+
+### Downloading Resources
+
+| System | Dataset | Dates                 | # Hits | Time (s) | StdDev | Res/s ¹ |
+|--------|---------|-----------------------|-------:|---------:|-------:|--------:|
+| LEA79  | 1M      | 2013-06-03,2019-06-03 |  297 k |    24.15 |  0.391 |  12.3 k |
+| A5N46  | 1M      | 2013-06-03,2019-06-03 |  297 k |    20.26 |  0.221 |  14.6 k |
 
 ¹ resources per second
 

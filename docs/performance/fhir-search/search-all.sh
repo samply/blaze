@@ -44,5 +44,8 @@ echo "Code, Date, and Patient Search:"
 echo "Simple Date Search:"
 "$script_dir/simple-date-search.sh" "$compose_file"
 
+echo "Multiple Dates Search:"
+"$script_dir/multiple-dates-search.sh" "$compose_file"
+
 echo "Patient Date Search:"
 "$script_dir/patient-date-search.sh" "$compose_file"
