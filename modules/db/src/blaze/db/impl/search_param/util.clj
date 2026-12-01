@@ -1,7 +1,7 @@
 (ns blaze.db.impl.search-param.util
   (:refer-clojure :exclude [str])
   (:require
-   [blaze.anomaly :as ba]
+   [blaze.anomaly :as ba :refer [when-ok]]
    [blaze.byte-string :as bs]
    [blaze.coll.core :as coll]
    [blaze.db.impl.codec :as codec]
@@ -10,6 +10,7 @@
    [blaze.db.impl.index.resource-handle :as rh]
    [blaze.db.impl.index.single-version-id :as svi]
    [blaze.db.impl.protocols :as p]
+   [blaze.fhir-path :as fhir-path]
    [blaze.fhir.util :as fu]
    [blaze.util :refer [str]]
    [clojure.string :as str])
@@ -20,6 +21,15 @@
 
 (set! *warn-on-reflection* true)
 (set! *unchecked-math* true)
+
+(defn compile-expression
+  "Parses and compiles the FHIRPath `expression`.
+
+  Returns either a compiled FHIRPath expression or an anomaly in case of
+  errors."
+  [expression]
+  (when-ok [form (fhir-path/parse expression)]
+    (fhir-path/compile form)))
 
 (defn separate-op
   "Ordered search parameters of type number, date and quantity allow prefixes in

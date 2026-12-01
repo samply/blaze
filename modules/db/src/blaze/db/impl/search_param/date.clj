@@ -690,7 +690,7 @@
 (defmethod sc/search-param "date"
   [_ {:keys [name url type base code expression]}]
   (if expression
-    (when-ok [expression (fhir-path/compile expression)]
+    (when-ok [expression (u/compile-expression expression)]
       (if (= "_lastUpdated" code)
         (->SearchParamDateLastUpdated name url type base code (codec/c-hash code) expression)
         (->SearchParamDate name url type base code (codec/c-hash code) expression)))

@@ -2,7 +2,7 @@
   "See: http://hl7.org/fhirpath/index.html"
   (:refer-clojure :exclude [eval])
   (:require
-   [blaze.anomaly :as ba]
+   [blaze.anomaly :as ba :refer [when-ok]]
    [blaze.fhir-path :as fhir-path]
    [blaze.fhir-path-spec]
    [blaze.fhir.test-util]
@@ -21,12 +21,66 @@
 
 (test/use-fixtures :each tu/fixture)
 
+(defn- compile-expr [expr]
+  (when-ok [form (fhir-path/parse expr)]
+    (fhir-path/compile form)))
+
+(deftest parse-test
+  (testing "random input"
+    (satisfies-prop 1000
+      (prop/for-all [s gen/string]
+        (let [x (fhir-path/parse s)]
+          (or (ba/anomaly? x) (s/valid? ::fhir-path/form x))))))
+
+  (testing "path"
+    (is (= '(-> Patient :gender) (fhir-path/parse "Patient.gender"))))
+
+  (testing "parse error"
+    (given (fhir-path/parse "")
+      ::anom/category := ::anom/fault
+      ::anom/message := "Error while parsing token `<EOF>` in expression ``"
+      :expression := "")))
+
 (deftest compile-test
   (testing "random input"
     (satisfies-prop 1000
       (prop/for-all [s gen/string]
-        (let [x (fhir-path/compile s)]
-          (or (ba/anomaly? x) (satisfies? fhir-path/Expression x)))))))
+        (let [x (compile-expr s)]
+          (or (ba/anomaly? x) (satisfies? fhir-path/Expression x))))))
+
+  (testing "errors of parsed forms name the expression"
+    (given (compile-expr "Patient.gender.ofType(Foo)")
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "unknown FHIR type `Foo` in expression `Patient.gender.ofType(Foo)`"
+      :expression := "Patient.gender.ofType(Foo)"))
+
+  (testing "type specifier functions"
+    (are [expr message] (given (compile-expr expr)
+                          ::anom/category := ::anom/incorrect
+                          ::anom/message := message)
+      "Observation.value.ofType(Quantity, Patient.name)"
+      "invalid form `(fn/ofType fhir/Quantity (-> Patient :name))` in expression `Observation.value.ofType(Quantity, Patient.name)`"
+      "Observation.value.as(Quantity, 1)"
+      "invalid form `(fn/as fhir/Quantity [1])` in expression `Observation.value.as(Quantity, 1)`"
+      "Observation.value.ofType(Patient.name)"
+      "invalid type specifier `(-> Patient :name)` in expression `Observation.value.ofType(Patient.name)`"))
+
+  (testing "functions named like operators are unknown"
+    (are [expr message] (given (compile-expr expr)
+                          ::anom/category := ::anom/incorrect
+                          ::anom/message := message)
+      "union(a, b)" "unknown function `union` in expression `union(a, b)`"
+      "union(a) | b" "unknown function `union` in expression `union(a) | b`"
+      "Patient.union(id)" "unknown function `union` in expression `Patient.union(id)`"
+      "nth(a, b)" "unknown function `nth` in expression `nth(a, b)`"
+      "index(a, b)" "unknown function `index` in expression `index(a, b)`"
+      "is(Patient)" "unknown function `is` in expression `is(Patient)`"))
+
+  (testing "errors of built forms name the unparsed expression"
+    (given (fhir-path/compile '(-> Patient :gender (fn/ofType fhir/Foo)))
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "unknown FHIR type `Foo` in expression `Patient.gender.ofType(Foo)`"
+      :expression := "Patient.gender.ofType(Foo)")))
 
 (def ^:private resolver
   (reify
@@ -37,7 +91,7 @@
   ([expr resource]
    (eval expr resolver resource))
   ([expr resolver resource]
-   (fhir-path/eval resolver (fhir-path/compile expr) resource)))
+   (fhir-path/eval resolver (compile-expr expr) resource)))
 
 ;; 3. Path selection
 (deftest path-selection-test
@@ -79,7 +133,23 @@
   (is (false? (first (eval "false" #fhir/string "foo")))))
 
 (deftest string-test
-  (is (= "bar" (first (eval "'bar'" #fhir/string "foo")))))
+  (is (= "bar" (first (eval "'bar'" #fhir/string "foo"))))
+
+  (testing "escapes"
+    (are [expr s] (= s (first (eval expr #fhir/string "foo")))
+      "'it\\'s'" "it's"
+      "'\\''" "'"
+      "'a\\\\b'" "a\\b"
+      "'\\\"'" "\""
+      "'\\`'" "`"
+      "'\\/'" "/"
+      "'\\n\\r\\t\\f'" "\n\r\t\f"
+      "'\\u0041'" "A"))
+
+  (testing "invalid unicode escapes are kept"
+    (are [expr s] (= s (first (eval expr #fhir/string "foo")))
+      "'\\u12'" "\\u12"
+      "'C:\\users'" "C:\\users")))
 
 (deftest integer-test
   (is (zero? (first (eval "0" #fhir/string "foo")))))
@@ -220,7 +290,7 @@
 ;; 5.2.1. where(criteria : expression) : collection
 (deftest where-function-test
   (testing "missing criteria"
-    (given (fhir-path/compile "Patient.telecom.where()")
+    (given (compile-expr "Patient.telecom.where()")
       ::anom/category := ::anom/incorrect
       ::anom/message := "missing criteria in `where` function in expression `Patient.telecom.where()`"))
 
@@ -312,12 +382,12 @@
       [1 :value] := #fhir/decimal 100M))
 
   (testing "missing type specifier"
-    (given (fhir-path/compile "Observation.value.ofType()")
+    (given (compile-expr "Observation.value.ofType()")
       ::anom/category := ::anom/incorrect
-      ::anom/message := "missing type specifier in `as` function in expression `Observation.value.ofType()`"))
+      ::anom/message := "missing type specifier in `ofType` function in expression `Observation.value.ofType()`"))
 
   (testing "unknown FHIR type"
-    (given (fhir-path/compile "Observation.value.ofType(Foo)")
+    (given (compile-expr "Observation.value.ofType(Foo)")
       ::anom/category := ::anom/incorrect
       ::anom/message := "unknown FHIR type `Foo` in expression `Observation.value.ofType(Foo)`")))
 
@@ -532,7 +602,7 @@
       ::anom/message := "is type specifier with more than one item at the left side `[#fhir/Identifier{:value #fhir/string \"value-163922\"} #fhir/Identifier{:value #fhir/string \"value-163928\"}]`"))
 
   (testing "unknown FHIR type returns an error"
-    (given (fhir-path/compile "Patient.birthDate is Foo")
+    (given (compile-expr "Patient.birthDate is Foo")
       ::anom/category := ::anom/incorrect
       ::anom/message := "unknown FHIR type `Foo` in expression `Patient.birthDate is Foo`")))
 
@@ -609,12 +679,12 @@
       [1] := #fhir/Identifier{:value #fhir/string "value-163928"}))
 
   (testing "missing type specifier"
-    (given (fhir-path/compile "Patient.birthDate.as()")
+    (given (compile-expr "Patient.birthDate.as()")
       ::anom/category := ::anom/incorrect
       ::anom/message := "missing type specifier in `as` function in expression `Patient.birthDate.as()`"))
 
   (testing "unknown FHIR type"
-    (given (fhir-path/compile "Patient.birthDate.as(Foo)")
+    (given (compile-expr "Patient.birthDate.as(Foo)")
       ::anom/category := ::anom/incorrect
       ::anom/message := "unknown FHIR type `Foo` in expression `Patient.birthDate.as(Foo)`")))
 
@@ -669,29 +739,216 @@
       "Patient.id + {}" []
       "{} + Patient.id" [])))
 
-;; union-paths
+;; forms
 
-(deftest union-paths-test
+(defn- compiled-form [expr]
+  (fhir-path/form (compile-expr expr)))
+
+(defn- round-trip [form]
+  (fhir-path/form (fhir-path/compile form)))
+
+(defn- reparse [form]
+  (fhir-path/parse (fhir-path/unparse form)))
+
+(deftest form-test
+  (testing "literals"
+    (are [expr form] (= form (compiled-form expr) (round-trip form) (reparse form))
+      "{}" []
+      "true" [true]
+      "'foo'" ["foo"]
+      "1" [1]
+      "0.1" [0.1M]
+      "'it\\'s'" ["it's"]
+      "'a\\\\b\\n'" ["a\\b\n"]
+      "@2020-01-02" [#system/date"2020-01-02"]
+      "@2020" [#system/date"2020"]
+      "@2020T" [#system/date-time"2020"]
+      "@2020-01-02T03" [#system/date-time"2020-01-02T03"]))
+
+  (testing "start"
+    (are [expr form] (= form (compiled-form expr) (round-trip form) (reparse form))
+      "Resource" 'Resource
+      "Patient" 'Patient))
+
+  (testing "member invocation"
+    (are [expr form] (= form (compiled-form expr) (round-trip form) (reparse form))
+      "gender" :gender
+      "Patient.gender" '(-> Patient :gender)
+      "Resource.meta.profile" '(-> Resource :meta :profile)
+      "Patient.name.given" '(-> Patient :name :given)
+      "Bundle.entry.resource.Patient" '(-> Bundle :entry :resource Patient)
+      "(Patient.name | Patient.address).use"
+      '(-> (union (-> Patient :name) (-> Patient :address)) :use)))
+
+  (testing "operators"
+    (are [expr form] (= form (compiled-form expr) (round-trip form) (reparse form))
+      "Patient.id + '1'" '(+ (-> Patient :id) ["1"])
+      "Observation.value is Quantity" '(is (-> Observation :value) fhir/Quantity)
+      "Observation.value as Quantity" '(as (-> Observation :value) fhir/Quantity)
+      "(Observation.value as Quantity)" '(as (-> Observation :value) fhir/Quantity)
+      "Patient.gender = 'male'" '(= (-> Patient :gender) ["male"])
+      "Patient.gender != 'male'" '(!= (-> Patient :gender) ["male"])
+      "true and false" '(and [true] [false])
+      "Patient.name[0]" '(index (-> Patient :name) [0])))
+
+  (testing "union"
+    (are [expr form] (= form (compiled-form expr) (round-trip form) (reparse form))
+      "A.url | B.url" '(union (-> A :url) (-> B :url))
+      "A.url | B.url | C.url" '(union (-> A :url) (-> B :url) (-> C :url))
+      "A.url | (B.url | C.url)" '(union (-> A :url) (-> B :url) (-> C :url))
+      "(A.url | B.url) | (C.url | D.url)"
+      '(union (-> A :url) (-> B :url) (-> C :url) (-> D :url))))
+
+  (testing "functions"
+    (are [expr form] (= form (compiled-form expr) (round-trip form) (reparse form))
+      "Observation.value.as(Quantity)" '(-> Observation :value (fn/as fhir/Quantity))
+      "Observation.value.ofType(Quantity)" '(-> Observation :value (fn/ofType fhir/Quantity))
+      "Observation.value.ofType(code)" '(-> Observation :value (fn/ofType fhir/code))
+      "Patient.name.exists()" '(-> Patient :name (fn/exists))
+      "Patient.name.exists(given)" '(-> Patient :name (fn/exists :given))
+      "Observation.subject.where(resolve() is Patient)"
+      '(-> Observation :subject (fn/where (is (fn/resolve) fhir/Patient)))
+      "Patient.name.first()" '(-> Patient :name (fn/first))
+      "Patient.extension('url-1')" '(-> Patient (fn/extension ["url-1"]))
+      "Patient.extension()" '(-> Patient (fn/extension))
+      "Patient.managingOrganization.resolve()"
+      '(-> Patient :managingOrganization (fn/resolve)))))
+
+(deftest compile-built-forms-test
+  (testing "the compiled form evaluates like the compiled expression"
+    (are [form result] (= result (fhir-path/eval resolver (fhir-path/compile form)
+                                                 {:fhir/type :fhir/Patient :id "0"}))
+      '(-> Patient :id) ["0"]
+      '(-> Observation :id) []
+      '(union (-> Patient :id) (-> Resource :id)) ["0"]
+      '(+ (-> Patient :id) ["1"]) ["01"]
+      '(index (-> Patient :id) [0]) ["0"]
+      '(-> Resource (fn/ofType fhir/Patient) :id) ["0"]))
+
+  (testing "invalid forms"
+    (are [form message] (given (fhir-path/compile form)
+                          ::anom/category := ::anom/incorrect
+                          ::anom/message := message)
+      '(fn/foo) "unknown function `foo` in expression `foo()`"
+      '(fn/as) "missing type specifier in `as` function in expression `as()`"
+      '(fn/as :a fhir/Patient :b) "invalid form `(fn/as :a fhir/Patient :b)` in expression `as(a, Patient, b)`"
+      '(fn/ofType fhir/Patient :a) "invalid form `(fn/ofType fhir/Patient :a)` in expression `ofType(Patient, a)`"
+      '(fn/where) "missing criteria in `where` function in expression `where()`"
+      '(fn/where :a :b) "invalid form `(fn/where :a :b)` in expression `where(a, b)`"
+      '(fn/exists :a :b) "invalid form `(fn/exists :a :b)` in expression `exists(a, b)`"
+      '(fn/extension :a :b) "invalid form `(fn/extension :a :b)` in expression `extension(a, b)`"
+      '(fn/first :a) "invalid form `(fn/first :a)` in expression `first(a)`"
+      '(fn/ofType Patient) "invalid type specifier `Patient` in expression `ofType(Patient)`"
+      '(fn/ofType fhir/Foo) "unknown FHIR type `Foo` in expression `ofType(Foo)`"
+      [2147483648] "integer literal `2147483648` out of range in expression `2147483648`"))
+
+  (testing "invalid forms that can't be unparsed"
+    (are [form message] (given (fhir-path/compile form)
+                          ::anom/category := ::anom/incorrect
+                          ::anom/message := message)
+      '([1]) "invalid form `([1])`"
+      'fhir/Patient "invalid form `fhir/Patient`"
+      '(->) "invalid form `(->)`"
+      '(-> Patient) "invalid form `(-> Patient)`"
+      '(+ [1]) "invalid form `(+ [1])`"
+      '(is :a) "invalid form `(is :a)`"
+      '(union (-> Patient :id)) "invalid form `(union (-> Patient :id))`"
+      '(where :a) "invalid form `(where :a)`"
+      :fhir/type "invalid form `:fhir/type`"
+      '(-> Patient "id") "invalid form `\"id\"`")))
+
+(deftest unparse-test
+  (testing "normalizes the expression"
+    (are [expr unparsed] (= unparsed (fhir-path/unparse (fhir-path/parse expr)))
+      "  ValueSet . url  " "ValueSet.url"
+      "(ValueSet.url)" "ValueSet.url"
+      "(Observation.value as Quantity)" "Observation.value as Quantity"
+      "A.url | (B.url | C.url)" "A.url | B.url | C.url"
+      "Patient.gender != 'male' and Patient.active = true"
+      "(Patient.gender != 'male') and (Patient.active = true)"))
+
+  (testing "keeps parentheses and syntax needed to parse back"
+    (are [expr] (= expr (fhir-path/unparse (fhir-path/parse expr)))
+      "{}"
+      "true"
+      "'foo'"
+      "0.1"
+      "1.0"
+      "@2020"
+      "@2020T"
+      "@2020-01-02T"
+      "@2020-01-02T03:04:05.123Z"
+      "gender"
+      "Patient.name[0].given"
+      "(Patient.name | Patient.address).use"
+      "(Observation.value as Quantity) | Observation.component.value.ofType(Quantity)"
+      "(Patient.id + '1') is string"
+      "Observation.subject.where(resolve() is Patient)"
+      "Patient.name.exists(given)"
+      "Patient.extension('url-1').value"
+      "'foo'.length()"
+      "'it\\'s'"
+      "'a\\\\b\\n'"
+      "x.union(y)"
+      "union(x)"
+      "union(x) | y"
+      "nth(a, b)"))
+
+  (testing "decimals keep a fraction"
+    (are [form unparsed] (= unparsed (fhir-path/unparse form))
+      [1M] "1.0"
+      [10M] "10.0"
+      [1E+1M] "10.0"
+      [1.50M] "1.50"))
+
+  (testing "invalid forms"
+    (are [form message] (given (fhir-path/unparse form)
+                          ::anom/category := ::anom/incorrect
+                          ::anom/message := message)
+      [1 2] "invalid form `[1 2]`"
+      [:a] "invalid form `[:a]`"
+      'fhir/Patient "invalid form `fhir/Patient`"
+      '(->) "invalid form `(->)`"
+      '(-> Patient) "invalid form `(-> Patient)`"
+      '(-> Patient [1]) "invalid form `[1]`"
+      '(+ [1]) "invalid form `(+ [1])`"
+      '(is :a) "invalid form `(is :a)`"
+      '(index :a) "invalid form `(index :a)`"
+      '(where :a) "invalid form `(where :a)`"
+      :fhir/type "invalid form `:fhir/type`"
+      '([1]) "invalid form `([1])`")))
+
+;; union-branches
+
+(defn- union-branches [expr]
+  (fhir-path/union-branches (fhir-path/parse expr)))
+
+(deftest union-branches-test
   (testing "single path is returned as a one-element vector"
-    (is (= ["Patient.gender"] (fhir-path/union-paths "Patient.gender"))))
+    (is (= '[(-> Patient :gender)] (union-branches "Patient.gender"))))
 
   (testing "two-way union is split"
-    (is (= ["CapabilityStatement.url" "ValueSet.url"]
-           (fhir-path/union-paths "CapabilityStatement.url | ValueSet.url"))))
+    (is (= '[(-> CapabilityStatement :url) (-> ValueSet :url)]
+           (union-branches "CapabilityStatement.url | ValueSet.url"))))
 
   (testing "three-way union is split"
-    (is (= ["CapabilityStatement.url" "ValueSet.url" "StructureDefinition.url"]
-           (fhir-path/union-paths
+    (is (= '[(-> CapabilityStatement :url) (-> ValueSet :url)
+             (-> StructureDefinition :url)]
+           (union-branches
             "CapabilityStatement.url | ValueSet.url | StructureDefinition.url"))))
 
-  (testing "whitespace around branches is trimmed"
-    (is (= ["A.url" "B.url"]
-           (fhir-path/union-paths "   A.url    |   B.url   "))))
+  (testing "parenthesized union on the right side is split"
+    (is (= '[(-> A :url) (-> B :url) (-> C :url)]
+           (union-branches "A.url | (B.url | C.url)"))))
 
-  (testing "parse error is returned as anomaly"
-    (given (fhir-path/union-paths "Patient.")
-      ::anom/category := ::anom/fault
-      :expression := "Patient."))
+  (testing "branches keep their filters"
+    (is (= '[(as (-> Observation :value) fhir/CodeableConcept)
+             (-> Observation :component :value (fn/ofType fhir/CodeableConcept))]
+           (union-branches "(Observation.value as CodeableConcept) | Observation.component.value.ofType(CodeableConcept)"))))
+
+  (testing "union inside a path is not split"
+    (is (= '[(-> (union (-> A :name) (-> A :address)) :use)]
+           (union-branches "(A.name | A.address).use"))))
 
   (testing "non-union expression is not split on inner dots"
-    (is (= ["Patient.name.given"] (fhir-path/union-paths "Patient.name.given")))))
+    (is (= '[(-> Patient :name :given)] (union-branches "Patient.name.given")))))

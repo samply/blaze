@@ -18,6 +18,7 @@
    [blaze.fhir.spec.type.system :as system]
    [blaze.util :refer [str]]
    [clojure.string :as str]
+   [clojure.walk :as walk]
    [taoensso.timbre :as log]))
 
 (set! *warn-on-reflection* true)
@@ -522,51 +523,43 @@
   (if (= "_id" code)
     (->SearchParamId "_id" "id" "_id")
     (if expression
-      (let [expr-type (expression-type expression)]
-        (when-ok [expression (fhir-path/compile (fix-expr url expression))]
-          (if (= "identifier" code)
-            (->SearchParamTokenIdentifier name url type base code target
-                                          (codec/c-hash code) expression)
-            (->SearchParamToken name url type base code target
-                                (codec/c-hash code) expression expr-type nil))))
+      (when-ok [form (fhir-path/parse (fix-expr url expression))
+                expression (fhir-path/compile form)]
+        (if (= "identifier" code)
+          (->SearchParamTokenIdentifier name url type base code target
+                                        (codec/c-hash code) expression)
+          (->SearchParamToken name url type base code target
+                              (codec/c-hash code) expression
+                              (expression-type form) nil)))
       (ba/unsupported (u/missing-expression-msg url)))))
 
 (defmethod sc/search-param "reference"
   [_ {:keys [name url type base code target expression]}]
   (if expression
-    (when-ok [expression (fhir-path/compile expression)]
+    (when-ok [expression (u/compile-expression expression)]
       (->SearchParamToken name url type base code target
                           (codec/c-hash code) expression nil nil))
     (ba/unsupported (u/missing-expression-msg url))))
 
 (defn- url->version-expression
-  "Derives a FHIRPath version expression from a canonical-URL expression by
-  replacing the trailing `.url` of each union branch with `.version`.
+  "Derives a compiled FHIRPath version expression from the canonical-URL
+  `form` by replacing its `url` members with `version`.
 
-  Uses the FHIRPath parser to split the expression at the top-level `|` union
-  operator, so a `|` inside a string literal is left alone. The replacement
-  is anchored to the `.url` suffix of each branch so that a `.url` substring
-  elsewhere in a path is never touched.
-
-  Example: \"CapabilityStatement.url | ValueSet.url\"
-        -> \"CapabilityStatement.version | ValueSet.version\""
-  [expression]
-  (when-ok [branches (fhir-path/union-paths expression)]
-    (->> branches
-         (map #(str/replace % #"\.url$" ".version"))
-         (str/join " | "))))
+  Example: CapabilityStatement.url | ValueSet.url
+        -> CapabilityStatement.version | ValueSet.version"
+  [form]
+  (fhir-path/compile (walk/postwalk-replace {:url :version} form)))
 
 (defmethod sc/search-param "uri"
   [{:keys [expression-type]}
    {:keys [name url type base code target expression]}]
   (if expression
-    (let [expr-type (expression-type expression)]
-      (when-ok [compiled-expression (fhir-path/compile expression)
-                version-expression (when (= :canonical-url expr-type)
-                                     (url->version-expression expression))
-                compiled-version-expression (when (some? version-expression)
-                                              (fhir-path/compile version-expression))]
-        (->SearchParamToken name url type base code target
-                            (codec/c-hash code) compiled-expression expr-type
-                            compiled-version-expression)))
+    (when-ok [form (fhir-path/parse expression)
+              compiled-expression (fhir-path/compile form)]
+      (let [expr-type (expression-type form)]
+        (when-ok [version-expression (when (= :canonical-url expr-type)
+                                       (url->version-expression form))]
+          (->SearchParamToken name url type base code target
+                              (codec/c-hash code) compiled-expression expr-type
+                              version-expression))))
     (ba/unsupported (u/missing-expression-msg url))))

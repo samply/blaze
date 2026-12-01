@@ -1,5 +1,6 @@
 (ns blaze.graph-definition.spec
   (:require
+   [blaze.fhir-path :as-alias fhir-path]
    [blaze.fhir-path-spec]
    [blaze.fhir.spec.spec]
    [blaze.graph-definition :as-alias gd]
@@ -22,7 +23,7 @@
   ::node/id)
 
 (s/def ::link/path
-  :blaze.fhir-path/expression)
+  ::fhir-path/expression)
 
 (s/def ::link/clauses
   :blaze.db.query/search-clauses)

@@ -8,8 +8,14 @@
    [blaze.db.impl.search-param.util :as u]
    [blaze.db.kv.spec]
    [blaze.db.spec]
+   [blaze.fhir-path :as-alias fhir-path]
+   [blaze.fhir-path-spec]
    [clojure.spec.alpha :as s]
    [cognitect.anomalies :as anom]))
+
+(s/fdef u/compile-expression
+  :args (s/cat :expression string?)
+  :ret (s/or :expression ::fhir-path/expression :anomaly ::anom/anomaly))
 
 (s/fdef u/compile-id
   :args (s/cat :id string?)

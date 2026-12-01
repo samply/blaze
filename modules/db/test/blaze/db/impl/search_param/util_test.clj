@@ -8,6 +8,7 @@
    [blaze.db.impl.index.single-version-id-spec]
    [blaze.db.impl.search-param.util :as u]
    [blaze.db.impl.search-param.util-spec]
+   [blaze.fhir-path :as fhir-path]
    [blaze.test-util :as tu :refer [satisfies-prop]]
    [clojure.spec.test.alpha :as st]
    [clojure.test :as test :refer [are deftest is testing]]
@@ -21,6 +22,21 @@
 (log/set-min-level! :trace)
 
 (test/use-fixtures :each tu/fixture)
+
+(deftest compile-expression-test
+  (testing "valid expression"
+    (is (= '(-> Patient :gender)
+           (fhir-path/form (u/compile-expression "Patient.gender")))))
+
+  (testing "parse error"
+    (given (u/compile-expression "")
+      ::anom/category := ::anom/fault
+      ::anom/message := "Error while parsing token `<EOF>` in expression ``"))
+
+  (testing "compile error"
+    (given (u/compile-expression "Patient.gender.ofType(Foo)")
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "unknown FHIR type `Foo` in expression `Patient.gender.ofType(Foo)`")))
 
 (deftest separate-op-test
   (are [value tuple] (= tuple (u/separate-op value))

@@ -9,7 +9,8 @@
   This multi-method is used to convert search parameters before storing them
   in the registry. Other namespaces can provide their own implementations here.
 
-  The `context` contains an :expression-type function and an :index.
+  The `context` contains an :expression-type function, taking a FHIRPath form,
+  and an :index.
 
   The conversion can return an anomaly."
   {:arglists '([context definition])}

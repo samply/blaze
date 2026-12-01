@@ -127,7 +127,7 @@
 (defmethod sc/search-param "string"
   [_ {:keys [name url type base code expression]}]
   (if expression
-    (when-ok [expression (fhir-path/compile expression)]
+    (when-ok [expression (u/compile-expression expression)]
       (->SearchParamString name type base code (codec/c-hash code) expression
                            (if (str/ends-with? url "phonetic")
                              u/soundex
