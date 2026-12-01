@@ -65,6 +65,14 @@
    ["-XX:+EnableDynamicAgentLoading"
     "-Djdk.attach.allowAttachSelf=true"]}
 
+  ;; Coverage-guided fuzzing with Jazzer; run through fuzz/fuzz.sh
+  :fuzz
+  {:extra-paths ["fuzz/clj" "target/fuzz-classes"]
+
+   :extra-deps
+   {com.code-intelligence/jazzer
+    {:mvn/version "0.30.0"}}}
+
   :kaocha
   {:extra-deps
    {lambdaisland/kaocha

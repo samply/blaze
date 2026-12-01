@@ -1,0 +1,65 @@
+name: Fuzz
+
+# Coverage-guided fuzzing with Jazzer: every night, and on demand.
+on:
+  schedule:
+  - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CLOJURE_CLI_VERSION: 1.12.7.1681
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+        - json
+        - cbor
+
+    steps:
+    - name: Setup Java
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+      with:
+        distribution: 'temurin'
+        java-version: '25'
+
+    - name: Setup Clojure
+      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      with:
+        cli: ${{ env.CLOJURE_CLI_VERSION }}
+
+    - name: Check out Git repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+    # Inputs reaching new coverage are kept between runs, so each night
+    # continues where the last one stopped.
+    - name: Restore Corpus
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: modules/fhir-structure/target/fuzz/corpus
+        key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+        restore-keys: fuzz-corpus-${{ matrix.target }}-
+
+    - name: Fuzz for 30 Minutes
+      run: make -C modules/fhir-structure fuzz-${{ matrix.target }} FUZZ_SECONDS=1800
+
+    - name: Save Corpus
+      if: always()
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: modules/fhir-structure/target/fuzz/corpus
+        key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+
+    - name: Upload Findings
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: fuzz-findings-${{ matrix.target }}
+        path: modules/fhir-structure/target/fuzz/findings
