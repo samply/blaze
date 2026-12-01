@@ -10,9 +10,10 @@
     removeAtIndex,
     updateAtIndex
   } from '#lib/util.js';
-  import { afterNavigate, goto } from '$app/navigation';
+  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { page } from '$app/state';
+  import type { ReadonlyURLSearchParams } from '$app/state';
+  import { untrack } from 'svelte';
 
   import CheckboxActive from './search-forum/checkbox-active.svelte';
   import SearchParamComboBox from './search-forum/search-param-combo-box.svelte';
@@ -31,9 +32,11 @@
   interface Props {
     searchMetadata: SearchMetadata;
     type: string;
+    /** the search params of the search whose results are shown */
+    searchParams: ReadonlyURLSearchParams;
   }
 
-  let { searchMetadata, type }: Props = $props();
+  let { searchMetadata, type, searchParams }: Props = $props();
 
   // Filter out _summary from the dropdown options — it is managed by the
   // Result control, not the form's param rows.
@@ -41,26 +44,22 @@
     searchMetadata.searchParams.filter((p) => p.name !== '_summary')
   );
 
-  let { queryParams: initialQueryParams, queryPlan: initialQueryPlan } = initQueryParams(
-    page.url.searchParams
+  // the initial values are needed for server-side rendering, where effects don't run
+  let { queryParams: initialQueryParams, queryPlan: initialQueryPlan } = untrack(() =>
+    initQueryParams(searchParams)
   );
   let queryParamsState = $state(initialQueryParams);
   let queryPlanState = $state(initialQueryPlan);
 
-  afterNavigate((nav) => {
-    if (nav.to) {
-      const init = initQueryParams(nav.to.url.searchParams);
-      queryParamsState = init.queryParams;
-      queryPlanState = init.queryPlan;
-    }
+  // discards the edits of the user whenever the shown search changes
+  $effect.pre(() => {
+    const init = initQueryParams(searchParams);
+    queryParamsState = init.queryParams;
+    queryPlanState = init.queryPlan;
   });
 
   function send() {
-    const params = submitParams(
-      queryParamsState,
-      queryPlanState,
-      page.url.searchParams.get('_summary')
-    );
+    const params = submitParams(queryParamsState, queryPlanState, searchParams.get('_summary'));
 
     goto(resolve(`/[type=type]?${params}`, { type }));
   }

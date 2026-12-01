@@ -26,19 +26,19 @@ function removeInactiveModifier(name: string): [string, boolean] {
 }
 
 /**
- * Initialises the query-param rows from the URL's search params.
+ * Initialises the query-param rows from the search params of the shown search.
  *
  * Returns the rows and the query-plan flag separately. Hides `_summary` and
  * `_count` (when at the default) from the rows, because they are managed by
  * dedicated controls or the app itself.
  */
-export function initQueryParams(urlSearchParams: ReadonlyURLSearchParams): {
+export function initQueryParams(searchParams: ReadonlyURLSearchParams): {
   queryParams: QueryParam[];
   queryPlan: boolean;
 } {
   const queryParams: QueryParam[] = [];
   let queryPlan = false;
-  for (const [name, value] of urlSearchParams) {
+  for (const [name, value] of searchParams) {
     if (name == '__explain') {
       queryPlan = value == 'true';
       continue;
@@ -70,14 +70,15 @@ export function initQueryParams(urlSearchParams: ReadonlyURLSearchParams): {
 /**
  * Builds the query params for a search submission.
  *
- * Emits `_summary` from a single writer: the URL's current value, carried
- * over verbatim. This prevents duplicates when the URL already carries
- * `_summary`, e.g. from a previous search or a link the app rendered.
+ * Emits `_summary` from a single writer: the `_summary` of the shown search,
+ * carried over verbatim. This prevents duplicates when the shown search
+ * already carries `_summary`, e.g. from a previous search or a link the app
+ * rendered.
  */
 export function submitParams(
   queryParams: QueryParam[],
   queryPlan: boolean,
-  urlSummary: string | null
+  summary: string | null
 ): URLSearchParams {
   const params = queryParams
     .filter((p) => p.name != '__select')
@@ -85,8 +86,8 @@ export function submitParams(
     .filter((p) => p.value.length != 0)
     .map((p) => [p.active ? p.name : p.name + ':inactive', p.value] as [string, string]);
   if (queryPlan) params.push(['__explain', 'true']);
-  if (urlSummary !== null) {
-    params.push(['_summary', urlSummary]);
+  if (summary !== null) {
+    params.push(['_summary', summary]);
   }
   return new URLSearchParams(params);
 }
