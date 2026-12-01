@@ -5,7 +5,7 @@
    [blaze.db.impl.search-param.composite.token-quantity :as tq]
    [blaze.db.impl.search-param.composite.token-token :as tt]
    [blaze.db.impl.search-param.core :as sc]
-   [blaze.fhir-path :as fhir-path]
+   [blaze.db.impl.search-param.util :as u]
    [cognitect.anomalies :as anom]
    [taoensso.timbre :as log]))
 
@@ -25,7 +25,7 @@
    components))
 
 (defn- compile-expression [{:keys [expression] :as component}]
-  (if-ok [expr (fhir-path/compile expression)]
+  (if-ok [expr (u/compile-expression expression)]
     (assoc component :expression expr)
     #(assoc % :expression expression)))
 
@@ -51,7 +51,7 @@
   [index {:keys [name url type base code] main-expression :expression
           components :component}]
   (when-ok [components (prepare-components index components)]
-    (when-ok [main-expression (fhir-path/compile main-expression)]
+    (when-ok [main-expression (u/compile-expression main-expression)]
       (let [[c1 c2] components]
         (case (:type (:search-param c2))
           "token"

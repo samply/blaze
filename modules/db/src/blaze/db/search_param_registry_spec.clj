@@ -3,6 +3,8 @@
    [blaze.db.search-param :as-alias search-param]
    [blaze.db.search-param-registry :as sr]
    [blaze.db.search-param-registry.spec]
+   [blaze.fhir-path :as-alias fhir-path]
+   [blaze.fhir-path-spec]
    [blaze.fhir.spec]
    [clojure.spec.alpha :as s]
    [cognitect.anomalies :as anom]))
@@ -52,7 +54,7 @@
 
 (s/fdef sr/expression-type
   :args (s/cat :expression-types (s/map-of string? keyword?)
-               :expr string?)
+               :form ::fhir-path/form)
   :ret (s/nilable keyword?))
 
 (s/fdef sr/compartment-resources

@@ -316,11 +316,45 @@
       ::anom/category := ::anom/unsupported
       :url := "url-210148"))
 
+  (testing "FHIRPath parsing error"
+    (given (sc/search-param
+            {:index
+             {"url-210148"
+              {:type "token"}
+              "url-211659"
+              {:type "token"}}}
+            {:type "composite"
+             :component
+             [{:definition "url-210148"
+               :expression ""}
+              {:definition "url-211659"}]})
+      ::anom/category := ::anom/unsupported
+      ::anom/message := "Error while parsing token `<EOF>` in expression ``"
+      :expression := ""))
+
+  (testing "FHIRPath parsing error in main expression"
+    (given (sc/search-param
+            {:index
+             {"url-210148"
+              {:type "token"}
+              "url-211659"
+              {:type "token"}}}
+            {:type "composite"
+             :expression ""
+             :component
+             [{:definition "url-210148"
+               :expression "Observation.code"}
+              {:definition "url-211659"
+               :expression "Observation.value"}]})
+      ::anom/category := ::anom/unsupported
+      ::anom/message := "Error while parsing token `<EOF>` in expression ``"))
+
   (testing "FHIRPath compilation error"
     (with-redefs
      [fhir-path/compile
       (fn [_]
-        {::anom/category ::anom/fault})]
+        {::anom/category ::anom/fault
+         ::anom/message "compile-error-104512"})]
       (given (sc/search-param
               {:index
                {"url-210148"
@@ -330,7 +364,8 @@
               {:type "composite"
                :component
                [{:definition "url-210148"
-                 :expression "expr-211649"}
+                 :expression "Observation.code"}
                 {:definition "url-211659"}]})
         ::anom/category := ::anom/unsupported
-        :expression := "expr-211649"))))
+        ::anom/message := "compile-error-104512"
+        :expression := "Observation.code"))))

@@ -31,6 +31,17 @@
    [:blaze.db/search-param-registry :extra-bundle-file]
    "../../.github/custom-search-parameters-test/custom-search-parameters.json"))
 
+(deftest standard-expressions-round-trip-test
+  (doseq [{{:keys [url expression]} :resource} (sr/read-standard-entries)
+          :when expression
+          :let [form (fhir-path/parse expression)]]
+    (testing url
+      (testing "unparse and parse"
+        (is (= form (fhir-path/parse (fhir-path/unparse form)))))
+
+      (testing "compile and form"
+        (is (= form (fhir-path/form (fhir-path/compile form))))))))
+
 (deftest init-test
   (testing "nil config"
     (given-failed-system {:blaze.db/search-param-registry nil}

@@ -43,14 +43,33 @@
         ::anom/category := ::anom/fault
         ::anom/message := "Error while parsing token `<EOF>` in expression ``")))
 
-  (testing "expression-type returns nil when union-paths returns anomaly"
-    (is (nil? (sr/expression-type {} "Patient."))))
+  (testing "uncompilable expression"
+    (doseq [type ["date" "number" "quantity" "reference" "string" "token" "uri"]]
+      (given (sc/search-param {:expression-type (constantly nil)}
+                              {:type type :expression "Patient.gender.ofType(Foo)"})
+        ::anom/category := ::anom/incorrect
+        ::anom/message := "unknown FHIR type `Foo` in expression `Patient.gender.ofType(Foo)`")))
 
   (testing "expression-type returns kind for valid expression"
-    (is (= :canonical-url (sr/expression-type {"ValueSet.url" :canonical-url} "ValueSet.url"))))
+    (is (= :canonical-url (sr/expression-type {"ValueSet.url" :canonical-url}
+                                              (fhir-path/parse "ValueSet.url")))))
+
+  (testing "expression-type returns kind for a union whose branches categorize the same way"
+    (is (= :canonical-url (sr/expression-type {"CodeSystem.url" :canonical-url
+                                               "ValueSet.url" :canonical-url}
+                                              (fhir-path/parse "CodeSystem.url | ValueSet.url")))))
+
+  (testing "expression-type returns nil for a union whose branches categorize differently"
+    (is (nil? (sr/expression-type {"ValueSet.url" :canonical-url}
+                                  (fhir-path/parse "CodeSystem.url | ValueSet.url")))))
+
+  (testing "expression-type returns nil for a branch that isn't a plain path"
+    (is (nil? (sr/expression-type {"Observation.value" :code}
+                                  (fhir-path/parse "Observation.value.ofType(code)")))))
 
   (testing "expression-type args spec rejects a non-keyword value in the expression-types map"
-    (given-thrown (sr/expression-type {"ValueSet.url" "not-a-keyword"} "ValueSet.url")
+    (given-thrown (sr/expression-type {"ValueSet.url" "not-a-keyword"}
+                                      (fhir-path/parse "ValueSet.url"))
       :clojure.spec.alpha/failure := :instrument))
 
   (testing "uri canonical-url expression-type with bad expression returns compile anomaly"
@@ -59,21 +78,27 @@
                              :expression "Patient."})
       ::anom/category := ::anom/fault))
 
-  (testing "uri canonical-url expression-type with union-paths anomaly in derived version-expression"
-    (with-redefs [fhir-path/union-paths (fn [_] (ba/fault "union-paths-boom-165230"))]
-      (given (sc/search-param {:expression-type (constantly :canonical-url)}
-                              {:type "uri" :name "url" :base ["ValueSet"] :code "url"
-                               :expression "ValueSet.url"})
-        ::anom/category := ::anom/fault
-        ::anom/message := "union-paths-boom-165230")))
+  (testing "uri canonical-url expression-type derives the version-expression"
+    (given (sc/search-param {:expression-type (constantly :canonical-url)}
+                            {:type "uri" :name "url" :base ["ValueSet"] :code "url"
+                             :expression "CodeSystem.url | ValueSet.url"})
+      [:version-expression fhir-path/form] := '(union (-> CodeSystem :version)
+                                                      (-> ValueSet :version))))
+
+  (testing "uri canonical-url expression-type replaces every url member in the version-expression"
+    (given (sc/search-param {:expression-type (constantly :canonical-url)}
+                            {:type "uri" :name "url" :base ["ValueSet"] :code "url"
+                             :expression "ValueSet.url.where(true)"})
+      :expression-type := :canonical-url
+      [:version-expression fhir-path/form] := '(-> ValueSet :version (fn/where [true]))))
 
   (testing "uri canonical-url expression-type with version-expression compile failure"
     (let [real-compile fhir-path/compile]
       (with-redefs [fhir-path/compile
-                    (fn [expr]
-                      (if (= expr "ValueSet.version")
+                    (fn [form]
+                      (if (= '(-> ValueSet :version) form)
                         (ba/fault "version-expression-compile-boom-165402")
-                        (real-compile expr)))]
+                        (real-compile form)))]
         (given (sc/search-param {:expression-type (constantly :canonical-url)}
                                 {:type "uri" :name "url" :base ["ValueSet"] :code "url"
                                  :expression "ValueSet.url"})

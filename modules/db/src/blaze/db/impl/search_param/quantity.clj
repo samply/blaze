@@ -313,7 +313,7 @@
 (defmethod sc/search-param "quantity"
   [_ {:keys [name url type base code expression]}]
   (if expression
-    (when-ok [expression (fhir-path/compile (fix-expr url expression))]
+    (when-ok [expression (u/compile-expression (fix-expr url expression))]
       (->SearchParamQuantity name url type base code (codec/c-hash code)
                              expression))
     (ba/unsupported (u/missing-expression-msg url))))

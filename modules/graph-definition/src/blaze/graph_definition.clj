@@ -151,7 +151,8 @@
         (ba/incorrect "Invalid link with path and params.")
 
         path
-        (when-ok [path (fhir-path/compile path)]
+        (when-ok [form (fhir-path/parse path)
+                  path (fhir-path/compile form)]
           (assoc link :path path))
 
         params

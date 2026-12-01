@@ -1,7 +1,7 @@
 (ns blaze.fhir-path
   (:refer-clojure :exclude [compile eval resolve str])
   (:require
-   [blaze.anomaly :as ba :refer [throw-anom when-ok]]
+   [blaze.anomaly :as ba :refer [throw-anom]]
    [blaze.coll.core :as coll]
    [blaze.fhir.spec :as fhir-spec]
    [blaze.fhir.spec.type.system :as system]
@@ -11,7 +11,6 @@
    [taoensso.timbre :as log])
   (:import
    [clojure.lang IReduceInit PersistentVector]
-   [com.google.common.base CharMatcher]
    [java.io StringReader]
    [org.antlr.v4.runtime CharStreams CommonTokenStream]
    [org.antlr.v4.runtime.tree TerminalNode]
@@ -46,13 +45,31 @@
 (set! *warn-on-reflection* true)
 
 (defprotocol Expression
-  (-eval [_ context coll]))
+  (-eval [_ context coll])
+  (-form [_]))
 
 ;; The compiler can generate static collections that will evaluate to itself
 (extend-protocol Expression
   PersistentVector
   (-eval [expr _ _]
+    expr)
+  (-form [expr]
     expr))
+
+(defn- operator-form?
+  "Returns true if `form` is a list applying the operator `op`."
+  [op form]
+  (and (seq? form) (= op (first form))))
+
+(defn- spliced-form
+  "Returns the form applying `op` to `forms`, splicing in the operands of
+  forms applying `op` themselves, so that `(op (op a b) c)` becomes
+  `(op a b c)`."
+  [op forms]
+  (apply list op (mapcat #(if (operator-form? op %) (rest %) [%]) forms)))
+
+(defn- type-specifier-form [type-specifier]
+  (symbol type-specifier))
 
 (defprotocol Resolver
   (-resolve [_ uri]
@@ -115,22 +132,28 @@
 (deftype StartExpression []
   Expression
   (-eval [_ _ coll]
-    coll))
+    coll)
+  (-form [_]
+    'Resource))
 
-(deftype TypedStartExpression [rf]
+(deftype TypedStartExpression [type-name rf]
   Expression
   (-eval [_ _ coll]
-    (.reduce ^IReduceInit coll rf [])))
+    (.reduce ^IReduceInit coll rf []))
+  (-form [_]
+    (symbol type-name)))
 
 (defn- typed-start-expression [type-name]
   (let [fhir-type (keyword "fhir" type-name)
         pred #(identical? fhir-type (:fhir/type %))]
-    (->TypedStartExpression ((filter pred) conj))))
+    (->TypedStartExpression type-name ((filter pred) conj))))
 
 (deftype GetChildrenExpression [key f]
   Expression
   (-eval [_ _ coll]
-    (.reduce ^IReduceInit coll f [])))
+    (.reduce ^IReduceInit coll f []))
+  (-form [_]
+    key))
 
 (defn- get-children-expression [key]
   (->GetChildrenExpression
@@ -145,7 +168,9 @@
 (deftype InvocationExpression [expression invocation]
   Expression
   (-eval [_ context coll]
-    (-eval invocation context (-eval expression context coll))))
+    (-eval invocation context (-eval expression context coll)))
+  (-form [_]
+    (spliced-form '-> [(-form expression) (-form invocation)])))
 
 ;; 6.6.3. + (addition)
 
@@ -157,7 +182,9 @@
       (cond
         (empty? left) []
         (empty? right) []
-        :else [(str left right)]))))
+        :else [(str left right)])))
+  (-form [_]
+    (list '+ (-form left-expr) (-form right-expr))))
 
 (defn- is-type-specifier-msg [coll]
   (format "is type specifier with more than one item at the left side `%s`"
@@ -172,7 +199,9 @@
 
         1 [(identical? type-specifier (:fhir/type (coll/nth coll 0)))]
 
-        (throw-anom (ba/incorrect (is-type-specifier-msg coll)))))))
+        (throw-anom (ba/incorrect (is-type-specifier-msg coll))))))
+  (-form [_]
+    (list 'is (-form expression) (type-specifier-form type-specifier))))
 
 (deftype AsTypeExpression [expression type-specifier]
   Expression
@@ -188,7 +217,9 @@
         ;; HACK: normally multiple items should throw an error. However, in R4 many
         ;; FHIRPath expressions of search parameters use the as type specifier wrongly.
         ;; Please remove that hack for R5.
-        (filterv #(identical? type-specifier (:fhir/type %)) coll)))))
+        (filterv #(identical? type-specifier (:fhir/type %)) coll))))
+  (-form [_]
+    (list 'as (-form expression) (type-specifier-form type-specifier))))
 
 (deftype UnionExpression [e1 e2]
   Expression
@@ -203,7 +234,9 @@
             0 c1
             1 (if (= c1 c2) c1 (conj c1 (coll/nth c2 0)))
             (vec (conj (set c2) (coll/nth c1 0))))
-        (vec (.reduce ^IReduceInit c2 conj (set c1)))))))
+        (vec (.reduce ^IReduceInit c2 conj (set c1))))))
+  (-form [_]
+    (spliced-form 'union [(-form e1) (-form e2)])))
 
 (deftype EqualExpression [left-expr right-expr]
   Expression
@@ -219,7 +252,9 @@
             (if (empty? ls)
               [true]
               (recur ls rs))
-            [false]))))))
+            [false])))))
+  (-form [_]
+    (list '= (-form left-expr) (-form right-expr))))
 
 (deftype NotEqualExpression [left-expr right-expr]
   Expression
@@ -235,7 +270,9 @@
             (if (empty? ls)
               [false]
               (recur ls rs))
-            [true]))))))
+            [true])))))
+  (-form [_]
+    (list '!= (-form left-expr) (-form right-expr))))
 
 ;; See: http://hl7.org/fhirpath/index.html#and
 (deftype AndExpression [expr-a expr-b]
@@ -249,7 +286,9 @@
           (cond
             (false? b) [false]
             (and (true? a) (true? b)) [true]
-            :else []))))))
+            :else [])))))
+  (-form [_]
+    (list 'and (-form expr-a) (-form expr-b))))
 
 (deftype AsFunctionExpression [type-specifier]
   Expression
@@ -264,22 +303,30 @@
       ;; HACK: normally multiple items should throw an error. However, in R4 many
       ;; FHIRPath expressions of search parameters use the as type specifier wrongly.
       ;; Please remove that hack for R5.
-      (filterv #(identical? type-specifier (:fhir/type %)) coll))))
+      (filterv #(identical? type-specifier (:fhir/type %)) coll)))
+  (-form [_]
+    (list 'fn/as (type-specifier-form type-specifier))))
 
 (deftype OfTypeFunctionExpression [type-specifier]
   Expression
   (-eval [_ _ coll]
-    (filterv #(identical? type-specifier (:fhir/type %)) coll)))
+    (filterv #(identical? type-specifier (:fhir/type %)) coll))
+  (-form [_]
+    (list 'fn/ofType (type-specifier-form type-specifier))))
 
 (deftype ExistsFunctionExpression []
   Expression
   (-eval [_ _ coll]
-    [(if (empty? coll) false true)]))
+    [(if (empty? coll) false true)])
+  (-form [_]
+    '(fn/exists)))
 
 (deftype ExistsWithCriteriaFunctionExpression [criteria]
   Expression
   (-eval [_ _ _]
-    (throw-anom (ba/unsupported "unsupported `exists` function with criteria"))))
+    (throw-anom (ba/unsupported "unsupported `exists` function with criteria")))
+  (-form [_]
+    (list 'fn/exists (-form criteria))))
 
 (defmulti ^IReduceInit resolve (fn [_ item] (or (:fhir/type item) (system/type item))))
 
@@ -301,19 +348,9 @@
 (deftype ResolveFunctionExpression []
   Expression
   (-eval [_ context coll]
-    (.reduce ^IReduceInit coll #(.reduce (resolve context %2) conj %1) [])))
-
-(defprotocol FPCompiler
-  (-compile [ctx])
-  (-compile-as-type-specifier [ctx]))
-
-(defmulti function-expression (fn [name _] name))
-
-(defmethod function-expression "as"
-  [_ ^fhirpathParser$ParamListContext paramsCtx]
-  (if-let [type-specifier-ctx (some-> paramsCtx (.expression 0))]
-    (->AsFunctionExpression (-compile-as-type-specifier type-specifier-ctx))
-    (throw-anom (ba/incorrect "missing type specifier in `as` function"))))
+    (.reduce ^IReduceInit coll #(.reduce (resolve context %2) conj %1) []))
+  (-form [_]
+    '(fn/resolve)))
 
 ;; 5.2. Filtering and projection
 
@@ -328,13 +365,16 @@
   (format "multiple result items `%s` while evaluating where function criteria"
           (pr-str x)))
 
-(deftype WhereFunctionExpression [where-rf]
+(deftype WhereFunctionExpression [criteria where-rf]
   Expression
   (-eval [_ context coll]
-    (.reduce ^IReduceInit coll (where-rf context) [])))
+    (.reduce ^IReduceInit coll (where-rf context) []))
+  (-form [_]
+    (list 'fn/where (-form criteria))))
 
 (defn- where-function-expr [criteria]
   (->WhereFunctionExpression
+   criteria
    (fn [context]
      ((filter
        (fn [item]
@@ -350,24 +390,6 @@
              (throw-anom (ba/incorrect (multiple-result-msg coll)))))))
       conj))))
 
-(defmethod function-expression "where"
-  [_ ^fhirpathParser$ParamListContext paramsCtx]
-  (if-let [criteria-ctx (some-> paramsCtx (.expression 0))]
-    (where-function-expr (-compile criteria-ctx))
-    (throw-anom (ba/incorrect "missing criteria in `where` function"))))
-
-(defmethod function-expression "ofType"
-  [_ ^fhirpathParser$ParamListContext paramsCtx]
-  (if-let [type-specifier-ctx (some-> paramsCtx (.expression 0))]
-    (->OfTypeFunctionExpression (-compile-as-type-specifier type-specifier-ctx))
-    (throw-anom (ba/incorrect "missing type specifier in `as` function"))))
-
-(defmethod function-expression "exists"
-  [_ ^fhirpathParser$ParamListContext paramsCtx]
-  (if-let [criteria-ctx (some-> paramsCtx (.expression 0))]
-    (->ExistsWithCriteriaFunctionExpression (-compile criteria-ctx))
-    (->ExistsFunctionExpression)))
-
 ;; 5.3. Subsetting
 
 ;; 5.3.1. [ index : Integer ] : collection
@@ -378,141 +400,155 @@
     (let [coll (-eval expression context coll)
           idx (singleton :system/integer (-eval index context coll))
           res (coll/nth coll idx nil)]
-      (if (nil? res) [] [res]))))
+      (if (nil? res) [] [res])))
+  (-form [_]
+    (list 'index (-form expression) (-form index))))
 
 ;; 5.3.3. first() : collection
 
 (deftype FirstFunctionExpression []
   Expression
   (-eval [_ _ coll]
-    (if (empty? coll) [] [(first coll)])))
-
-(defmethod function-expression "first"
-  [_ _]
-  (->FirstFunctionExpression))
+    (if (empty? coll) [] [(first coll)]))
+  (-form [_]
+    '(fn/first)))
 
 ;; Additional functions (https://www.hl7.org/fhir/fhirpath.html#functions)
 
-(deftype ExtensionFunctionExpression [rf]
+(deftype ExtensionFunctionExpression [url-expr rf]
   Expression
   (-eval [_ _ coll]
-    (.reduce ^IReduceInit coll rf [])))
+    (.reduce ^IReduceInit coll rf []))
+  (-form [_]
+    (if url-expr
+      (list 'fn/extension (-form url-expr))
+      '(fn/extension))))
 
-(defmethod function-expression "extension"
-  [_ ^fhirpathParser$ParamListContext paramsCtx]
-  (let [url-pred (set (some-> paramsCtx (.expression 0) -compile))
+(defn- extension-function-expr [url-expr]
+  (let [url-pred (set url-expr)
         xf (comp (mapcat :extension) (filter (comp url-pred :url)))]
-    (->ExtensionFunctionExpression (xf conj))))
+    (->ExtensionFunctionExpression url-expr (xf conj))))
 
-(defmethod function-expression "resolve"
-  [_ _]
-  (->ResolveFunctionExpression))
+;; Parser
+;;
+;; The parser turns the ANTLR parse tree of a FHIRPath expression into a form.
 
-(defmethod function-expression :default
-  [name paramsCtx]
-  (throw-anom
-   (ba/incorrect
-    (format "unknown function `%s`" name)
-    :name name
-    :paramsCtx paramsCtx)))
+(def ^:private type-specifier-functions
+  "Functions taking a type specifier as first parameter."
+  #{"as" "ofType"})
 
-(def ^:private ^CharMatcher quote-matcher (CharMatcher/is \'))
+(def ^:private escapes
+  "The characters of FHIRPath string escapes, except unicode escapes, by the
+  character following the backslash."
+  {\' \' \" \" \` \` \\ \\ \/ \/ \f \formfeed \n \newline \r \return
+   \t \tab})
 
-(extend-protocol FPCompiler
+(defn- unescape-match [[match escape]]
+  (if (= 5 (count escape))
+    (str (char (Integer/parseInt (subs escape 1) 16)))
+    (str (escapes (first escape) match))))
+
+(defn- unescape
+  "Replaces the escapes in the string literal content `s` by the characters
+  they stand for. Leaves unknown escapes, like `\\u` without four hex digits,
+  as they are."
+  [s]
+  (str/replace s #"\\(u[0-9a-fA-F]{4}|.)" unescape-match))
+
+(defprotocol FPParser
+  (-parse [ctx]))
+
+(defn- type-specifier-param
+  "Returns the type specifier form of the parameter `form`, if it's a type
+  name like `Quantity` or `code`."
+  [form]
+  (if (or (simple-symbol? form) (simple-keyword? form))
+    (symbol "fhir" (name form))
+    form))
+
+(defn- parse-params [function-name ^fhirpathParser$ParamListContext params-ctx]
+  (cond-> (mapv -parse (some-> params-ctx .expression))
+    (and (type-specifier-functions function-name) (some? params-ctx))
+    (update 0 type-specifier-param)))
+
+(extend-protocol FPParser
   fhirpathParser$ExpressionContext
-  (-compile [ctx]
+  (-parse [ctx]
     (let [token (.getText (.getOffendingToken (.-exception ctx)))]
       (throw-anom (ba/fault (format "Error while parsing token `%s`" token)))))
 
   fhirpathParser$TermExpressionContext
-  (-compile [ctx]
-    (-compile (.term ctx)))
-  (-compile-as-type-specifier [ctx]
-    (-compile-as-type-specifier (.term ctx)))
+  (-parse [ctx]
+    (-parse (.term ctx)))
 
   fhirpathParser$InvocationExpressionContext
-  (-compile [ctx]
-    (->InvocationExpression
-     (-compile (.expression ctx))
-     (-compile (.invocation ctx))))
+  (-parse [ctx]
+    (spliced-form '-> [(-parse (.expression ctx)) (-parse (.invocation ctx))]))
 
   fhirpathParser$IndexerExpressionContext
-  (-compile [ctx]
-    (->IndexerExpression
-     (-compile (.expression ctx 0))
-     (-compile (.expression ctx 1))))
+  (-parse [ctx]
+    (list 'index (-parse (.expression ctx 0)) (-parse (.expression ctx 1))))
 
   fhirpathParser$AdditiveExpressionContext
-  (-compile [ctx]
+  (-parse [ctx]
     (case (.getText (.getSymbol ^TerminalNode (.getChild ctx 1)))
       "+"
-      (->PlusExpression
-       (-compile (.expression ctx 0))
-       (-compile (.expression ctx 1)))))
+      (list '+ (-parse (.expression ctx 0)) (-parse (.expression ctx 1)))))
 
   fhirpathParser$TypeExpressionContext
-  (-compile [ctx]
-    (if (= "is" (.getText (.getSymbol ^TerminalNode (.getChild ctx 1))))
-      (->IsTypeExpression
-       (-compile (.expression ctx))
-       (-compile (.typeSpecifier ctx)))
-      (->AsTypeExpression
-       (-compile (.expression ctx))
-       (-compile (.typeSpecifier ctx)))))
+  (-parse [ctx]
+    (list (if (= "is" (.getText (.getSymbol ^TerminalNode (.getChild ctx 1)))) 'is 'as)
+          (-parse (.expression ctx))
+          (-parse (.typeSpecifier ctx))))
 
   fhirpathParser$UnionExpressionContext
-  (-compile [ctx]
+  (-parse [ctx]
     (let [[e1 e2 :as exprs] (.expression ctx)]
       (when-not (= 2 (count exprs))
         (throw-anom
          (ba/fault
           (format "UnionExpressionContext with %d expressions" (count exprs)))))
-      (->UnionExpression (-compile e1) (-compile e2))))
+      (spliced-form 'union [(-parse e1) (-parse e2)])))
 
   fhirpathParser$EqualityExpressionContext
-  (-compile [ctx]
+  (-parse [ctx]
     (case (.getText (.getSymbol ^TerminalNode (.getChild ctx 1)))
       "="
-      (->EqualExpression
-       (-compile (.expression ctx 0))
-       (-compile (.expression ctx 1)))
+      (list '= (-parse (.expression ctx 0)) (-parse (.expression ctx 1)))
       "!="
-      (->NotEqualExpression
-       (-compile (.expression ctx 0))
-       (-compile (.expression ctx 1)))))
+      (list '!= (-parse (.expression ctx 0)) (-parse (.expression ctx 1)))))
 
   fhirpathParser$AndExpressionContext
-  (-compile [ctx]
-    (->AndExpression (-compile (.expression ctx 0)) (-compile (.expression ctx 1))))
+  (-parse [ctx]
+    (list 'and (-parse (.expression ctx 0)) (-parse (.expression ctx 1))))
 
   fhirpathParser$InvocationTermContext
-  (-compile [ctx]
-    (-compile (.invocation ctx)))
-  (-compile-as-type-specifier [ctx]
-    (-compile-as-type-specifier (.invocation ctx)))
+  (-parse [ctx]
+    (-parse (.invocation ctx)))
 
   fhirpathParser$LiteralTermContext
-  (-compile [ctx]
-    (-compile (.literal ctx)))
+  (-parse [ctx]
+    (-parse (.literal ctx)))
 
   fhirpathParser$ParenthesizedTermContext
-  (-compile [ctx]
-    (-compile (.expression ctx)))
+  (-parse [ctx]
+    (-parse (.expression ctx)))
 
   fhirpathParser$NullLiteralContext
-  (-compile [_]
+  (-parse [_]
     [])
 
   fhirpathParser$BooleanLiteralContext
-  (-compile [ctx]
+  (-parse [ctx]
     [(Boolean/valueOf (.getText (.getSymbol ^TerminalNode (.getChild ctx 0))))])
 
   fhirpathParser$StringLiteralContext
-  (-compile [ctx]
-    [(.trimFrom quote-matcher (.getText (.getSymbol (.STRING ctx))))])
+  (-parse [ctx]
+    (let [text (.getText (.getSymbol (.STRING ctx)))]
+      [(unescape (subs text 1 (dec (count text))))]))
 
   fhirpathParser$NumberLiteralContext
-  (-compile [ctx]
+  (-parse [ctx]
     (let [text (.getText (.getSymbol (.NUMBER ctx)))]
       [(try
          (Integer/parseInt text)
@@ -520,53 +556,42 @@
            (BigDecimal. text)))]))
 
   fhirpathParser$DateLiteralContext
-  (-compile [ctx]
+  (-parse [ctx]
     (let [text (subs (.getText (.getSymbol (.DATE ctx))) 1)]
       [(system/parse-date text)]))
 
   fhirpathParser$DateTimeLiteralContext
-  (-compile [ctx]
+  (-parse [ctx]
     (let [text (subs (.getText (.getSymbol (.DATETIME ctx))) 1)
           text (if (str/ends-with? text "T") (subs text 0 (dec (count text))) text)]
       [(system/parse-date-time text)]))
 
   fhirpathParser$MemberInvocationContext
-  (-compile [ctx]
-    (let [[first-char :as identifier] (-compile (.identifier ctx))]
+  (-parse [ctx]
+    (let [[first-char :as identifier] (-parse (.identifier ctx))]
       (if (Character/isUpperCase ^char first-char)
-        (if (= "Resource" identifier)
-          (->StartExpression)
-          (typed-start-expression identifier))
-        (get-children-expression (keyword identifier)))))
-  (-compile-as-type-specifier [ctx]
-    (let [type (-compile (.identifier ctx))]
-      (if (fhir-spec/type-exists? type)
-        (keyword "fhir" type)
-        (throw-anom (ba/incorrect (format "unknown FHIR type `%s`" type))))))
+        (symbol identifier)
+        (keyword identifier))))
 
   fhirpathParser$FunctionInvocationContext
-  (-compile [ctx]
-    (-compile (.function ctx)))
+  (-parse [ctx]
+    (-parse (.function ctx)))
 
   fhirpathParser$FunctionContext
-  (-compile [ctx]
-    (function-expression
-     (-compile (.identifier ctx))
-     (.paramList ctx)))
+  (-parse [ctx]
+    (let [name (-parse (.identifier ctx))]
+      (apply list (symbol "fn" name) (parse-params name (.paramList ctx)))))
 
   fhirpathParser$TypeSpecifierContext
-  (-compile [ctx]
-    (let [type (first (-compile (.qualifiedIdentifier ctx)))]
-      (if (fhir-spec/type-exists? type)
-        (keyword "fhir" type)
-        (throw-anom (ba/incorrect (format "unknown FHIR type `%s`" type))))))
+  (-parse [ctx]
+    (symbol "fhir" (first (-parse (.qualifiedIdentifier ctx)))))
 
   fhirpathParser$QualifiedIdentifierContext
-  (-compile [ctx]
-    (mapv -compile (.identifier ctx)))
+  (-parse [ctx]
+    (mapv -parse (.identifier ctx)))
 
   fhirpathParser$IdentifierContext
-  (-compile [ctx]
+  (-parse [ctx]
     (when-let [^TerminalNode node (.getChild ctx 0)]
       (.getText (.getSymbol node)))))
 
@@ -582,36 +607,324 @@
     (.removeErrorListeners p)
     p))
 
+(defn- in-expression [anomaly expr]
+  (-> (update anomaly ::anom/message str (format " in expression `%s`" expr))
+      (assoc :expression expr)))
+
+(defn parse
+  "Parses the FHIRPath `expr` into a form as described in `form`.
+
+  Returns either a form or an anomaly in case of errors."
+  [expr]
+  (-> (ba/try-anomaly (-parse (.expression (parser expr))))
+      (ba/exceptionally #(in-expression % expr))))
+
+;; Unparser
+;;
+;; The unparser turns a form back into a FHIRPath expression.
+
+(defn- invalid-form-anom [form]
+  (ba/incorrect (format "invalid form `%s`" (pr-str form))))
+
+(defn- type-specifier-form? [form]
+  (and (symbol? form) (= "fhir" (namespace form))))
+
+(defn- function-symbol? [op]
+  (and (symbol? op) (= "fn" (namespace op))))
+
+(def ^:private binary-operators
+  {'+ " + " '= " = " '!= " != " 'and " and "})
+
+(def ^:private type-operators
+  {'is " is " 'as " as "})
+
+(defn- infix-operator
+  "Returns the FHIRPath infix operator of `form` with surrounding spaces or nil
+  if `form` isn't an infix operator form."
+  [form]
+  (when (seq? form)
+    (let [[op & operands] form
+          n (count operands)]
+      (cond
+        (= 'union op)
+        (when (< 1 n) " | ")
+
+        (binary-operators op)
+        (when (= 2 n) (binary-operators op))
+
+        (type-operators op)
+        (when (and (= 2 n) (type-specifier-form? (second operands)))
+          (type-operators op))))))
+
+(def ^:private string-escapes
+  {\' "\\'" \\ "\\\\" \formfeed "\\f" \newline "\\n" \return "\\r"
+   \tab "\\t"})
+
+(defn- unparse-decimal
+  "Returns the FHIRPath literal of the decimal `value`. Values without fraction
+  get one, so that they don't parse as integers."
+  [^BigDecimal value]
+  (.toPlainString (cond-> value (<= (.scale value) 0) (.setScale 1))))
+
+(defn- unparse-value [value]
+  (if (integer? value)
+    (str value)
+    (case (system/type value)
+      :system/boolean (str value)
+      :system/string (str "'" (str/escape value string-escapes) "'")
+      :system/decimal (unparse-decimal value)
+      :system/date (str "@" value)
+      :system/date-time (let [s (str value)]
+                          (str "@" s (when-not (str/includes? s "T") "T")))
+      (throw-anom (invalid-form-anom [value])))))
+
+(defn- unparse-literal [[value :as literal]]
+  (case (count literal)
+    0 "{}"
+    1 (unparse-value value)
+    (throw-anom (invalid-form-anom literal))))
+
+(declare unparse*)
+
+(defn- unparse-operand
+  "Unparses `form` as operand of an infix operator or as the start of an
+  invocation chain. Infix operator forms are always parenthesized, so that no
+  operator precedence has to be considered."
+  [form]
+  (cond->> (unparse* form) (infix-operator form) (format "(%s)")))
+
+(defn- unparse-param [form]
+  (if (type-specifier-form? form)
+    (name form)
+    (unparse* form)))
+
+(defn- unparse-function [[op & params :as form]]
+  (if (function-symbol? op)
+    (str (name op) "(" (str/join ", " (map unparse-param params)) ")")
+    (throw-anom (invalid-form-anom form))))
+
+(defn- unparse-invocation
+  "Unparses `form` as invocation following a dot in an invocation chain."
+  [form]
+  (cond
+    (or (simple-keyword? form) (simple-symbol? form)) (name form)
+    (seq? form) (unparse-function form)
+    :else (throw-anom (invalid-form-anom form))))
+
+(defn- unparse-list [[op & operands :as form]]
+  (if-let [infix (infix-operator form)]
+    (if (type-operators op)
+      (str (unparse-operand (first operands)) infix (name (second operands)))
+      (str/join infix (map unparse-operand operands)))
+    (condp = op
+      '-> (if (next operands)
+            (str/join "." (cons (unparse-operand (first operands))
+                                (map unparse-invocation (rest operands))))
+            (throw-anom (invalid-form-anom form)))
+      'index (if (= 2 (count operands))
+               (str (unparse-operand (first operands)) "["
+                    (unparse* (second operands)) "]")
+               (throw-anom (invalid-form-anom form)))
+      (unparse-function form))))
+
+(defn- unparse* [form]
+  (cond
+    (vector? form) (unparse-literal form)
+    (or (simple-keyword? form) (simple-symbol? form)) (name form)
+    (seq? form) (unparse-list form)
+    :else (throw-anom (invalid-form-anom form))))
+
+(defn unparse
+  "Returns the FHIRPath expression of `form`, so that `parse` returns `form`
+  again.
+
+  Returns an anomaly if `form` has no FHIRPath expression."
+  [form]
+  (ba/try-anomaly (unparse* form)))
+
+;; Compiler
+;;
+;; The compiler turns a form into an expression.
+
+(defn- type-specifier
+  "Returns the type specifier of the FHIR type with `type-name` or throws an
+  anomaly if the type doesn't exist."
+  [type-name]
+  (if (fhir-spec/type-exists? type-name)
+    (keyword "fhir" type-name)
+    (throw-anom (ba/incorrect (format "unknown FHIR type `%s`" type-name)))))
+
+(defn- compile-type-specifier-form [form]
+  (if (type-specifier-form? form)
+    (type-specifier (name form))
+    (throw-anom (ba/incorrect (format "invalid type specifier `%s`" (pr-str form))))))
+
+(defmulti ^:private compile-op
+  "Compiles the list `form` into an expression, dispatching on its operator."
+  {:arglists '([form])}
+  first)
+
+(defn- compile-literal-value
+  "Returns the integer `value` as `Integer`, the type the parser uses for
+  integer literals. Returns other values unchanged."
+  [value]
+  (if (and (integer? value) (not (instance? Integer value)))
+    (if (<= Integer/MIN_VALUE value Integer/MAX_VALUE)
+      (Integer/valueOf (int value))
+      (throw-anom (ba/incorrect (format "integer literal `%s` out of range" value))))
+    value))
+
+(defn- compile* [form]
+  (cond
+    (vector? form) (mapv compile-literal-value form)
+    (simple-keyword? form) (get-children-expression form)
+    (= 'Resource form) (->StartExpression)
+    (simple-symbol? form) (typed-start-expression (name form))
+    (seq? form) (compile-op form)
+    :else (throw-anom (invalid-form-anom form))))
+
+(defn- compile-variadic-form
+  "Compiles the operator `form` with at least two operands by left-folding
+  them with `f`."
+  [f [_ & operands :as form]]
+  (if (next operands)
+    (reduce #(f %1 (compile* %2)) (compile* (first operands))
+            (rest operands))
+    (throw-anom (invalid-form-anom form))))
+
+(defn- compile-binary-form
+  "Compiles the operator `form` with two operands by calling `f` with them."
+  [f [_ & operands :as form]]
+  (if (= 2 (count operands))
+    (f (compile* (first operands)) (compile* (second operands)))
+    (throw-anom (invalid-form-anom form))))
+
+(defn- compile-type-form
+  "Compiles the operator `form` with an operand and a type specifier by
+  calling `f` with them."
+  [f [_ & operands :as form]]
+  (if (= 2 (count operands))
+    (f (compile* (first operands))
+       (compile-type-specifier-form (second operands)))
+    (throw-anom (invalid-form-anom form))))
+
+(defn- compile-nullary-form
+  "Compiles the function `form` without parameters by calling `f`."
+  [f [_ & params :as form]]
+  (if (empty? params)
+    (f)
+    (throw-anom (invalid-form-anom form))))
+
+(defmethod compile-op '-> [form]
+  (compile-variadic-form ->InvocationExpression form))
+
+(defmethod compile-op 'union [form]
+  (compile-variadic-form ->UnionExpression form))
+
+(defmethod compile-op '+ [form]
+  (compile-binary-form ->PlusExpression form))
+
+(defmethod compile-op '= [form]
+  (compile-binary-form ->EqualExpression form))
+
+(defmethod compile-op '!= [form]
+  (compile-binary-form ->NotEqualExpression form))
+
+(defmethod compile-op 'and [form]
+  (compile-binary-form ->AndExpression form))
+
+(defmethod compile-op 'index [form]
+  (compile-binary-form ->IndexerExpression form))
+
+(defmethod compile-op 'is [form]
+  (compile-type-form ->IsTypeExpression form))
+
+(defmethod compile-op 'as [form]
+  (compile-type-form ->AsTypeExpression form))
+
+(defmethod compile-op 'fn/as [[_ & params :as form]]
+  (case (count params)
+    0 (throw-anom (ba/incorrect "missing type specifier in `as` function"))
+    1 (->AsFunctionExpression (compile-type-specifier-form (first params)))
+    (throw-anom (invalid-form-anom form))))
+
+(defmethod compile-op 'fn/ofType [[_ & params :as form]]
+  (case (count params)
+    0 (throw-anom (ba/incorrect "missing type specifier in `ofType` function"))
+    1 (->OfTypeFunctionExpression (compile-type-specifier-form (first params)))
+    (throw-anom (invalid-form-anom form))))
+
+(defmethod compile-op 'fn/where [[_ & params :as form]]
+  (case (count params)
+    0 (throw-anom (ba/incorrect "missing criteria in `where` function"))
+    1 (where-function-expr (compile* (first params)))
+    (throw-anom (invalid-form-anom form))))
+
+(defmethod compile-op 'fn/exists [[_ & params :as form]]
+  (case (count params)
+    0 (->ExistsFunctionExpression)
+    1 (->ExistsWithCriteriaFunctionExpression (compile* (first params)))
+    (throw-anom (invalid-form-anom form))))
+
+(defmethod compile-op 'fn/extension [[_ & params :as form]]
+  (case (count params)
+    0 (extension-function-expr nil)
+    1 (extension-function-expr (compile* (first params)))
+    (throw-anom (invalid-form-anom form))))
+
+(defmethod compile-op 'fn/first [form]
+  (compile-nullary-form ->FirstFunctionExpression form))
+
+(defmethod compile-op 'fn/resolve [form]
+  (compile-nullary-form ->ResolveFunctionExpression form))
+
+(defmethod compile-op :default [[op :as form]]
+  (throw-anom
+   (if (function-symbol? op)
+     (ba/incorrect (format "unknown function `%s`" (name op)) :form form)
+     (invalid-form-anom form))))
+
+(defn- in-unparsed-expression
+  "Names the expression of `form` in `anomaly` if `form` can be unparsed."
+  [anomaly form]
+  (let [expr (unparse form)]
+    (cond-> anomaly (string? expr) (in-expression expr))))
+
 (defn compile
-  "Compiles the FHIRPath `expr`.
+  "Compiles `form`, as returned by `parse` or `form`, into a FHIRPath
+  expression.
 
-  Returns either a compiled FHIRPath expression or an anomaly in case of errors."
-  [expr]
-  (-> (ba/try-anomaly (-compile (.expression (parser expr))))
-      (ba/exceptionally
-       #(-> (update % ::anom/message str (format " in expression `%s`" expr))
-            (assoc :expression expr)))))
+  Returns either a compiled FHIRPath expression or an anomaly in case of
+  errors."
+  [form]
+  (-> (ba/try-anomaly (compile* form))
+      (ba/exceptionally #(in-unparsed-expression % form))))
 
-(defn- parse
-  "Parses the FHIRPath `expr` and returns its root expression context.
+(defn form
+  "Returns the form of the compiled FHIRPath `expression`.
 
-  Callers have to detect parse errors themselves, e.g. by compiling `expr`
-  first."
-  [expr]
-  (.expression (parser expr)))
+  A form is Clojure data mirroring the FHIRPath source:
+   * a type name like `Observation` or `Resource` is a symbol,
+   * a member name like `subject` is a keyword,
+   * an invocation chain is a threading form like `(-> Observation :subject)`,
+   * a function invocation is a list headed by the function name in the `fn`
+     namespace, like `(fn/where (is (fn/resolve) fhir/Patient))` or
+     `(fn/ofType fhir/Quantity)`,
+   * a type specifier is a symbol in the `fhir` namespace like `fhir/Patient`,
+   * an operator is a list headed by an unqualified symbol, like
+     `(union a b)`, `(= a b)`, `(!= a b)`, `(+ a b)`, `(and a b)`,
+     `(is a fhir/Patient)`, `(as a fhir/Quantity)` or `(index a [0])` and
+   * a literal is a vector of its values like `[\"foo\"]` or `[]`.
 
-(defn union-paths
-  "Splits `expr` at the top-level FHIRPath union operator `|` and returns the
-  textual source of each branch with surrounding whitespace trimmed.
+  Unions of more than two branches are flattened into a single `union` form."
+  [expression]
+  (-form expression))
 
-  A non-union expression is returned as a single-element vector. Returns an
-  anomaly if `expr` does not parse as FHIRPath."
-  [expr]
-  (when-ok [_ (compile expr)]
-    (let [root (parse expr)]
-      (letfn [(path [^fhirpathParser$ExpressionContext ctx]
-                (if (instance? fhirpathParser$UnionExpressionContext ctx)
-                  (let [[e1 e2] (.expression ^fhirpathParser$UnionExpressionContext ctx)]
-                    (into (path e1) (path e2)))
-                  [(str/trim (.getText ctx))]))]
-        (path root)))))
+(defn union-branches
+  "Returns the branches of the top-level union of `form`.
+
+  A non-union form is returned as a single-element vector."
+  [form]
+  (if (operator-form? 'union form)
+    (vec (rest form))
+    [form]))

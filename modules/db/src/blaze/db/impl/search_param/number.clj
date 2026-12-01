@@ -104,7 +104,7 @@
 (defmethod sc/search-param "number"
   [_ {:keys [name url type base code expression]}]
   (if expression
-    (when-ok [expression (fhir-path/compile expression)]
+    (when-ok [expression (u/compile-expression expression)]
       (->SearchParamNumber name url type base code (codec/c-hash code)
                            expression))
     (ba/unsupported (u/missing-expression-msg url))))

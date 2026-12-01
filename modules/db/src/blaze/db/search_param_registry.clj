@@ -374,20 +374,19 @@
       :else #{"subject" "patient"})))
 
 (defn expression-type
-  "Categorizes `expr` by looking up each union-branch path in
-  `expression-types` (the result of `sdr/expression-types`). All branches
-  must categorize the same way; returns nil when they differ or when the
-  expression does not parse.
+  "Categorizes the FHIRPath `form` by looking up the unparsed expression of
+  each union branch in `expression-types` (the result of
+  `sdr/expression-types`). Returns nil when the branches categorize
+  differently.
 
   An expression may be a `|`-separated union of paths (e.g. the `depends-on`
   or `conformance-url` search parameters). All branches must categorize the
   same way for the union to inherit the category."
-  [expression-types expr]
-  (let [paths (fhir-path/union-paths expr)]
-    (when-not (ba/anomaly? paths)
-      (let [kinds (into #{} (map expression-types) paths)]
-        (when (= 1 (count kinds))
-          (first kinds))))))
+  [expression-types form]
+  (let [kinds (into #{} (map (comp expression-types fhir-path/unparse))
+                    (fhir-path/union-branches form))]
+    (when (= 1 (count kinds))
+      (first kinds))))
 
 (defmethod m/pre-init-spec :blaze.db/search-param-registry [_]
   (s/keys :req-un [:blaze.fhir/structure-definition-repo]

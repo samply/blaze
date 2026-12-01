@@ -176,6 +176,12 @@
           ::anom/category := ::anom/incorrect
           ::anom/message := (format "Invalid link with params to node `resource` of abstract type `%s`." type))))
 
+    (testing "link with unparsable path"
+      (given (gd/compile (graph-def-with-links (g-tu/link "observation" "encounter"
+                                                          :path "")))
+        ::anom/category := ::anom/fault
+        ::anom/message := "Error while parsing token `<EOF>` in expression ``"))
+
     (testing "link with invalid path"
       (given (gd/compile (graph-def-with-links (g-tu/link "observation" "encounter"
                                                           :path "value.ofType(Foo)")))
