@@ -122,6 +122,27 @@ For more details, see the `Makefile`, `deps.edn`, and `dev/blaze/dev.clj` files.
 
 Developing a new feature will always include writing the corresponding unit and/or integration tests. Whether you write them upfront or after the fact is up to you. That being said, writing them before/while you actually implement a new feature may make it easier to reason about and assess the feature in the works. Whatever the case, the tests will make it easier to ensure that the new feature is implemented correctly, both at module and system level.
 
+### Fuzzing
+
+The FHIR parsers of the `fhir-structure` module are fuzzed with [Jazzer](https://github.com/CodeIntelligenceTesting/jazzer), a coverage-guided fuzzer for the JVM. The fuzz target in `modules/fhir-structure/fuzz` parses arbitrary bytes as JSON, the way data from clients is parsed. It reports a finding if an exception escapes the parser instead of an anomaly being returned, or if an accepted resource doesn't come back unchanged after writing it as JSON or as CBOR, the format of the resource store. The CBOR parser is only fuzzed with data written by Blaze itself, because the resource store trusts its content.
+
+To fuzz for 60 seconds, run:
+
+```sh
+make -C modules/fhir-structure fuzz-json
+```
+
+Use `FUZZ_SECONDS` to fuzz longer, e.g. `FUZZ_SECONDS=1800`. The fuzzer adds inputs that reach new code to the corpus in `modules/fhir-structure/target/fuzz/corpus`, so each run continues where the last one stopped. The seed inputs are in `modules/fhir-structure/fuzz/corpus`.
+
+The fuzzer stops at the first finding and writes the input causing it to `modules/fhir-structure/target/fuzz/findings`. To replay findings, run:
+
+```sh
+cd modules/fhir-structure
+fuzz/fuzz.sh JsonParserFuzzer 0 target/fuzz/findings/JsonParserFuzzer/crash-*
+```
+
+Fix a finding like any other bug: create an issue, write a failing unit test with the input, and fix the code. The `Fuzz` workflow runs the fuzzer every night for 30 minutes and for 60 seconds on pull requests changing the `fhir-structure` module or the modules it depends on. If it fails, the inputs causing the findings are attached to the workflow run as the `fuzz-findings` artifact.
+
 ### Blaze's CI Pipeline
 
 This project uses a CI pipeline, which checks:

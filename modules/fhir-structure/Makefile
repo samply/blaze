@@ -1,8 +1,10 @@
+FUZZ_SECONDS ?= 60
+
 fmt:
-	cljfmt --file-pattern "\.(clj|edn)?$$" check resources src test test-perf build.clj deps.edn tests.edn
+	cljfmt --file-pattern "\.(clj|edn)?$$" check resources src test test-perf fuzz/clj build.clj deps.edn tests.edn
 
 lint:
-	clj-kondo --lint src test build.clj deps.edn
+	clj-kondo --lint src test fuzz/clj build.clj deps.edn
 
 prep:
 	$(MAKE) -C ../module-base prep
@@ -35,7 +37,10 @@ cloc-prod:
 cloc-test:
 	cloc test
 
+fuzz-json: prep
+	fuzz/fuzz.sh JsonParserFuzzer $(FUZZ_SECONDS)
+
 clean:
 	rm -rf .clj-kondo/.cache .cpcache target
 
-.PHONY: fmt lint prep test test-focus test-coverage deps-tree deps-list cloc-prod cloc-test clean
+.PHONY: fmt lint prep test test-focus test-coverage fuzz-json deps-tree deps-list cloc-prod cloc-test clean
