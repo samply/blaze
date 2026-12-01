@@ -1,0 +1,1 @@
+{"resourceType":"QuestionnaireResponse","status":"completed","item":[{"linkId":"1","answer":[{"valueInteger":-2147483648,"item":[{"linkId":"1.1","answer":[{"valueTime":"23:59:59.999"},{"valueUri":"urn:oid:1.2.3"},{"valueDate":"2026"}]}]}]}],"authored":"2026-02-28T24:00:00Z","_status":{"id":"s"}}

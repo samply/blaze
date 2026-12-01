@@ -1,0 +1,1 @@
+{"resourceType":"Patient","name":[{"given":["A",null,"C"],"_given":[null,{"extension":[{"url":"http://example.com/ext","valueCode":"x"}]},null]}],"address":[{"line":["1"],"_line":[{"id":"l"}],"period":{"start":"2000-01-01T00:00:00Z","end":"2001"}}]}
