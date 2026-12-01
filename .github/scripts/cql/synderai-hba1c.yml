@@ -1,0 +1,5 @@
+library: .github/scripts/cql/synderai-hba1c.cql
+group:
+- type: Patient
+  population:
+  - expression: InInitialPopulation

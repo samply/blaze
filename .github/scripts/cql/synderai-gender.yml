@@ -1,0 +1,8 @@
+library: .github/scripts/cql/synderai-gender.cql
+group:
+- type: Patient
+  population:
+  - expression: InInitialPopulation
+  stratifier:
+  - code: gender
+    expression: Gender

@@ -2510,6 +2510,135 @@ jobs:
       run: docker compose -f .github/integration-test-kds/docker-compose.yml logs -t
       if: failure()
 
+  integration-test-synderai:
+    if: github.event_name != 'push' || github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Check out Git repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+    - name: Install Blazectl
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: .github/scripts/install-blazectl.sh
+
+    - name: Login to GHCR
+      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+      with:
+        registry: ghcr.io
+        username: ${{ github.repository_owner }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Pull Blaze Image
+      run: docker pull ghcr.io/${{ github.repository_owner }}/blaze:${{ github.sha }} && docker tag ghcr.io/${{ github.repository_owner }}/blaze:${{ github.sha }} blaze:latest
+
+    - name: Run Blaze
+      run: docker run --name blaze -d -e JAVA_TOOL_OPTIONS=-Xmx2g -p 8080:8080 --read-only --tmpfs /tmp:exec -v blaze-data:/app/data blaze:latest
+
+    - name: Download and Convert SYNDERAI Test Data
+      run: make -C .github/test-data synderai
+
+    - name: Wait for Blaze
+      run: .github/scripts/wait-for-url.sh http://localhost:8080/health
+
+    - name: Docker Logs
+      run: docker logs blaze
+
+    - name: Load Data
+      run: blazectl --no-progress --server http://localhost:8080/fhir upload .github/test-data/synderai/tx
+
+    - name: Check Resource Totals
+      run: .github/integration-test-synderai/check-resource-totals.sh
+
+    - name: Check Round-Trip of EPS Resources
+      run: .github/integration-test-synderai/check-round-trip.sh .github/test-data/synderai/EPS/package
+
+    - name: Check Round-Trip of HDR Resources
+      run: .github/integration-test-synderai/check-round-trip.sh .github/test-data/synderai/HDR/package
+
+    - name: Check Round-Trip of LAB Resources
+      run: .github/integration-test-synderai/check-round-trip.sh .github/test-data/synderai/LAB/package
+
+    - name: Check Include and Revinclude
+      run: .github/integration-test-synderai/check-include.sh
+
+    - name: Load Documents
+      run: blazectl --no-progress --server http://localhost:8080/fhir upload .github/test-data/synderai/docs
+
+    - name: Check Documents
+      run: .github/integration-test-synderai/check-documents.sh .github/test-data/synderai
+
+    - name: Download Documents
+      run: .github/scripts/download-resources-query.sh Bundle "type=document" 4748
+
+    - name: Download Documents by Identifier
+      run: .github/scripts/download-resources-query.sh Bundle "identifier=urn:oid:2.16.840.1.113883.2.51.999|6e8709ba-ca36-43d5-8c01-c772e92a8482" 1
+
+    - name: Download Documents of 2025
+      run: .github/scripts/download-resources-query.sh Bundle "timestamp=2025" 304
+
+    # the resources inside the documents must not be indexed on their own
+    - name: Check Resource Totals after Loading Documents
+      run: .github/integration-test-synderai/check-resource-totals.sh 4748
+
+    - name: Download HbA1c Observations
+      run: .github/scripts/download-resources-query.sh Observation "code=http://loinc.org|59261-8" 1454
+
+    - name: Download HbA1c Observations with Value of at least 48 mmol/mol
+      run: .github/scripts/download-resources-query.sh Observation "code-value-quantity=http://loinc.org|59261-8\$ge48|http://unitsofmeasure.org|mmol/mol" 975
+
+    - name: Download eGFR Observations with Value below 60 mL/min/{1.73_m2}
+      run: .github/scripts/download-resources-query.sh Observation "value-quantity=lt60|http://unitsofmeasure.org|mL/min/%7B1.73_m2%7D" 507
+
+    - name: Download Hospital Discharge Summary Compositions
+      run: .github/scripts/download-resources-query.sh Composition "type=http://loinc.org|34105-7" 233
+
+    - name: Download Female Patients
+      run: .github/scripts/download-resources-query.sh Patient "gender=female" 1972
+
+    - name: Download Patients by Identifier
+      run: .github/scripts/download-resources-query.sh Patient "identifier=http://ec.europa.eu/identifier/eci|3774-921784-2" 313
+
+    - name: Download Observations by Chained Patient Identifier
+      run: .github/scripts/download-resources-query.sh Observation "subject:Patient.identifier=http://ec.europa.eu/identifier/eci|3774-921784-2" 4410
+
+    - name: Download Patients with HbA1c Observations
+      run: .github/scripts/download-resources-query.sh Patient "_has:Observation:subject:code=http://loinc.org|59261-8" 1454
+
+    - name: Download Patients by Family Name with Diacritics
+      run: .github/scripts/download-resources-query.sh Patient "family=B%C4%85bol" 134
+
+    - name: Download Patients by Greek Family Name
+      run: .github/scripts/download-resources-query.sh Patient "family=%CE%9A%CE%B1%CF%81%CE%B1%CF%84%CE%B6%CE%B1%CF%86%CE%AD%CF%81%CE%B7%CF%82" 54
+
+    - name: Download Organizations by City with Diacritics
+      run: .github/scripts/download-resources-query.sh Organization "address-city=G%C3%B6ttingen" 15
+
+    - name: Evaluate HbA1c Measure
+      run: .github/scripts/evaluate-measure-blazectl.sh synderai-hba1c 975
+
+    - name: Evaluate HbA1c Measure with Unit Conversion
+      run: .github/scripts/evaluate-measure-blazectl.sh synderai-hba1c-mol 975
+
+    - name: Evaluate eGFR Measure
+      run: .github/scripts/evaluate-measure-blazectl.sh synderai-egfr 507
+
+    - name: Evaluate eGFR Measure with Unit Conversion
+      run: .github/scripts/evaluate-measure-blazectl.sh synderai-egfr-l 507
+
+    - name: Evaluate Gender Stratifier Measure
+      run: .github/scripts/evaluate-measure-blazectl-stratifier.sh synderai-gender 4748
+
+    - name: Docker Stats
+      run: docker stats --no-stream
+      if: always()
+
+    - name: Docker Logs on Failure
+      run: docker logs blaze
+      if: failure()
+
   integration-test-extern-terminology:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
@@ -3932,6 +4061,7 @@ jobs:
     - integration-test
     - integration-test-synthea-1000
     - integration-test-kds
+    - integration-test-synderai
     - integration-test-extern-terminology
     - integration-test-patient-purge
     - integration-test-value-set-expand
