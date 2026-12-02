@@ -1,7 +1,8 @@
 # OpenVEX Statements for Blaze Images
 
 - Start Date: 2026-11-19
-- Status: Accepted
+- Status: Superseded
+- Superseded By: [CI Checks of the OpenVEX Statements per Release](2026-12-02-openvex-ci-checks-design.md) in "Rules for Adding a Statement" and "CI Check"
 - Issues: #4732
 
 ## Summary
