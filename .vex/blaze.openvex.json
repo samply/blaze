@@ -3,7 +3,8 @@
   "@id": "https://github.com/samply/blaze/.vex/blaze.openvex.json",
   "author": "Blaze maintainers",
   "timestamp": "2026-11-20T00:00:00Z",
-  "version": 1,
+  "last_updated": "2026-12-02T00:00:00Z",
+  "version": 2,
   "statements": [
     {
       "vulnerability": {
@@ -106,6 +107,51 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_present",
       "impact_statement": "The vulnerability is in the optional infback9 code of the zlib contrib directory (inftree9.c). The libz library of the Alpine zlib package doesn't contain that code: it exports no infback9 functions. Besides, the Node.js process of the frontend doesn't load libz, because Node.js has its own zlib built in. Only apk uses libz. The two zlib copies built into Node.js (its own and the one of V8) don't contain the infback9 code either. Analysed for Blaze Frontend 1.10.0 to 1.13.0 on amd64 and arm64, see https://github.com/samply/blaze/issues/4732."
+    },
+    {
+      "vulnerability": {
+        "@id": "https://nvd.nist.gov/vuln/detail/CVE-2026-124709",
+        "name": "CVE-2026-124709"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/blaze-frontend?repository_url=index.docker.io%2Fsamply%2Fblaze-frontend",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/libssl3@3.5.9-r0"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3@3.5.9-r0"
+            },
+            {
+              "@id": "pkg:apk/alpine/libssl3@3.5.7-r0"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3@3.5.7-r0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/blaze-frontend?repository_url=ghcr.io%2Fsamply%2Fblaze-frontend",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/libssl3@3.5.9-r0"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3@3.5.9-r0"
+            },
+            {
+              "@id": "pkg:apk/alpine/libssl3@3.5.7-r0"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3@3.5.7-r0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The memory leak is in the QUIC server of OpenSSL, which nothing in the frontend image runs. The Node.js process of the frontend doesn't load the Alpine libssl and libcrypto, because Node.js has its own OpenSSL built in. Only apk uses them, which is a client. The OpenSSL built into Node.js contains the QUIC server, but no code of Node.js calls SSL_new_listener, which is needed to create one. The QUIC support of Node.js is built on ngtcp2 and isn't enabled. The frontend serves HTTP over TCP and has no native addons. Analysed for Blaze Frontend 1.10.0 to 1.14.0 on amd64 and arm64, see https://github.com/samply/blaze/issues/4837."
     }
   ]
 }
