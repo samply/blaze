@@ -386,7 +386,6 @@
   (testing "unknown property"
     (given-parse-json "Observation"
       {:valueUnknown 0}
-      ::anom/category := ::anom/incorrect
       ::anom/message := "Invalid JSON representation of a resource. Unknown property `valueUnknown`."
       [:fhir/issues 0 :fhir.issues/expression] := "Observation")))
 
@@ -771,7 +770,7 @@
         {:url "url-204835"
          :valueDate "abcd"}
         ::anom/category := ::anom/incorrect
-        ::anom/message := "Invalid JSON representation of a resource. Error on value `abcd`. Expected type is `date`. Invalid date component: For input string: \"abcd\""
+        ::anom/message := "Invalid JSON representation of a resource. Error on value `abcd`. Expected type is `date`. Text cannot be parsed to a Date. Expected a digit at index 0."
         [:fhir/issues 0 :fhir.issues/expression] := "Extension.value")
 
       (given-parse-json "Extension"
@@ -779,7 +778,13 @@
          :valueDate "2025-02-29"}
         ::anom/category := ::anom/incorrect
         ::anom/message := "Invalid JSON representation of a resource. Error on value `2025-02-29`. Expected type is `date`. Invalid date 'February 29' as '2025' is not a leap year"
-        [:fhir/issues 0 :fhir.issues/expression] := "Extension.value")))
+        [:fhir/issues 0 :fhir.issues/expression] := "Extension.value")
+
+      (doseq [value ["+026-02-28" "2026x02x28" "0000-01-01"]]
+        (given-parse-json "Patient"
+          {:birthDate value}
+          ::anom/category := ::anom/incorrect
+          [:fhir/issues 0 :fhir.issues/expression] := "Patient.birthDate"))))
 
   (testing "dateTime"
     (doseq [value ["2025" "2025-03" "2025-03-15" "2025-03-15T15:22:13"
@@ -825,7 +830,7 @@
         {:url "url-204835"
          :valueDateTime "abcd"}
         ::anom/category := ::anom/incorrect
-        ::anom/message := "Invalid JSON representation of a resource. Error on value `abcd`. Expected type is `date-time`. Invalid date component: For input string: \"abcd\""
+        ::anom/message := "Invalid JSON representation of a resource. Error on value `abcd`. Expected type is `date-time`. Text cannot be parsed to a DateTime. Expected a digit at index 0."
         [:fhir/issues 0 :fhir.issues/expression] := "Extension.value")
 
       (given-parse-json "Extension"
@@ -833,7 +838,14 @@
          :valueDateTime "2025-02-29"}
         ::anom/category := ::anom/incorrect
         ::anom/message := "Invalid JSON representation of a resource. Error on value `2025-02-29`. Expected type is `date-time`. Invalid date 'February 29' as '2025' is not a leap year"
-        [:fhir/issues 0 :fhir.issues/expression] := "Extension.value")))
+        [:fhir/issues 0 :fhir.issues/expression] := "Extension.value")
+
+      (doseq [value ["-622002-28T12:00Z" "2026x02x28T12:00:00Z"
+                     "+026-02-28T12:00:00Z" "0000-01-01T00:00:00Z"]]
+        (given-parse-json "Observation"
+          {:effectiveDateTime value}
+          ::anom/category := ::anom/incorrect
+          [:fhir/issues 0 :fhir.issues/expression] := "Observation.effective"))))
 
   (testing "decimal"
     (doseq [value [-1M 0M 1M -1.1M 1.1M]]

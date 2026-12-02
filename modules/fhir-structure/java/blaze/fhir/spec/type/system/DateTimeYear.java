@@ -34,14 +34,6 @@ public final class DateTimeYear implements DateTime, Comparable<DateTimeYear> {
         return new DateTimeYear(year);
     }
 
-    static DateTimeYear parse(String text) {
-        try {
-            return of(Integer.parseInt(text.substring(0, 4)));
-        } catch (NumberFormatException e) {
-            throw new DateTimeException("Invalid date component: " + e.getMessage());
-        }
-    }
-
     private static DateTimeYear fromYear(Year year) {
         return of(year.getValue());
     }

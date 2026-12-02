@@ -69,16 +69,6 @@ public final class DateTimeDate implements DateTime, Comparable<DateTimeDate> {
         return create(year, month, dayOfMonth);
     }
 
-    static DateTimeDate parse(String text) {
-        try {
-            return of(Integer.parseInt(text.substring(0, 4)),
-                    Integer.parseInt(text.substring(5, 7)),
-                    Integer.parseInt(text.substring(8, 10)));
-        } catch (NumberFormatException e) {
-            throw new DateTimeException("Invalid date component: " + e.getMessage());
-        }
-    }
-
     public static DateTimeDate fromLocalDate(LocalDate date) {
         return of(date.getYear(), date.getMonthValue(), date.getDayOfMonth());
     }
