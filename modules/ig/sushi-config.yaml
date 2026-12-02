@@ -19,6 +19,11 @@ status: active # draft | active | retired | unknown
 # Publisher uses the time of the build.
 version: main
 fhirVersion: 4.0.1 # https://www.hl7.org/fhir/valueset-FHIR-version.html
+# The IG Publisher validates against hl7.fhir.uv.tools.r4#1.3.0 unless told
+# otherwise, whose ig-parameters lack path-image-source, a parameter that
+# fhir2.base.template sets. Version 1.3.1 has it.
+dependencies:
+  hl7.fhir.uv.tools.r4: 1.3.1
 copyrightYear: 2024+
 releaseLabel: ci-build # ci-build | draft | qa-preview | ballot | trial-use | release | update | normative+trial-use
 # The guide is a specification rather than code, so it carries a content license
