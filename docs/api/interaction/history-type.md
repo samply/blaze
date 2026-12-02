@@ -8,6 +8,8 @@ GET [base]/[type]/_history
 
 The return content is a Bundle with type set to `history` containing the versions of the resources in question, sorted with newest versions first, and including versions of resource deletions. The history type interaction supports paging which is described in depth in the separate [paging sessions](../../api.md#paging-sessions) section.
 
+The history type interaction honors the preference `blaze.max-binary-size`. See [Maximum Binary Size](../prefer.md#maximum-binary-size). <Badge type="warning" text="Since 1.15.0"/>
+
 ## Search Result Parameters
 
 | Name       | Since | Description                                                         |

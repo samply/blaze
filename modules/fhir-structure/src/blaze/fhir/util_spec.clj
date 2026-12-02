@@ -10,6 +10,10 @@
   :args (s/cat :coding map?)
   :ret boolean?)
 
+(s/fdef fu/tag-subsetted
+  :args (s/cat :resource map?)
+  :ret map?)
+
 (s/fdef fu/version-cmp
   :args (s/cat :v1 (s/nilable string?) :v2 (s/nilable string?))
   :ret int?)

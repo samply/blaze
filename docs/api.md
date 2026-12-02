@@ -51,7 +51,7 @@ The following Operations are implemented:
 
 ## Preferences
 
-Clients can state preferences in the `Prefer` header, like `return=minimal` to get no body on create and update or `handling=strict` to get errors on unknown search parameters. The `Preference-Applied` response header lists the preferences Blaze applied. See [Preferences](api/prefer.md).
+Clients can state preferences in the `Prefer` header, like `return=minimal` to get no body on create and update, `handling=strict` to get errors on unknown search parameters or `blaze.max-binary-size` to omit large binary content from responses <Badge type="warning" text="Since 1.15.0"/>. The `Preference-Applied` response header lists the preferences Blaze applied. See [Preferences](api/prefer.md).
 
 ## Asynchronous Requests
 

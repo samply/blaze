@@ -141,10 +141,13 @@
                  {:fhir/type :fhir/Observation
                   :id "0"}}]}]]]
 
-      (let [{:keys [status body]}
+      (let [{:keys [status body] :as response}
             @(handler {:path-params {:id "0"}})]
 
         (is (= 200 status))
+
+        (testing "the stored response bundle is marked as envelope"
+          (is (true? (:blaze/envelope? response))))
 
         (given body
           :fhir/type := :fhir/Bundle

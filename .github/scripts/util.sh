@@ -116,6 +116,11 @@ fetch_system_history() {
   curl -sSfH 'Accept: application/fhir+json' "$1/_history${2:+?$2}"
 }
 
+# Returns the number of SUBSETTED tags of the resource given as JSON in $1.
+subsetted_tag_count() {
+  echo "$1" | jq '[.meta.tag[]? | select(.system == "http://terminology.hl7.org/CodeSystem/v3-ObservationValue" and .code == "SUBSETTED")] | length'
+}
+
 # Returns the Link header (RFC 8288) of a GET request to the URL $1.
 link_header() {
   curl -sSfH 'Accept: application/fhir+json' -o /dev/null -D - "$1" | grep -i '^link:' | tr -d '\r'

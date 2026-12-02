@@ -1,11 +1,14 @@
 (ns blaze.middleware.fhir.output-test
   (:require
    [blaze.byte-string :as bs]
+   [blaze.fhir.binary-omission-spec]
    [blaze.fhir.parsing-context]
    [blaze.fhir.spec :as fhir-spec]
    [blaze.fhir.spec-spec]
    [blaze.fhir.spec.type :as type]
    [blaze.fhir.test-util :refer [structure-definition-repo]]
+   [blaze.fhir.util :as fu]
+   [blaze.fhir.util-spec]
    [blaze.fhir.writing-context]
    [blaze.handler.util-spec]
    [blaze.http.util-spec]
@@ -23,7 +26,8 @@
    [ring.util.response :as ring]
    [taoensso.timbre :as log])
   (:import
-   [java.io ByteArrayOutputStream]))
+   [java.io ByteArrayOutputStream]
+   [java.util Base64]))
 
 (set! *warn-on-reflection* true)
 (st/instrument)
@@ -114,6 +118,28 @@
      (respond (ring/status status)))
    writing-context))
 
+(defn- base64-of-size
+  "Returns the base64 encoding of content with `n` bytes."
+  [n]
+  (.encodeToString (Base64/getEncoder) (byte-array n)))
+
+(def ^:private large-binary
+  "A stored binary resource with content of 12 bytes."
+  {:fhir/type :fhir/Binary :id "0"
+   :meta #fhir/Meta{:versionId #fhir/id "1"}
+   :contentType #fhir/code "application/pdf"
+   :data (type/base64Binary (base64-of-size 12))})
+
+(defn- omitted-data [size]
+  (type/base64Binary
+   {:extension
+    [(type/extension
+      {:url "https://blaze-server.org/fhir/StructureDefinition/omitted-binary-size"
+       :value (type/unsignedInt size)})]}))
+
+(def ^:private resource-handler-200-with-large-binary
+  (resource-handler-200 large-binary))
+
 (defn- parse-json [body]
   (let [out (ByteArrayOutputStream.)]
     (rp/write-body-to-stream body nil out)
@@ -130,10 +156,12 @@
         [:body parse-json] := {:fhir/type :fhir/Patient :id "0"})
 
       (testing "not modified"
-        (given (call (resource-handler-without-body 304) {})
+        (given (call (resource-handler-without-body 304)
+                     {:headers {"prefer" "blaze.max-binary-size=0"}})
           :status := 304
           [:headers "Content-Type"] := nil
           [:headers "Vary"] := "Prefer, Accept"
+          [:headers "Preference-Applied"] := nil
           :body := nil)))
 
     (testing "with accept header"
@@ -195,22 +223,31 @@
     (given (call resource-handler-200-with-headers {})
       :status := 200
       [:headers "Vary"] := "Origin, Prefer, Accept"
-      [:headers "Preference-Applied"] := "handling=strict"))
+      [:headers "Preference-Applied"] := "handling=strict")
+
+    (testing "appending blaze.max-binary-size"
+      (given (call resource-handler-200-with-headers
+                   {:headers {"prefer" "handling=strict, blaze.max-binary-size=0"}})
+        :status := 200
+        [:headers "Preference-Applied"] := "handling=strict, blaze.max-binary-size=0")))
 
   (testing "error response"
-    (given (call resource-handler-404 {})
+    (given (call resource-handler-404 {:headers {"prefer" "blaze.max-binary-size=0"}})
       :status := 404
       [:headers "Content-Type"] := "application/fhir+json;charset=utf-8"
       [:headers "Vary"] := "Prefer, Accept"
+      [:headers "Preference-Applied"] := nil
       [:body parse-json :fhir/type] := :fhir/OperationOutcome))
 
   (testing "responses without body vary by Prefer, because preferences like
             return=minimal or respond-async lead to them"
     (doseq [status [201 202 204]]
-      (given (call (resource-handler-without-body status) {})
+      (given (call (resource-handler-without-body status)
+                   {:headers {"prefer" "blaze.max-binary-size=0"}})
         :status := status
         [:headers "Content-Type"] := nil
         [:headers "Vary"] := "Prefer, Accept"
+        [:headers "Preference-Applied"] := nil
         :body := nil))))
 
 (defn- parse-xml [body]
@@ -260,10 +297,13 @@
         [:body parse-xml] := {:fhir/type :fhir/Patient :id "0"})))
 
   (testing "not modified"
-    (given (call (resource-handler-without-body 304) {:headers {"accept" "application/fhir+xml"}})
+    (given (call (resource-handler-without-body 304)
+                 {:headers {"accept" "application/fhir+xml"
+                            "prefer" "blaze.max-binary-size=0"}})
       :status := 304
       [:headers "Content-Type"] := nil
       [:headers "Vary"] := "Prefer, Accept"
+      [:headers "Preference-Applied"] := nil
       :body := nil))
 
   (testing "responses without body vary by Prefer, because preferences like
@@ -303,7 +343,17 @@
         [:headers "Vary"] := "Prefer, Accept"
         [:body body-parser] := {:fhir/type :fhir/Binary
                                 :contentType #fhir/code "text/plain"
-                                :data #fhir/base64Binary "MTA1NjE0Cg=="})))
+                                :data #fhir/base64Binary "MTA1NjE0Cg=="}))
+
+    (testing "with data larger than the preference blaze.max-binary-size"
+      (doseq [[accept-header body-parser] [["application/fhir+json" parse-json]
+                                           ["application/fhir+xml" parse-xml]]]
+        (given (call (binary-resource-handler-200 {:content-type "text/plain" :data "MTA1NjE0Cg=="})
+                     {:headers {"accept" accept-header
+                                "prefer" "blaze.max-binary-size=6"}})
+          :status := 200
+          [:headers "Preference-Applied"] := "blaze.max-binary-size=6"
+          [:body body-parser :data] := (omitted-data 7)))))
 
   (testing "_format overrides the accept header"
     (given (call (binary-resource-handler-200 {:content-type "text/plain" :data "MTA1NjE0Cg=="})
@@ -324,7 +374,15 @@
           [:headers "Content-Type"] := "text/binary-resource-content-type"
           [:headers "Vary"] := "Prefer, Accept"
           [:headers "Preference-Applied"] := nil
-          [:body bs/from-byte-array] := #blaze/byte-string"3130353631340A"))
+          [:body bs/from-byte-array] := #blaze/byte-string"3130353631340A")
+
+        (testing "the preference blaze.max-binary-size doesn't apply"
+          (given (call (binary-resource-handler-200 {:content-type "text/binary-resource-content-type" :data "MTA1NjE0Cg=="})
+                       {:headers {"accept" "text/binary-resource-content-type"
+                                  "prefer" "blaze.max-binary-size=0"}})
+            :status := 200
+            [:headers "Preference-Applied"] := nil
+            [:body bs/from-byte-array] := #blaze/byte-string"3130353631340A")))
 
       (testing "requesting a different non-FHIR content-type from the one provided by the binary-resource"
         (testing "when the binary-resource explicitly states its content-type"
@@ -407,7 +465,71 @@
     (given (call (wrap-output
                   (fn [_ respond _] (respond (ring/response {:fhir/type :fhir/Patient})))
                   writing-context {:accept-all? true})
-                 {:headers {"accept" "text/plain"}})
+                 {:headers {"accept" "text/plain"
+                            "prefer" "blaze.max-binary-size=0"}})
       :status := 200
       [:headers "Vary"] := "Accept"
+      [:headers "Preference-Applied"] := nil
       :body := nil)))
+
+(deftest max-binary-size-test
+  (testing "the content is omitted"
+    (doseq [[accept parse] [["application/fhir+json" parse-json]
+                            ["application/json" parse-json]
+                            ["text/json" parse-json]
+                            ["application/fhir+xml" parse-xml]
+                            ["application/xml" parse-xml]
+                            ["text/xml" parse-xml]]]
+      (given (call resource-handler-200-with-large-binary
+                   {:headers {"accept" accept
+                              "prefer" "blaze.max-binary-size=11"}})
+        :status := 200
+        [:headers "Preference-Applied"] := "blaze.max-binary-size=11"
+        [:body parse :meta :tag] := [fu/subsetted]
+        [:body parse :contentType] := #fhir/code "application/pdf"
+        [:body parse :data] := (omitted-data 12))))
+
+  (testing "content not larger than the max size stays"
+    (given (call resource-handler-200-with-large-binary
+                 {:headers {"prefer" "blaze.max-binary-size=12"}})
+      :status := 200
+      [:headers "Preference-Applied"] := "blaze.max-binary-size=12"
+      [:body parse-json] := large-binary))
+
+  (testing "with other preferences"
+    (given (call resource-handler-200-with-large-binary
+                 {:headers {"prefer" "return=representation, blaze.max-binary-size=0"}})
+      :status := 200
+      [:headers "Preference-Applied"] := "blaze.max-binary-size=0"
+      [:body parse-json :data] := (omitted-data 12)))
+
+  (testing "with an invalid value the content stays"
+    (doseq [prefer ["blaze.max-binary-size=large"
+                    "handling=strict, blaze.max-binary-size=-1"]
+            [accept parse] [["application/fhir+json" parse-json]
+                            ["application/fhir+xml" parse-xml]]]
+      (given (call resource-handler-200-with-large-binary
+                   {:headers {"accept" accept "prefer" prefer}})
+        :status := 200
+        [:headers "Preference-Applied"] := nil
+        [:body parse] := large-binary)))
+
+  (testing "responses without status count as successful"
+    (given (call (wrap-output
+                  (fn [_ respond _] (respond {:body large-binary}))
+                  writing-context)
+                 {:headers {"prefer" "blaze.max-binary-size=0"}})
+      [:headers "Preference-Applied"] := "blaze.max-binary-size=0"
+      [:body parse-json :data] := (omitted-data 12)))
+
+  (testing "envelopes aren't tagged"
+    (given (call (wrap-output
+                  (fn [_ respond _]
+                    (respond (-> (ring/response large-binary)
+                                 (assoc :blaze/envelope? true))))
+                  writing-context)
+                 {:headers {"prefer" "blaze.max-binary-size=0"}})
+      :status := 200
+      [:headers "Preference-Applied"] := "blaze.max-binary-size=0"
+      [:body parse-json :meta :tag] :? empty?
+      [:body parse-json :data] := (omitted-data 12))))

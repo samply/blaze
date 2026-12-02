@@ -1,7 +1,7 @@
 (ns blaze.fhir.util-test
   (:require
    [blaze.anomaly :as ba]
-   [blaze.fhir.spec.type]
+   [blaze.fhir.spec.type :as type]
    [blaze.fhir.structure-definition-repo]
    [blaze.fhir.util :as fu]
    [blaze.fhir.util-spec]
@@ -104,6 +104,32 @@
   (are [coding] (not (fu/subsetted? coding))
     {:code #fhir/code "SUBSETTED"}
     {:system #fhir/uri "http://terminology.hl7.org/CodeSystem/v3-ObservationValue"}))
+
+(def ^:private other-tag
+  #fhir/Coding{:system #fhir/uri "system-094512" :code #fhir/code "code-094518"})
+
+(deftest tag-subsetted-test
+  (testing "without meta"
+    (given (fu/tag-subsetted {:fhir/type :fhir/Patient :id "0"})
+      :fhir/type := :fhir/Patient
+      :id := "0"
+      [:meta :tag] := [fu/subsetted]))
+
+  (testing "with meta without tags"
+    (given (fu/tag-subsetted {:fhir/type :fhir/Patient :id "0"
+                              :meta #fhir/Meta{:versionId #fhir/id "1"}})
+      [:meta :versionId] := #fhir/id "1"
+      [:meta :tag] := [fu/subsetted]))
+
+  (testing "keeps other tags"
+    (given (fu/tag-subsetted {:fhir/type :fhir/Patient :id "0"
+                              :meta (type/meta {:tag [other-tag]})})
+      [:meta :tag] := [other-tag fu/subsetted]))
+
+  (testing "doesn't duplicate an existing SUBSETTED tag"
+    (given (fu/tag-subsetted {:fhir/type :fhir/Patient :id "0"
+                              :meta (type/meta {:tag [fu/subsetted other-tag]})})
+      [:meta :tag] := [fu/subsetted other-tag])))
 
 (deftest version-cmp-test
   (is (zero? (fu/version-cmp nil nil)))
