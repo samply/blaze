@@ -979,50 +979,13 @@ jobs:
         sarif_file: trivy-results-library.sarif
         category: .github/workflows/build.yml:image-scan/image:${{ matrix.image }}/library
 
-  # Checks that every subcomponent of the published VEX statements occurs in a
-  # release the statements cover, and that Trivy and Grype apply the statements
-  # to a released image with a finding that a statement covers.
-  vex-test:
-    name: vex-test (${{ matrix.image.name }})
+  # Validates the VEX document and checks that every statement has a
+  # suppression check in the vex-test job.
+  vex-document-test:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        image:
-        # Blaze 1.11.0 ships Guava 33.7.1-jre.
-        - name: blaze
-          reference: blaze:1.11.0@sha256:7b85c55df66122061abade67c715959b38508bb74bc28f62f262771e00f9a66c
-          vulnerability: CVE-2026-102554
-          # The GitHub advisory data of Grype gives the affected range as
-          # <=33.7.1, and Maven ordering puts 33.7.1-jre after 33.7.1, so Grype
-          # misses the finding by default. With CPE matching, it reports the
-          # finding against the same Guava PURL, which is enough to check that
-          # Grype applies the statement.
-          grype-match-java-using-cpes: true
-          # The releases the statements cover.
-          releases: >-
-            1.10.0@sha256:4d6e55b357c71886b6e9baed6a8ed5ec1918f6ceee4e4f950659f223e69b92c9
-            1.11.0@sha256:7b85c55df66122061abade67c715959b38508bb74bc28f62f262771e00f9a66c
-            1.12.0@sha256:665c2f69efa333b3ea7b289973e087ee0db5429daa4c82fab7cbb6ca06f48624
-            1.12.1@sha256:ecea2fd1f646d60d4653eb623df3bd85998e0a405fb7e90abc91dcf2ffa7fded
-            1.13.0@sha256:808d04a6224ca926ab2422d4235cd008399b5e4d4f5855d52fd2715de295f1c2
-        # Blaze Frontend 1.13.0 ships zlib 1.3.2-r1.
-        - name: blaze-frontend
-          reference: blaze-frontend:1.13.0@sha256:f613391e0eb4eb35cb67d46f3e869b6009b691f738a7573e75222253666e4805
-          vulnerability: CVE-2026-4738
-          grype-match-java-using-cpes: false
-          releases: >-
-            1.10.0@sha256:454062e9fbf56ad36d971b6c75e92d3654ad73d92a99840cbea7bb8123488911
-            1.11.0@sha256:6426ecdcf2f43017fa9189c9038cb2abd203fda70e2f823854acdd47e84be1fd
-            1.12.0@sha256:21101680d5f0003ef334d4255bf78d022e7f252e38edb344486ef39045f89500
-            1.12.1@sha256:9c3eb857ddf95aa22d190acea0da88348acbb495c1b0fc68faed0810f64a726b
-            1.13.0@sha256:f613391e0eb4eb35cb67d46f3e869b6009b691f738a7573e75222253666e4805
-      fail-fast: false
     env:
       VEX_DOCUMENT: .vex/blaze.openvex.json
-      IMAGE_NAME: ${{ matrix.image.name }}
-      IMAGE: ${{ matrix.image.reference }}
-      VULNERABILITY: ${{ matrix.image.vulnerability }}
 
     steps:
     - name: Check out Git repository
@@ -1037,6 +1000,108 @@ jobs:
         # renovate: datasource=pypi depName=check-jsonschema
         CHECK_JSONSCHEMA_VERSION: 0.39.0
       run: .github/scripts/check-vex-document.sh "$VEX_DOCUMENT"
+
+    - name: Check Suppression Checks
+      env:
+        # Vulnerabilities whose statements have no suppression check, because
+        # the scanners don't report them yet.
+        # * GHSA-x4c4-68gp-vrhc has no CVE yet and isn't in the scanner
+        #   databases.
+        EXEMPT: GHSA-x4c4-68gp-vrhc
+      run: |
+        read -ra checked <<< "$(yq -r '.jobs."vex-test".strategy.matrix.check[].vulnerabilities' .github/workflows/build.yml | tr '\n' ' ')"
+        read -ra exempt <<< "$EXEMPT"
+        .github/scripts/check-vex-checks.sh "$VEX_DOCUMENT" "${checked[@]}" "${exempt[@]}"
+
+  # Checks that every subcomponent the VEX statements list for an image occurs
+  # in one of the releases of that image the statements cover. A release a
+  # statement covers is added here.
+  vex-subcomponents-test:
+    name: vex-subcomponents-test (${{ matrix.image.name }})
+    if: github.event_name != 'push' || github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        image:
+        - name: blaze
+          releases: >-
+            1.10.0@sha256:4d6e55b357c71886b6e9baed6a8ed5ec1918f6ceee4e4f950659f223e69b92c9
+            1.11.0@sha256:7b85c55df66122061abade67c715959b38508bb74bc28f62f262771e00f9a66c
+            1.12.0@sha256:665c2f69efa333b3ea7b289973e087ee0db5429daa4c82fab7cbb6ca06f48624
+            1.12.1@sha256:ecea2fd1f646d60d4653eb623df3bd85998e0a405fb7e90abc91dcf2ffa7fded
+            1.13.0@sha256:808d04a6224ca926ab2422d4235cd008399b5e4d4f5855d52fd2715de295f1c2
+        - name: blaze-frontend
+          releases: >-
+            1.10.0@sha256:454062e9fbf56ad36d971b6c75e92d3654ad73d92a99840cbea7bb8123488911
+            1.11.0@sha256:6426ecdcf2f43017fa9189c9038cb2abd203fda70e2f823854acdd47e84be1fd
+            1.12.0@sha256:21101680d5f0003ef334d4255bf78d022e7f252e38edb344486ef39045f89500
+            1.12.1@sha256:9c3eb857ddf95aa22d190acea0da88348acbb495c1b0fc68faed0810f64a726b
+            1.13.0@sha256:f613391e0eb4eb35cb67d46f3e869b6009b691f738a7573e75222253666e4805
+      fail-fast: false
+
+    steps:
+    - name: Check out Git repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+    - name: Install Cosign
+      uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+    # The IP allow list of the aquasecurity org blocks the checksum lookup of
+    # Renovate, so the archive is verified by its Sigstore signature instead.
+    - name: Install Trivy
+      env:
+        # renovate: datasource=github-releases depName=aquasecurity/trivy
+        TRIVY_VERSION: v0.77.0
+      run: .github/scripts/install-trivy.sh
+
+    - name: Check Subcomponents
+      env:
+        TRIVY_NO_PROGRESS: true
+        IMAGE_NAME: ${{ matrix.image.name }}
+        RELEASES: ${{ matrix.image.releases }}
+      run: |
+        read -ra releases <<< "$RELEASES"
+        .github/scripts/check-vex-subcomponents.sh "$IMAGE_NAME" .vex/blaze.openvex.json "${releases[@]}"
+
+  # Checks that Trivy and Grype apply the VEX statements. Each check scans a
+  # release, pinned by digest, for the vulnerabilities of all statements whose
+  # analysis covers that release and which the scanners report in it. A new
+  # statement is added to such a check, or gets a new check with a release its
+  # analysis covers. A check never moves to a newer release, because a newer
+  # release usually ships the fixed package and has no finding left.
+  vex-test:
+    name: vex-test (${{ matrix.check.image }} ${{ matrix.check.version }})
+    if: github.event_name != 'push' || github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        check:
+        # Blaze 1.11.0 ships Guava 33.7.1-jre.
+        - image: blaze
+          version: 1.11.0
+          digest: sha256:7b85c55df66122061abade67c715959b38508bb74bc28f62f262771e00f9a66c
+          vulnerabilities: CVE-2026-102554
+          # The GitHub advisory data of Grype gives the affected range as
+          # <=33.7.1, and Maven ordering puts 33.7.1-jre after 33.7.1, so Grype
+          # misses the finding by default. With CPE matching, it reports the
+          # finding against the same Guava PURL, which is enough to check that
+          # Grype applies the statement.
+          grype-match-java-using-cpes: true
+        # Blaze Frontend 1.13.0 ships zlib 1.3.2-r1.
+        - image: blaze-frontend
+          version: 1.13.0
+          digest: sha256:f613391e0eb4eb35cb67d46f3e869b6009b691f738a7573e75222253666e4805
+          vulnerabilities: CVE-2026-4738
+          grype-match-java-using-cpes: false
+      fail-fast: false
+    env:
+      VEX_DOCUMENT: .vex/blaze.openvex.json
+      IMAGE: ${{ matrix.check.image }}:${{ matrix.check.version }}@${{ matrix.check.digest }}
+      VULNERABILITIES: ${{ matrix.check.vulnerabilities }}
+
+    steps:
+    - name: Check out Git repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
     - name: Install Cosign
       uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -1056,33 +1121,33 @@ jobs:
         GRYPE_CHECKSUM: f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
       run: .github/scripts/install-grype.sh
 
-    - name: Check Subcomponents
-      env:
-        TRIVY_NO_PROGRESS: true
-        RELEASES: ${{ matrix.image.releases }}
-      run: |
-        read -ra releases <<< "$RELEASES"
-        .github/scripts/check-vex-subcomponents.sh "$IMAGE_NAME" "$VEX_DOCUMENT" "${releases[@]}"
-
     - name: Check Trivy Docker Hub
       env:
         TRIVY_NO_PROGRESS: true
-      run: .github/scripts/check-vex-suppression.sh trivy "samply/$IMAGE" "$VEX_DOCUMENT" "$VULNERABILITY"
+      run: |
+        read -ra vulnerabilities <<< "$VULNERABILITIES"
+        .github/scripts/check-vex-suppression.sh trivy "samply/$IMAGE" "$VEX_DOCUMENT" "${vulnerabilities[@]}"
 
     - name: Check Trivy GHCR
       env:
         TRIVY_NO_PROGRESS: true
-      run: .github/scripts/check-vex-suppression.sh trivy "ghcr.io/samply/$IMAGE" "$VEX_DOCUMENT" "$VULNERABILITY"
+      run: |
+        read -ra vulnerabilities <<< "$VULNERABILITIES"
+        .github/scripts/check-vex-suppression.sh trivy "ghcr.io/samply/$IMAGE" "$VEX_DOCUMENT" "${vulnerabilities[@]}"
 
     - name: Check Grype Docker Hub
       env:
-        GRYPE_MATCH_JAVA_USING_CPES: ${{ matrix.image.grype-match-java-using-cpes }}
-      run: .github/scripts/check-vex-suppression.sh grype "samply/$IMAGE" "$VEX_DOCUMENT" "$VULNERABILITY"
+        GRYPE_MATCH_JAVA_USING_CPES: ${{ matrix.check.grype-match-java-using-cpes }}
+      run: |
+        read -ra vulnerabilities <<< "$VULNERABILITIES"
+        .github/scripts/check-vex-suppression.sh grype "samply/$IMAGE" "$VEX_DOCUMENT" "${vulnerabilities[@]}"
 
     - name: Check Grype GHCR
       env:
-        GRYPE_MATCH_JAVA_USING_CPES: ${{ matrix.image.grype-match-java-using-cpes }}
-      run: .github/scripts/check-vex-suppression.sh grype "ghcr.io/samply/$IMAGE" "$VEX_DOCUMENT" "$VULNERABILITY"
+        GRYPE_MATCH_JAVA_USING_CPES: ${{ matrix.check.grype-match-java-using-cpes }}
+      run: |
+        read -ra vulnerabilities <<< "$VULNERABILITIES"
+        .github/scripts/check-vex-suppression.sh grype "ghcr.io/samply/$IMAGE" "$VEX_DOCUMENT" "${vulnerabilities[@]}"
 
   image-labels-test:
     name: image-labels-test (${{ matrix.image.name }})
@@ -3930,6 +3995,8 @@ jobs:
     - test-mem-size
     - test-root
     - image-scan
+    - vex-document-test
+    - vex-subcomponents-test
     - vex-test
     - image-labels-test
     - cql-expr-cache-test

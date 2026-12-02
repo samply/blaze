@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Scans an image with Trivy or Grype applying a VEX document and checks that
-# the given vulnerability is suppressed by it.
+# each of the given vulnerabilities is suppressed by it.
 #
 # Both scanners list a suppressed finding separately from the regular ones. So
 # a finding listed as suppressed proves two things at once: that the scanner
@@ -10,12 +10,17 @@ set -euo pipefail
 # vulnerability vanishing from the scanner database fails this check instead
 # of passing it without testing anything.
 #
-# Usage: check-vex-suppression.sh <trivy|grype> <image> <vex-document> <vulnerability-id>
+# Usage: check-vex-suppression.sh <trivy|grype> <image> <vex-document> <vulnerability-id>...
 
 scanner="$1"
 image="$2"
 document="$3"
-id="$4"
+shift 3
+
+if [ $# -eq 0 ]; then
+  echo "🆘 no vulnerability given"
+  exit 1
+fi
 
 report="$(mktemp)"
 
@@ -36,16 +41,21 @@ case "$scanner" in
     ;;
 esac
 
-if grep -qxF "$id" <<< "$suppressed"; then
-  echo "✅ $scanner lists $id as suppressed by VEX in $image"
-else
-  echo "🆘 $scanner doesn't list $id as suppressed by VEX in $image"
-  exit 1
-fi
+failed=0
+for id in "$@"; do
+  if grep -qxF "$id" <<< "$suppressed"; then
+    echo "✅ $scanner lists $id as suppressed by VEX in $image"
+  else
+    echo "🆘 $scanner doesn't list $id as suppressed by VEX in $image"
+    failed=1
+  fi
 
-if grep -qxF "$id" <<< "$findings"; then
-  echo "🆘 $scanner still reports $id as a finding in $image"
-  exit 1
-else
-  echo "✅ $scanner doesn't report $id as a finding in $image"
-fi
+  if grep -qxF "$id" <<< "$findings"; then
+    echo "🆘 $scanner still reports $id as a finding in $image"
+    failed=1
+  else
+    echo "✅ $scanner doesn't report $id as a finding in $image"
+  fi
+done
+
+exit "$failed"
