@@ -15,6 +15,10 @@
   :args (s/cat :headers (s/nilable map?) :name string?)
   :ret (s/nilable keyword?))
 
+(s/fdef handler-util/max-binary-size
+  :args (s/cat :headers (s/nilable map?))
+  :ret (s/nilable nat-int?))
+
 (s/fdef handler-util/append-applied-preference
   :args (s/cat :response map? :preference qualified-keyword?)
   :ret map?)

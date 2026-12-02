@@ -21,6 +21,8 @@ By default, the response body contains the updated resource. This can be control
 | `return=minimal`             | Return no body.                                               |
 | `return=OperationOutcome`    | Return an `OperationOutcome` instead of the resource.         |
 
+With `return=representation`, the update interaction honors the preference `blaze.max-binary-size`. See [Maximum Binary Size](../prefer.md#maximum-binary-size). <Badge type="warning" text="Since 1.15.0"/>
+
 ## Update as Create
 
 Blaze allows a client to create a resource with a client-assigned id by updating a resource that doesn't exist yet. In this case an initial version of the resource is created and a `201 Created` is returned. Blaze advertises this behaviour with `CapabilityStatement.rest.resource.updateCreate` set to `true`.

@@ -51,7 +51,7 @@
    [blaze.fhir.spec.type.string-util :as su]
    [blaze.fhir.spec.type.system :as system]
    [blaze.fhir.util :as fu]
-   [blaze.util :as u :refer [condp-identical str]]
+   [blaze.util :refer [condp-identical str]]
    [clojure.string :as str]
    [cognitect.anomalies :as anom])
   (:import
@@ -1178,9 +1178,6 @@
     "UsageContext" (slot-constructor UsageContext)
     nil))
 
-(def ^:private update-meta
-  (fnil update #fhir/Meta{}))
-
 (defn- incorrect-type-anom [locator type expected-type]
   (let [msg (format "Incorrect resource type `%s`. Expected type is `%s`." type expected-type)]
     (ba/incorrect msg :fhir/issues [(fhir-issue msg locator)])))
@@ -1208,9 +1205,6 @@
   (cond-next-token parser locator
     JsonToken/VALUE_STRING (get-text parser locator)
     (incorrect-value-anom parser (cons "resourceType" locator) "string")))
-
-(defn- append-subsetted [resource]
-  (update resource :meta update-meta :tag u/conj-vec fu/subsetted))
 
 (defn- check-keys
   "Returns an anomaly if a key of the property-handler `definitions` isn't one
@@ -1247,7 +1241,7 @@
         :resource
         (let [fhir-type-kw (keyword "fhir" type)
               finalize (cond->> #(.toPersistentMap ^PropertyMap % keys fhir-type-kw)
-                         summary-only (comp append-subsetted))]
+                         summary-only (comp fu/tag-subsetted))]
           (fn resource-handler
             ([] type)
             ([parser locator]

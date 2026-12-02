@@ -89,6 +89,8 @@ The special search parameter `_sort` supports the values `_id`, `_lastUpdated` a
 
 The search-type interaction honors the preference `handling`, also on paging requests. With `_summary=count`, it honors `respond-async` as well, see [Asynchronous Requests](../../api.md#asynchronous-requests). See [Preferences](../prefer.md).
 
+The search-type interaction honors the preference `blaze.max-binary-size`. See [Maximum Binary Size](../prefer.md#maximum-binary-size). <Badge type="warning" text="Since 1.15.0"/>
+
 ## Paging
 
 The search-type interaction supports paging which is described in depth in the separate [paging sessions](../../api.md#paging-sessions) section.

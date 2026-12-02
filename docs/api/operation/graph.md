@@ -88,6 +88,8 @@ The result contains the resource the operation is invoked on, as the resource of
 
 On success the operation returns a `200 OK` together with a Bundle of type `searchset`. The Bundle contains all resources of the graph, including the resource the operation is invoked on, in a single page together with the `total` number of resources. All entries have the search mode `match`. The order of the entries isn't defined.
 
+The operation honors the preference `blaze.max-binary-size`. See [Maximum Binary Size](../prefer.md#maximum-binary-size). <Badge type="warning" text="Since 1.15.0"/>
+
 The following errors can occur:
 
 | Status | Issue Code | Reason                                                                                         |

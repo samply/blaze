@@ -51,6 +51,8 @@ The `in` modifier of the `_tag` and `_security` search parameters expands value 
 
 The search-system interaction honors the preference `handling`, also on paging requests. See [Preferences](../prefer.md).
 
+The search-system interaction honors the preference `blaze.max-binary-size`. See [Maximum Binary Size](../prefer.md#maximum-binary-size). <Badge type="warning" text="Since 1.15.0"/>
+
 ## Paging
 
 The search-system interaction supports paging which is described in depth in the separate [paging sessions](../../api.md#paging-sessions) section.

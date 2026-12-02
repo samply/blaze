@@ -2099,6 +2099,15 @@ jobs:
     - name: Binary Summary (via read and vread)
       run: .github/scripts/read-binary-summary.sh
 
+    - name: Read Binary with Max Binary Size
+      run: .github/scripts/read-binary-with-max-binary-size.sh
+
+    - name: Search DocumentReference with Max Binary Size
+      run: .github/scripts/search-document-reference-with-max-binary-size.sh
+
+    - name: Update Document Bundle with Omitted Content
+      run: .github/scripts/update-document-bundle-with-omitted-content.sh
+
     - name: Binary Content Upload (via raw data)
       run: .github/scripts/write-binary-content-via-raw-data.sh
 

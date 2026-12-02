@@ -84,6 +84,41 @@
       {"prefer" "foo=bar"} "foo" :blaze.preference.foo/bar
       {"prefer" "respond-async=foo"} "respond-async" :blaze.preference.respond-async/foo)))
 
+(deftest max-binary-size-test
+  (testing "valid values"
+    (are [headers res] (= res (handler-util/max-binary-size headers))
+      {"prefer" "blaze.max-binary-size=1024"} 1024
+      {"prefer" "blaze.max-binary-size=0"} 0
+      {"prefer" "blaze.max-binary-size=0010"} 10
+      {"prefer" "blaze.max-binary-size=9223372036854775807"} Long/MAX_VALUE
+      {"prefer" "blaze.max-binary-size=\"1024\""} 1024
+      {"prefer" "BLAZE.MAX-BINARY-SIZE=1024"} 1024
+      {"prefer" "return=representation, blaze.max-binary-size=1024"} 1024
+      {"prefer" "blaze.max-binary-size=1024,handling=strict"} 1024
+      {"prefer" "blaze.max-binary-size=1024, blaze.max-binary-size=2048"} 1024))
+
+  (testing "invalid values"
+    (are [headers] (nil? (handler-util/max-binary-size headers))
+      {"prefer" "blaze.max-binary-size=large"}
+      {"prefer" "blaze.max-binary-size=-1"}
+      {"prefer" "blaze.max-binary-size=+1"}
+      {"prefer" "blaze.max-binary-size=1.5"}
+      {"prefer" "blaze.max-binary-size=1e3"}
+      {"prefer" "blaze.max-binary-size= "}
+      {"prefer" "blaze.max-binary-size="}
+      {"prefer" "blaze.max-binary-size"}
+      {"prefer" "blaze.max-binary-size=9223372036854775808"}
+      {"prefer" "blaze.max-binary-size=99999999999999999999"}
+      {"prefer" "handling=strict, blaze.max-binary-size=large"}
+      {"prefer" "blaze.max-binary-size=large, blaze.max-binary-size=1024"}))
+
+  (testing "absent"
+    (are [headers] (nil? (handler-util/max-binary-size headers))
+      {"prefer" "return=representation"}
+      {"prefer" ""}
+      {}
+      nil)))
+
 (deftest append-applied-preference-test
   (testing "preferences with value"
     (are [preference value] (= value (-> (handler-util/append-applied-preference {:status 200} preference)
@@ -92,7 +127,8 @@
       :blaze.preference.return/representation "return=representation"
       :blaze.preference.return/OperationOutcome "return=OperationOutcome"
       :blaze.preference.handling/strict "handling=strict"
-      :blaze.preference.handling/lenient "handling=lenient"))
+      :blaze.preference.handling/lenient "handling=lenient"
+      (keyword "blaze.preference.blaze.max-binary-size" "1024") "blaze.max-binary-size=1024"))
 
   (testing "preferences without value"
     (given (handler-util/append-applied-preference {:status 202} :blaze.preference/respond-async)
