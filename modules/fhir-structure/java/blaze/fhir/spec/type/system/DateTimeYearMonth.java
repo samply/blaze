@@ -39,15 +39,6 @@ public final class DateTimeYearMonth implements DateTime, Comparable<DateTimeYea
         return new DateTimeYearMonth(year, month);
     }
 
-    static DateTimeYearMonth parse(String text) {
-        try {
-            return of(Integer.parseInt(text.substring(0, 4)),
-                    Integer.parseInt(text.substring(5, 7)));
-        } catch (NumberFormatException e) {
-            throw new DateTimeException("Invalid date component: " + e.getMessage());
-        }
-    }
-
     private static DateTimeYearMonth fromYearMonth(YearMonth yearMonth) {
         return of(yearMonth.getYear(), yearMonth.getMonthValue());
     }

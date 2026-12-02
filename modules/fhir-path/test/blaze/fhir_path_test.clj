@@ -168,7 +168,9 @@
     "@2020T" #system/date-time"2020"
     "@2020-01T" #system/date-time"2020-01"
     "@2020-01-02T" #system/date-time"2020-01-02"
-    "@2020-01-02T03" #system/date-time"2020-01-02T03"))
+    "@2020-01-02T03" #system/date-time"2020-01-02T03"
+    "@2020-01-02T03Z" #system/date-time"2020-01-02T03:00:00Z"
+    "@2020-01-02T03+01:00" #system/date-time"2020-01-02T03:00:00+01:00"))
 
 ;; 4.5. Singleton Evaluation of Collections
 (deftest singleton-test
