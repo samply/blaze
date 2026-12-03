@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # Takes a LOINC `code` and `count` and issues am async _summary=count request.
-# Tests that the total value in result bundle equals to `count`.
+# Tests that the `202 Accepted` lists the applied preference `respond-async` and
+# that the total value in result bundle equals to `count`.
 
 script_dir="$(dirname "$(readlink -f "$0")")"
 . "$script_dir/util.sh"
@@ -19,6 +20,9 @@ code="$1"
 count="$2"
 headers=$(curl -s -H 'Prefer: respond-async' -H 'Accept: application/fhir+json' -o /dev/null -D - "$base/Observation?code=http://loinc.org|$code&_summary=count")
 status_url=$(echo "$headers" | grep -i content-location | tr -d '\r' | cut -d: -f2- | xargs)
+
+test "Preference-Applied header" "$(header_value "$headers" "Preference-Applied")" "respond-async"
+test_regex "Vary header" "$(header_value "$headers" "Vary")" "Prefer"
 
 # wait for response available
 while [[ ($(eclipsed) -lt 120) && ("$(curl -s -o /dev/null -w '%{response_code}' "$status_url")" != "200") ]]; do

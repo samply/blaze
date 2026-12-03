@@ -3,7 +3,8 @@ set -euo pipefail
 
 #
 # This script tests that an update without changes of the resource content
-# doesn't create a new history entry.
+# doesn't create a new history entry. The update lists the applied preference
+# `return=representation`.
 #
 
 script_dir="$(dirname "$(readlink -f "$0")")"
@@ -34,10 +35,15 @@ id="$(echo "$patient" | jq -r .id)"
 version_id="$(echo "$patient" | jq -r .meta.versionId)"
 
 # Update Interaction
-result=$(curl -sSf -XPUT -H 'Accept: application/fhir+json' -H "Content-Type: application/fhir+json" -d "$patient" "$base/Patient/$id")
+headers_file=$(mktemp)
+trap 'rm -f "$headers_file"' EXIT
+
+result=$(curl -sSf -XPUT -D "$headers_file" -H 'Accept: application/fhir+json' -H "Content-Type: application/fhir+json" -H "Prefer: return=representation" -d "$patient" "$base/Patient/$id")
 result_version_id="$(echo "$result" | jq -r .meta.versionId)"
 
 test "update versionId" "$result_version_id" "$version_id"
+test "update Preference-Applied header" "$(header_value "$(cat "$headers_file")" "Preference-Applied")" "return=representation"
+test_regex "update Vary header" "$(header_value "$(cat "$headers_file")" "Vary")" "Prefer"
 
 # Transaction Interaction
 result=$(curl -sSfH 'Accept: application/fhir+json' -H "Content-Type: application/fhir+json" -H "Prefer: return=representation" -d "$(bundle "$patient" "$id")" "$base")

@@ -31,6 +31,11 @@
        return-preference (assoc :blaze.preference/return return-preference)))))
 
 (defn handle-async
+  "Creates a job processing `request` asynchronously and returns a
+  CompletableFuture of a `202 Accepted` response pointing to the status
+  endpoint of the job.
+
+  The response lists the preference `respond-async` as applied."
   {:arglists '([context request])}
   [{:keys [context-path clock] :or {context-path ""} :as context}
    {:blaze/keys [job-scheduler db] :as request}]
@@ -41,4 +46,5 @@
                                  (job-async/job authored-on bundle-id (d/t db))
                                  (request-bundle bundle-id context-path request))]
       (-> (ring/status 202)
-          (handler-util/async-status-location context request job)))))
+          (handler-util/async-status-location context request job)
+          (handler-util/append-applied-preference :blaze.preference/respond-async)))))

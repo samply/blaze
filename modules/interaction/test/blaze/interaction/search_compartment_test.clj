@@ -228,13 +228,16 @@
       (testing "returns error"
         (testing "normal result"
           (with-handler [handler]
-            (let [{:keys [status body]}
+            (let [{:keys [status headers body]}
                   @(handler
                     {:path-params {:id "0" :type "Observation"}
                      :headers {"prefer" "handling=strict"}
                      :params {"foo" "bar"}})]
 
               (is (= 400 status))
+
+              (testing "lists no applied preference"
+                (is (nil? (get headers "Preference-Applied"))))
 
               (given body
                 :fhir/type := :fhir/OperationOutcome
@@ -244,13 +247,16 @@
 
         (testing "summary result"
           (with-handler [handler]
-            (let [{:keys [status body]}
+            (let [{:keys [status headers body]}
                   @(handler
                     {:path-params {:id "0" :type "Observation"}
                      :headers {"prefer" "handling=strict"}
                      :params {"foo" "bar" "_summary" "count"}})]
 
               (is (= 400 status))
+
+              (testing "lists no applied preference"
+                (is (nil? (get headers "Preference-Applied"))))
 
               (given body
                 :fhir/type := :fhir/OperationOutcome
@@ -267,13 +273,16 @@
                 [:put {:fhir/type :fhir/Observation :id "0"
                        :subject #fhir/Reference{:reference #fhir/string "Patient/0"}}]]]
 
-              (let [{:keys [status body]}
+              (let [{:keys [status headers body]}
                     @(handler
                       {:path-params {:id "0" :type "Observation"}
                        :headers {"prefer" "handling=lenient"}
                        :params {"foo" "bar"}})]
 
                 (is (= 200 status))
+
+                (testing "lists the handling preference as applied"
+                  (is (= "handling=lenient" (get headers "Preference-Applied"))))
 
                 (testing "the body contains a bundle"
                   (is (= :fhir/Bundle (:fhir/type body))))
@@ -300,13 +309,16 @@
                 [:put {:fhir/type :fhir/Observation :id "0"
                        :subject #fhir/Reference{:reference #fhir/string "Patient/0"}}]]]
 
-              (let [{:keys [status body]}
+              (let [{:keys [status headers body]}
                     @(handler
                       {:path-params {:id "0" :type "Observation"}
                        :headers {"prefer" "handling=lenient"}
                        :params {"foo" "bar" "_summary" "count"}})]
 
                 (is (= 200 status))
+
+                (testing "lists the handling preference as applied"
+                  (is (= "handling=lenient" (get headers "Preference-Applied"))))
 
                 (testing "the body contains a bundle"
                   (is (= :fhir/Bundle (:fhir/type body))))
@@ -338,13 +350,16 @@
                        :status #fhir/code "preliminary"
                        :subject #fhir/Reference{:reference #fhir/string "Patient/0"}}]]]
 
-              (let [{:keys [status body]}
+              (let [{:keys [status headers body]}
                     @(handler
                       {:path-params {:id "0" :type "Observation"}
                        :headers {"prefer" "handling=lenient"}
                        :params {"foo" "bar" "status" "preliminary"}})]
 
                 (is (= 200 status))
+
+                (testing "lists the handling preference as applied"
+                  (is (= "handling=lenient" (get headers "Preference-Applied"))))
 
                 (testing "the body contains a bundle"
                   (is (= :fhir/Bundle (:fhir/type body))))
@@ -372,13 +387,16 @@
                        :status #fhir/code "preliminary"
                        :subject #fhir/Reference{:reference #fhir/string "Patient/0"}}]]]
 
-              (let [{:keys [status body]}
+              (let [{:keys [status headers body]}
                     @(handler
                       {:path-params {:id "0" :type "Observation"}
                        :headers {"prefer" "handling=lenient"}
                        :params {"foo" "bar" "status" "preliminary" "_summary" "count"}})]
 
                 (is (= 200 status))
+
+                (testing "lists the handling preference as applied"
+                  (is (= "handling=lenient" (get headers "Preference-Applied"))))
 
                 (testing "the body contains a bundle"
                   (is (= :fhir/Bundle (:fhir/type body))))
@@ -405,31 +423,38 @@
                 [:put {:fhir/type :fhir/Observation :id "0"
                        :subject #fhir/Reference{:reference #fhir/string "Patient/0"}}]]]
 
-              (let [{:keys [status body]}
-                    @(handler
-                      {:path-params {:id "0" :type "Observation"}
-                       :params {"foo" "bar"}})]
+              (doseq [headers [{} {"prefer" "handling=invalid"} {"prefer" "return=minimal"}]]
+                (let [{:keys [status body] response-headers :headers}
+                      @(handler
+                        {:path-params {:id "0" :type "Observation"}
+                         :headers headers
+                         :params {"foo" "bar"}})]
 
-                (is (= 200 status))
+                  (is (= 200 status))
 
-                (testing "the body contains a bundle"
-                  (is (= :fhir/Bundle (:fhir/type body))))
+                  (testing "lists no applied preference, because an invalid
+                            handling preference counts as absent and searches
+                            don't apply the return preference"
+                    (is (nil? (get response-headers "Preference-Applied"))))
 
-                (testing "the bundle contains an id"
-                  (is (string? (:id body))))
+                  (testing "the body contains a bundle"
+                    (is (= :fhir/Bundle (:fhir/type body))))
 
-                (testing "the bundle type is searchset"
-                  (is (= #fhir/code "searchset" (:type body))))
+                  (testing "the bundle contains an id"
+                    (is (string? (:id body))))
 
-                (testing "the total count is 1"
-                  (is (= #fhir/unsignedInt 1 (:total body))))
+                  (testing "the bundle type is searchset"
+                    (is (= #fhir/code "searchset" (:type body))))
 
-                (testing "the bundle contains one entry"
-                  (is (= 1 (count (:entry body)))))
+                  (testing "the total count is 1"
+                    (is (= #fhir/unsignedInt 1 (:total body))))
 
-                (testing "has a self link"
-                  (is (= (str base-url context-path "/Patient/0/Observation?_count=50")
-                         (link-url body "self")))))))
+                  (testing "the bundle contains one entry"
+                    (is (= 1 (count (:entry body)))))
+
+                  (testing "has a self link"
+                    (is (= (str base-url context-path "/Patient/0/Observation?_count=50")
+                           (link-url body "self"))))))))
 
           (testing "summary result"
             (with-handler [handler]
@@ -624,11 +649,14 @@
 
         (testing "with _summary=false"
           (doseq [handling ["strict" "lenient"]]
-            (let [{:keys [status body]}
+            (let [{:keys [status headers body]}
                   @(handler (-> (assoc-in request [:params "_summary"] "false")
                                 (assoc-in [:headers "prefer"] (str "handling=" handling))))]
 
               (is (= 200 status))
+
+              (testing "lists the handling preference as applied"
+                (is (= (str "handling=" handling) (get headers "Preference-Applied"))))
 
               (testing "the body contains a bundle"
                 (is (= :fhir/Bundle (:fhir/type body))))
@@ -648,11 +676,14 @@
 
         (testing "with status=final"
           (doseq [handling ["strict" "lenient"]]
-            (let [{:keys [status body]}
+            (let [{:keys [status headers body]}
                   @(handler (-> (assoc-in request [:params "status"] "final")
                                 (assoc-in [:headers "prefer"] (str "handling=" handling))))]
 
               (is (= 200 status))
+
+              (testing "lists the handling preference as applied"
+                (is (= (str "handling=" handling) (get headers "Preference-Applied"))))
 
               (testing "the body contains a bundle"
                 (is (= :fhir/Bundle (:fhir/type body))))

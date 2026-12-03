@@ -126,14 +126,11 @@
   #{"true"})
 
 (defn read-variant
-  "Returns the content variant requested by the `_summary` query param of
-  `request` in the read and vread interactions or an unsupported anomaly in
-  case of an unsupported value with strict handling."
-  {:arglists '([request])}
-  [{:keys [headers query-params]}]
-  (when-ok [mode (summary-mode read-summary-modes
-                               (handler-util/preference headers "handling")
-                               query-params)]
+  "Returns the content variant requested by the `_summary` query param in
+  `query-params` in the read and vread interactions or an unsupported anomaly
+  in case of an unsupported value with strict `handling`."
+  [handling query-params]
+  (when-ok [mode (summary-mode read-summary-modes handling query-params)]
     (if mode :summary :complete)))
 
 (defn response [resource]
@@ -141,6 +138,14 @@
     (-> (ring/response resource)
         (ring/header "Last-Modified" (fhir-util/last-modified tx))
         (ring/header "ETag" (fhir-util/etag tx)))))
+
+(defn read-response
+  "Returns the response of the read or vread of `resource`, listing the
+  `handling` preference, which the check of the `_summary` query param
+  evaluates, as applied."
+  [handling resource]
+  (cond-> (response resource)
+    handling (handler-util/append-applied-preference handling)))
 
 (defn- resource-type-mismatch-msg [type body]
   (format "Resource type `%s` doesn't match the endpoint type `%s`."

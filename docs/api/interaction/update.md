@@ -13,7 +13,7 @@ The request body has to be a resource with an `id` element that matches the `[id
 
 On success, Blaze returns either a `200 OK` if an already existing resource was updated or a `201 Created` if a new resource was created. In both cases the response contains an `ETag` header with the version id of the resource and a `Last-Modified` header. On creation, a `Location` header with the version-specific URL of the resource is returned as well.
 
-By default, the response body contains the updated resource. This can be controlled with the `Prefer` header:
+By default, the response body contains the updated resource. This can be controlled with the [`Prefer`](../prefer.md) header:
 
 | Value                        | Description                                                   |
 |------------------------------|---------------------------------------------------------------|

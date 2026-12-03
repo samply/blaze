@@ -81,6 +81,7 @@ const config = defineConfig({
         text: "FHIR API",
         items: [
           { text: "Overview", link: "/api" },
+          { text: "Preferences", link: "/api/prefer" },
           {
             text: "Interactions",
             items: [

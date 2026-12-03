@@ -7,6 +7,7 @@
    [blaze.fhir.spec.type :as type]
    [blaze.fhir.test-util :refer [structure-definition-repo]]
    [blaze.fhir.writing-context]
+   [blaze.handler.util-spec]
    [blaze.http.util-spec]
    [blaze.middleware.fhir.output :refer [wrap-binary-output wrap-output]]
    [blaze.middleware.fhir.output-spec]
@@ -53,11 +54,29 @@
      (respond (ring/response {:fhir/type :fhir/Patient :id "0"})))
    writing-context))
 
-(def ^:private resource-handler-304
-  "A handler which returns a 304 Not Modified response."
+(def ^:private resource-handler-200-with-headers
+  "A handler which returns a patient with a Vary and a Preference-Applied
+  header."
   (wrap-output
    (fn [_ respond _]
-     (respond (ring/status 304)))
+     (respond (-> (ring/response {:fhir/type :fhir/Patient :id "0"})
+                  (ring/header "Vary" "Origin")
+                  (ring/header "Preference-Applied" "handling=strict"))))
+   writing-context))
+
+(def ^:private resource-handler-404
+  "A handler which returns a 404 Not Found response with an OperationOutcome."
+  (wrap-output
+   (fn [_ respond _]
+     (respond (ring/not-found {:fhir/type :fhir/OperationOutcome})))
+   writing-context))
+
+(defn- resource-handler-without-body
+  "A handler which returns a response with `status` and no body."
+  [status]
+  (wrap-output
+   (fn [_ respond _]
+     (respond (ring/status status)))
    writing-context))
 
 (defn- binary-resource-handler-200
@@ -86,12 +105,13 @@
          (assoc :data #fhir/base64Binary "MTA1NjE0Cg==")))))
    writing-context))
 
-(def ^:private binary-resource-handler-200-no-body
+(defn- binary-resource-handler-without-body
   "A handler which uses the binary middleware and
-  returns a response with 200 and no body."
+  returns a response with `status` and no body."
+  [status]
   (wrap-binary-output
    (fn [_ respond _]
-     (respond (ring/status 200)))
+     (respond (ring/status status)))
    writing-context))
 
 (defn- parse-json [body]
@@ -105,12 +125,15 @@
       (given (call resource-handler-200-with-patient {})
         :status := 200
         [:headers "Content-Type"] := "application/fhir+json;charset=utf-8"
+        [:headers "Vary"] := "Prefer"
+        [:headers "Preference-Applied"] := nil
         [:body parse-json] := {:fhir/type :fhir/Patient :id "0"})
 
       (testing "not modified"
-        (given (call resource-handler-304 {})
+        (given (call (resource-handler-without-body 304) {})
           :status := 304
           [:headers "Content-Type"] := nil
+          [:headers "Vary"] := "Prefer"
           :body := nil)))
 
     (testing "with accept header"
@@ -120,6 +143,7 @@
         (given (call resource-handler-200-with-patient {:headers {"accept" accept}})
           :status := 200
           [:headers "Content-Type"] := content-type
+          [:headers "Vary"] := "Prefer"
           [:body parse-json] := {:fhir/type :fhir/Patient :id "0"}))))
 
   (testing "possible accept headers"
@@ -133,6 +157,8 @@
       (given (call resource-handler-200-with-patient {:headers {"accept" accept}})
         :status := 200
         [:headers "Content-Type"] := content-type
+        [:headers "Vary"] := "Prefer"
+        [:headers "Preference-Applied"] := nil
         [:body parse-json] := {:fhir/type :fhir/Patient :id "0"})))
 
   (testing "not acceptable accept headers"
@@ -153,7 +179,30 @@
                     :query-params {"_format" format}})
         :status := 200
         [:headers "Content-Type"] := content-type
-        [:body parse-json] := {:fhir/type :fhir/Patient :id "0"}))))
+        [:headers "Vary"] := "Prefer"
+        [:body parse-json] := {:fhir/type :fhir/Patient :id "0"})))
+
+  (testing "keeps the Vary and Preference-Applied headers of the handler"
+    (given (call resource-handler-200-with-headers {})
+      :status := 200
+      [:headers "Vary"] := "Origin, Prefer"
+      [:headers "Preference-Applied"] := "handling=strict"))
+
+  (testing "error response"
+    (given (call resource-handler-404 {})
+      :status := 404
+      [:headers "Content-Type"] := "application/fhir+json;charset=utf-8"
+      [:headers "Vary"] := "Prefer"
+      [:body parse-json :fhir/type] := :fhir/OperationOutcome))
+
+  (testing "responses without body vary by Prefer, because preferences like
+            return=minimal or respond-async lead to them"
+    (doseq [status [201 202 204]]
+      (given (call (resource-handler-without-body status) {})
+        :status := status
+        [:headers "Content-Type"] := nil
+        [:headers "Vary"] := "Prefer"
+        :body := nil))))
 
 (defn- parse-xml [body]
   (let [out (ByteArrayOutputStream.)]
@@ -180,6 +229,8 @@
       (given (call resource-handler-200-with-patient {:headers {"accept" accept}})
         :status := 200
         [:headers "Content-Type"] := content-type
+        [:headers "Vary"] := "Prefer"
+        [:headers "Preference-Applied"] := nil
         [:body parse-xml] := {:fhir/type :fhir/Patient :id "0"})))
 
   (testing "_format overrides"
@@ -196,18 +247,30 @@
                     :query-params {"_format" format}})
         :status := 200
         [:headers "Content-Type"] := content-type
+        [:headers "Vary"] := "Prefer"
         [:body parse-xml] := {:fhir/type :fhir/Patient :id "0"})))
 
   (testing "not modified"
-    (given (call resource-handler-304 {:headers {"accept" "application/fhir+xml"}})
+    (given (call (resource-handler-without-body 304) {:headers {"accept" "application/fhir+xml"}})
       :status := 304
       [:headers "Content-Type"] := nil
+      [:headers "Vary"] := "Prefer"
       :body := nil))
+
+  (testing "responses without body vary by Prefer, because preferences like
+            return=minimal or respond-async lead to them"
+    (doseq [status [201 202 204]]
+      (given (call (resource-handler-without-body status) {:headers {"accept" "application/fhir+xml"}})
+        :status := status
+        [:headers "Content-Type"] := nil
+        [:headers "Vary"] := "Prefer"
+        :body := nil)))
 
   (testing "failing XML emit"
     (given (call (resource-handler-200 {:fhir/type :fhir/Patient :id "0" :gender #fhir/code "foo\u001Ebar"}) {:headers {"accept" "application/fhir+xml"}})
       :status := 200
       [:headers "Content-Type"] := "application/fhir+xml;charset=utf-8"
+      [:headers "Vary"] := "Prefer"
       [:body parse-xml :fhir/type] := :fhir/Patient
       [:body parse-xml :gender] := #fhir/code "foo?bar")))
 
@@ -216,6 +279,8 @@
     (given (call (binary-resource-handler-200 {:content-type nil :data "MTA1NjE0Cg=="}) {:headers {}})
       :status := 200
       [:headers "Content-Type"] := "application/fhir+json;charset=utf-8"
+      [:headers "Vary"] := "Prefer"
+      [:headers "Preference-Applied"] := nil
       [:body parse-json] := {:fhir/type :fhir/Binary
                              :data #fhir/base64Binary "MTA1NjE0Cg=="}))
 
@@ -226,6 +291,7 @@
       (given (call (binary-resource-handler-200 {:content-type "text/plain" :data "MTA1NjE0Cg=="}) {:headers {"accept" accept-header}})
         :status := 200
         [:headers "Content-Type"] := content-type
+        [:headers "Vary"] := "Prefer"
         [:body body-parser] := {:fhir/type :fhir/Binary
                                 :contentType #fhir/code "text/plain"
                                 :data #fhir/base64Binary "MTA1NjE0Cg=="})))
@@ -236,6 +302,8 @@
         (given (call (binary-resource-handler-200 {:content-type "text/binary-resource-content-type" :data "MTA1NjE0Cg=="}) {:headers {"accept" "text/binary-resource-content-type"}})
           :status := 200
           [:headers "Content-Type"] := "text/binary-resource-content-type"
+          [:headers "Vary"] := "Prefer"
+          [:headers "Preference-Applied"] := nil
           [:body bs/from-byte-array] := #blaze/byte-string"3130353631340A"))
 
       (testing "requesting a different non-FHIR content-type from the one provided by the binary-resource"
@@ -243,12 +311,14 @@
           (given (call (binary-resource-handler-200 {:content-type "text/actual-binary-resource-content-type" :data "MTA1NjE0Cg=="}) {:headers {"accept" "text/requested-non-fhir-content-type"}})
             :status := 200
             [:headers "Content-Type"] := "text/actual-binary-resource-content-type"
+            [:headers "Vary"] := "Prefer"
             [:body bs/from-byte-array] := #blaze/byte-string"3130353631340A"))
 
         (testing "when the binary-resource does not explicitly states its content-type"
           (given (call (binary-resource-handler-200 {:content-type nil :data "MTA1NjE0Cg=="}) {:headers {"accept" "text/requested-non-fhir-content-type"}})
             :status := 200
             [:headers "Content-Type"] := "application/octet-stream"
+            [:headers "Vary"] := "Prefer"
             [:body bs/from-byte-array] := #blaze/byte-string"3130353631340A"))))
 
     (testing "without data"
@@ -256,6 +326,7 @@
         (given (call (binary-resource-handler-200 {:content-type "text/binary-resource-content-type"}) {:headers {"accept" "text/binary-resource-content-type"}})
           :status := 200
           [:headers "Content-Type"] := "text/binary-resource-content-type"
+          [:headers "Vary"] := "Prefer"
           :body := nil))
 
       (testing "requesting a different non-FHIR content-type from the one provided by the binary resource"
@@ -263,24 +334,29 @@
           (given (call (binary-resource-handler-200 {:content-type "text/actual-binary-resource-content-type"}) {:headers {"accept" "text/any-requested-non-fhir-content-type"}})
             :status := 200
             [:headers "Content-Type"] := "text/actual-binary-resource-content-type"
+            [:headers "Vary"] := "Prefer"
             :body := nil))
 
         (testing "when the binary-resource does not explicitly states its content-type"
           (given (call (binary-resource-handler-200 {:content-type nil}) {:headers {"accept" "text/requested-non-fhir-content-type"}})
             :status := 200
             [:headers "Content-Type"] := "application/octet-stream"
+            [:headers "Vary"] := "Prefer"
             :body := nil)))
 
       (testing "without body at all"
-        (given (call binary-resource-handler-200-no-body {:headers {"accept" "text/any-requested-non-fhir-content-type"}})
-          :status := 200
-          [:headers "Content-Type"] := nil
-          :body := nil)))
+        (doseq [status [200 201 204]]
+          (given (call (binary-resource-handler-without-body status) {:headers {"accept" "text/any-requested-non-fhir-content-type"}})
+            :status := status
+            [:headers "Content-Type"] := nil
+            [:headers "Vary"] := "Prefer"
+            :body := nil))))
 
     (testing "failing binary emit / with invalid data"
       (given (call (binary-resource-handler-200 {:content-type "text/actual-binary-resource-content-type" :data "MTANjECg=="}) {:headers {"accept" "text/any-requested-non-fhir-content-type"}})
         :status := 500
         [:headers "Content-Type"] := "application/fhir+json"
+        [:headers "Vary"] := nil
         [:body parse-json :fhir/type] := :fhir/OperationOutcome
         [:body parse-json :issue 0 :diagnostics] := #fhir/string "Input byte array has wrong 4-byte ending unit"))))
 
@@ -291,6 +367,7 @@
                   :query-params {"_summary" "true"}})
       :status := 200
       [:headers "Content-Type"] := "application/fhir+json;charset=utf-8"
+      [:headers "Vary"] := "Prefer"
       [:body parse-json] := {:fhir/type :fhir/Binary
                              :contentType #fhir/code "text/plain"}))
 
@@ -300,7 +377,17 @@
                   :query-params {"_summary" "true" "foo" "bar"}})
       :status := 200
       [:headers "Content-Type"] := "text/plain"
+      [:headers "Vary"] := "Prefer"
       [:body bs/from-byte-array] := #blaze/byte-string"3130353631340A")))
 
 (deftest not-acceptable-test
-  (is (nil? (call resource-handler-200-with-patient {:headers {"accept" "text/plain"}}))))
+  (is (nil? (call resource-handler-200-with-patient {:headers {"accept" "text/plain"}})))
+
+  (testing "with accept all, the response has no body and doesn't vary"
+    (given (call (wrap-output
+                  (fn [_ respond _] (respond (ring/response {:fhir/type :fhir/Patient})))
+                  writing-context {:accept-all? true})
+                 {:headers {"accept" "text/plain"}})
+      :status := 200
+      [:headers "Vary"] := nil
+      :body := nil)))

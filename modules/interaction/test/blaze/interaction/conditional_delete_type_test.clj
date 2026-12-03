@@ -134,14 +134,20 @@
           [:issue 0 :diagnostics] := #fhir/string "Conditional delete of all Patients failed because more than 10,000 matches were found."))))
 
   (testing "returns No Content on non-existing resource"
-    (with-handler [handler]
-      (let [{:keys [status body]}
-            @(handler
-              {::reitit/match {:data {:fhir.resource/type "Patient"}}})]
+    (doseq [prefer [nil "return=minimal" "return=representation" "return=invalid"]]
+      (with-handler [handler]
+        (let [{:keys [status headers body]}
+              @(handler
+                (cond-> {::reitit/match {:data {:fhir.resource/type "Patient"}}}
+                  prefer (assoc :headers {"prefer" prefer})))]
 
-        (is (= 204 status))
+          (is (= 204 status))
 
-        (is (nil? body)))))
+          (testing "lists no applied preference, because only the return
+                    preference OperationOutcome is honored"
+            (is (nil? (get headers "Preference-Applied"))))
+
+          (is (nil? body))))))
 
   (testing "returns No Content on successful deletion"
     (testing "without search params"
@@ -187,12 +193,15 @@
   (testing "with return=OperationOutcome Prefer header"
     (testing "deleting no Patients"
       (with-handler [handler]
-        (let [{:keys [status body]}
+        (let [{:keys [status headers body]}
               @(handler
                 {::reitit/match {:data {:fhir.resource/type "Patient"}}
                  :headers {"prefer" "return=OperationOutcome"}})]
 
           (is (= 200 status))
+
+          (testing "lists the return preference as applied"
+            (is (= "return=OperationOutcome" (get headers "Preference-Applied"))))
 
           (given body
             :fhir/type := :fhir/OperationOutcome
@@ -202,13 +211,16 @@
 
       (testing "with query"
         (with-handler [handler]
-          (let [{:keys [status body]}
+          (let [{:keys [status headers body]}
                 @(handler
                   {::reitit/match {:data {:fhir.resource/type "Patient"}}
                    :headers {"prefer" "return=OperationOutcome"}
                    :query-params {"identifier" "181205"}})]
 
             (is (= 200 status))
+
+            (testing "lists the return preference as applied"
+              (is (= "return=OperationOutcome" (get headers "Preference-Applied"))))
 
             (given body
               :fhir/type := :fhir/OperationOutcome
@@ -222,13 +234,16 @@
                  :identifier [#fhir/Identifier{:value #fhir/string "181205"}]}]
           [:put {:fhir/type :fhir/Patient :id "1"}]]]
 
-        (let [{:keys [status body]}
+        (let [{:keys [status headers body]}
               @(handler
                 {::reitit/match {:data {:fhir.resource/type "Patient"}}
                  :headers {"prefer" "return=OperationOutcome"}
                  :query-params {"identifier" "181205"}})]
 
           (is (= 200 status))
+
+          (testing "lists the return preference as applied"
+            (is (= "return=OperationOutcome" (get headers "Preference-Applied"))))
 
           (given body
             :fhir/type := :fhir/OperationOutcome
@@ -243,13 +258,16 @@
           [:put {:fhir/type :fhir/Patient :id "1"
                  :identifier [#fhir/Identifier{:value #fhir/string "181205"}]}]]]
 
-        (let [{:keys [status body]}
+        (let [{:keys [status headers body]}
               @(handler
                 {::reitit/match {:data {:fhir.resource/type "Patient"}}
                  :headers {"prefer" "return=OperationOutcome"}
                  :query-params {"identifier" "181205"}})]
 
           (is (= 200 status))
+
+          (testing "lists the return preference as applied"
+            (is (= "return=OperationOutcome" (get headers "Preference-Applied"))))
 
           (given body
             :fhir/type := :fhir/OperationOutcome

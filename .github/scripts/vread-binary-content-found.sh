@@ -2,7 +2,9 @@
 set -euo pipefail
 
 # This script creates two versions of a binary resource and verifies that the
-# binary content of both versions can be read via the vread interaction.
+# binary content of both versions can be read via the vread interaction. The
+# second version is written by an update returning the raw content, which lists
+# the applied preference `return=representation` and varies by Prefer.
 
 script_dir="$(dirname "$(readlink -f "$0")")"
 . "$script_dir/util.sh"
@@ -26,9 +28,19 @@ cat <<END
 END
 }
 
-# Create both versions of the Binary resource, keeping their version IDs
+headers_file=$(mktemp)
+trap 'rm -f "$headers_file"' EXIT
+
+# Create both versions of the Binary resource, keeping their version IDs. The
+# second update returns the raw content.
 version_id_v1=$(binary "$data_v1" | update "$base/Binary/$id" | jq -r '.meta.versionId')
-version_id_v2=$(binary "$data_v2" | update "$base/Binary/$id" | jq -r '.meta.versionId')
+raw_content_v2=$(binary "$data_v2" | curl -XPUT -sSf -D "$headers_file" -H 'Accept: application/pdf' -H 'Content-Type: application/fhir+json' -H 'Prefer: return=representation' -d @- "$base/Binary/$id" | base64 -w 0)
+headers="$(cat "$headers_file")"
+version_id_v2=$(header_value "$headers" "ETag" | sed 's/^W\/"\(.*\)"$/\1/')
+
+test "update raw content hash" "$(echo "$raw_content_v2" | sha256sum | cut -d' ' -f1)" "$(echo "$data_v2" | sha256sum | cut -d' ' -f1)"
+test "update Preference-Applied header" "$(header_value "$headers" "Preference-Applied")" "return=representation"
+test_regex "update Vary header" "$(header_value "$headers" "Vary")" "Prefer"
 
 echo "Created Binary resource with ID $id in versions $version_id_v1 and $version_id_v2"
 

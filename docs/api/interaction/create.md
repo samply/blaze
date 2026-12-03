@@ -20,7 +20,7 @@ Last-Modified: Tue, 24 Jun 2025 09:03:22 GMT
 ETag: W/"23"
 ```
 
-By default, the response body contains the created resource. This can be controlled with the `Prefer` header:
+By default, the response body contains the created resource. This can be controlled with the [`Prefer`](../prefer.md) header:
 
 | Value                        | Description                                                   |
 |------------------------------|---------------------------------------------------------------|

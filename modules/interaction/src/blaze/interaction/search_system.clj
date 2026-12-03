@@ -180,10 +180,11 @@
       ac/completed-future)))
 
 (defn- search [{{:keys [summary? unsatisfiable?] :as params} :params :as context}]
-  (cond
-    unsatisfiable? (ac/completed-future (page/unsatisfiable-response context params))
-    summary? (search-summary context)
-    :else (search-normal context)))
+  (-> (cond
+        unsatisfiable? (ac/completed-future (page/unsatisfiable-response context params))
+        summary? (search-summary context)
+        :else (search-normal context))
+      (ac/then-apply (partial search-util/append-applied-preferences context))))
 
 (defn- page-match [{::reitit/keys [router]}]
   (fn [page-id]

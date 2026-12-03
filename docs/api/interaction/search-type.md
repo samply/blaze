@@ -85,6 +85,10 @@ Blaze implements the [positional](https://hl7.org/fhir/R4/location.html#position
 
 The special search parameter `_sort` supports the values `_id`, `_lastUpdated` and `-_lastUpdated`.
 
+## Preferences
+
+The search-type interaction honors the preference `handling`, also on paging requests. With `_summary=count`, it honors `respond-async` as well, see [Asynchronous Requests](../../api.md#asynchronous-requests). See [Preferences](../prefer.md).
+
 ## Paging
 
 The search-type interaction supports paging which is described in depth in the separate [paging sessions](../../api.md#paging-sessions) section.
