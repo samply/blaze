@@ -45,7 +45,7 @@ On success, Blaze returns a `200 OK` with a Bundle of type `transaction-response
 }
 ```
 
-By default, response entries of writes don't contain the resources themselves. Setting the `Prefer` header to `return=representation` will return the created or updated resources under `Bundle.entry.resource`.
+By default, response entries of writes don't contain the resources themselves. Setting the `Prefer` header to `return=representation` will return the created or updated resources under `Bundle.entry.resource`. Blaze lists the applied `return` preference in the `Preference-Applied` header of the transaction response. Transactions don't return `OperationOutcome`s in their entries, so `return=OperationOutcome` is ignored and not listed. See [Preferences](../prefer.md).
 
 ## Handling Errors
 

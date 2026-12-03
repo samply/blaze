@@ -416,6 +416,9 @@
 
           (is (= 202 status))
 
+          (testing "the respond-async preference is listed as applied"
+            (is (= "respond-async" (get headers "Preference-Applied"))))
+
           (testing "the Content-Location header contains the status endpoint URL"
             (is (= (get headers "Content-Location")
                    (str base-url "/__async-status/AAAAAAAAAAAAAAAA"))))))))

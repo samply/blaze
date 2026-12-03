@@ -134,3 +134,18 @@
              {:fhir/type :fhir.Bundle/link
               :relation (type/code relation)
               :url (type/uri url)}))))))
+
+(deftest append-applied-preferences-test
+  (testing "lists the handling preference of the context"
+    (doseq [handling [:blaze.preference.handling/strict
+                      :blaze.preference.handling/lenient]]
+      (given (search-util/append-applied-preferences
+              {:blaze.preference/handling handling}
+              {:status 200})
+        :status := 200
+        [:headers "Preference-Applied"] := (str "handling=" (name handling)))))
+
+  (testing "lists nothing without handling preference"
+    (given (search-util/append-applied-preferences {} {:status 200})
+      :status := 200
+      [:headers "Preference-Applied"] := nil)))

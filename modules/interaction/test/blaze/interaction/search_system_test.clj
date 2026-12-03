@@ -514,12 +514,15 @@
         [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
 
         (doseq [params [{"foo" "bar"} {"foo" "bar" "_summary" "count"}]]
-          (let [{:keys [status body]}
+          (let [{:keys [status headers body]}
                 @(handler
                   {:headers {"prefer" "handling=strict"}
                    :params params})]
 
             (is (= 400 status))
+
+            (testing "lists no applied preference"
+              (is (nil? (get headers "Preference-Applied"))))
 
             (given body
               :fhir/type := :fhir/OperationOutcome
@@ -532,36 +535,55 @@
         [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
 
         (testing "normal result"
-          (let [{:keys [status body]}
-                @(handler {:params {"foo" "bar"}})]
+          (doseq [[headers preference-applied]
+                  [[{} nil]
+                   [{"prefer" "handling=lenient"} "handling=lenient"]
+                   ;; an invalid handling preference counts as absent
+                   [{"prefer" "handling=invalid"} nil]
+                   ;; searches don't apply the return preference
+                   [{"prefer" "return=minimal"} nil]
+                   ;; the system search doesn't respond asynchronously
+                   [{"prefer" "respond-async"} nil]]]
+            (let [{:keys [status body] response-headers :headers}
+                  @(handler {:headers headers :params {"foo" "bar"}})]
 
-            (is (= 200 status))
+              (is (= 200 status))
 
-            (testing "the total count is 1"
-              (is (= #fhir/unsignedInt 1 (:total body))))
+              (testing "lists the applied preference"
+                (is (= preference-applied (get response-headers "Preference-Applied"))))
 
-            (testing "has a self link lacking the unknown search parameter"
-              (is (= (str base-url "?_count=50")
-                     (link-url body "self"))))
+              (testing "the total count is 1"
+                (is (= #fhir/unsignedInt 1 (:total body))))
 
-            (testing "the bundle contains one entry"
-              (is (= 1 (count (:entry body)))))))
+              (testing "has a self link lacking the unknown search parameter"
+                (is (= (str base-url "?_count=50")
+                       (link-url body "self"))))
+
+              (testing "the bundle contains one entry"
+                (is (= 1 (count (:entry body))))))))
 
         (testing "summary result"
-          (let [{:keys [status body]}
-                @(handler {:params {"foo" "bar" "_summary" "count"}})]
+          (doseq [[headers preference-applied]
+                  [[{} nil]
+                   [{"prefer" "handling=lenient"} "handling=lenient"]]]
+            (let [{:keys [status body] response-headers :headers}
+                  @(handler {:headers headers
+                             :params {"foo" "bar" "_summary" "count"}})]
 
-            (is (= 200 status))
+              (is (= 200 status))
 
-            (testing "the total count is 1"
-              (is (= #fhir/unsignedInt 1 (:total body))))
+              (testing "lists the applied preference"
+                (is (= preference-applied (get response-headers "Preference-Applied"))))
 
-            (testing "has a self link lacking the unknown search parameter"
-              (is (= (str base-url "?_summary=count&_count=50")
-                     (link-url body "self"))))
+              (testing "the total count is 1"
+                (is (= #fhir/unsignedInt 1 (:total body))))
 
-            (testing "the bundle contains no entry"
-              (is (empty? (:entry body)))))))))
+              (testing "has a self link lacking the unknown search parameter"
+                (is (= (str base-url "?_summary=count&_count=50")
+                       (link-url body "self"))))
+
+              (testing "the bundle contains no entry"
+                (is (empty? (:entry body))))))))))
 
   (testing "with _tag search parameter"
     (with-handler [handler]
@@ -571,13 +593,19 @@
         [:put {:fhir/type :fhir/Observation :id "0"
                :meta #fhir/Meta{:tag [#fhir/Coding{:system #fhir/uri "system-190657" :code #fhir/code "code-190711"}]}}]]]
 
-      (doseq [headers [{} {"prefer" "handling=strict"}]]
-        (let [{:keys [status] {[first-entry second-entry] :entry :as body} :body}
+      (doseq [[headers preference-applied]
+              [[{} nil]
+               [{"prefer" "handling=strict"} "handling=strict"]]]
+        (let [{:keys [status] {[first-entry second-entry] :entry :as body} :body
+               response-headers :headers}
               @(handler
                 {:headers headers
                  :params {"_tag" "system-190657|code-190711"}})]
 
           (is (= 200 status))
+
+          (testing "lists the applied preference"
+            (is (= preference-applied (get response-headers "Preference-Applied"))))
 
           (testing "the body contains a bundle"
             (is (= :fhir/Bundle (:fhir/type body))))
@@ -608,22 +636,29 @@
               :id := "0"))))
 
       (testing "with _summary=count"
-        (let [{:keys [status body]}
-              @(handler
-                {:params {"_tag" "system-190657|code-190711"
-                          "_summary" "count"}})]
+        (doseq [[headers preference-applied]
+                [[{} nil]
+                 [{"prefer" "handling=strict"} "handling=strict"]]]
+          (let [{:keys [status body] response-headers :headers}
+                @(handler
+                  {:headers headers
+                   :params {"_tag" "system-190657|code-190711"
+                            "_summary" "count"}})]
 
-          (is (= 200 status))
+            (is (= 200 status))
 
-          (testing "the total count is 2"
-            (is (= #fhir/unsignedInt 2 (:total body))))
+            (testing "lists the applied preference"
+              (is (= preference-applied (get response-headers "Preference-Applied"))))
 
-          (testing "has a self link containing the _tag search parameter"
-            (is (= (str base-url "?_tag=system-190657%7Ccode-190711&_summary=count&_count=50")
-                   (link-url body "self"))))
+            (testing "the total count is 2"
+              (is (= #fhir/unsignedInt 2 (:total body))))
 
-          (testing "the bundle contains no entry"
-            (is (empty? (:entry body))))))))
+            (testing "has a self link containing the _tag search parameter"
+              (is (= (str base-url "?_tag=system-190657%7Ccode-190711&_summary=count&_count=50")
+                     (link-url body "self"))))
+
+            (testing "the bundle contains no entry"
+              (is (empty? (:entry body)))))))))
 
   (testing "with _list search parameter"
     (with-handler [handler]

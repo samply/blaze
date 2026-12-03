@@ -44,6 +44,9 @@
       {"prefer" "return=minimal"} :blaze.preference.return/minimal
       {"prefer" "return=OperationOutcome"} :blaze.preference.return/OperationOutcome
       {"prefer" "return=invalid"} nil
+      {"prefer" "return=invalid, return=minimal"} nil
+      {"prefer" "return=minimal, return=invalid"} :blaze.preference.return/minimal
+      {"prefer" "return=minimal, return=representation"} :blaze.preference.return/minimal
       {"prefer" "handling=strict"} nil
       {"prefer" ""} nil))
 
@@ -51,6 +54,11 @@
     (are [headers res] (= res (handler-util/preference headers "handling"))
       {"prefer" "handling=strict"} :blaze.preference.handling/strict
       {"prefer" "handling=lenient"} :blaze.preference.handling/lenient
+      {"prefer" "handling=invalid"} nil
+      {"prefer" "handling"} nil
+      {"prefer" "handling=invalid, handling=strict"} nil
+      {"prefer" "handling=strict, handling=invalid"} :blaze.preference.handling/strict
+      {"prefer" "handling=lenient, handling=strict"} :blaze.preference.handling/lenient
       {"prefer" ""} nil
       {} nil
       nil nil))
@@ -63,7 +71,56 @@
       {"prefer" "handling=strict"} nil
       {"prefer" ""} nil
       {} nil
-      nil nil)))
+      nil nil))
+
+  (testing "other preferences are found next to unknown preferences"
+    (are [headers name res] (= res (handler-util/preference headers name))
+      {"prefer" "return=representation, foo=bar"} "return" :blaze.preference.return/representation
+      {"prefer" "foo=bar,handling=strict"} "handling" :blaze.preference.handling/strict
+      {"prefer" "respond-async, foo=bar"} "respond-async" :blaze.preference/respond-async))
+
+  (testing "values of preferences without a fixed set of values aren't checked"
+    (are [headers name res] (= res (handler-util/preference headers name))
+      {"prefer" "foo=bar"} "foo" :blaze.preference.foo/bar
+      {"prefer" "respond-async=foo"} "respond-async" :blaze.preference.respond-async/foo)))
+
+(deftest append-applied-preference-test
+  (testing "preferences with value"
+    (are [preference value] (= value (-> (handler-util/append-applied-preference {:status 200} preference)
+                                         (get-in [:headers "Preference-Applied"])))
+      :blaze.preference.return/minimal "return=minimal"
+      :blaze.preference.return/representation "return=representation"
+      :blaze.preference.return/OperationOutcome "return=OperationOutcome"
+      :blaze.preference.handling/strict "handling=strict"
+      :blaze.preference.handling/lenient "handling=lenient"))
+
+  (testing "preferences without value"
+    (given (handler-util/append-applied-preference {:status 202} :blaze.preference/respond-async)
+      :status := 202
+      [:headers "Preference-Applied"] := "respond-async"))
+
+  (testing "appends to already applied preferences"
+    (given (-> {:status 200}
+               (handler-util/append-applied-preference :blaze.preference/respond-async)
+               (handler-util/append-applied-preference :blaze.preference.handling/strict))
+      [:headers "Preference-Applied"] := "respond-async, handling=strict"))
+
+  (testing "appends to an existing header"
+    (given (handler-util/append-applied-preference
+            {:status 200 :headers {"Preference-Applied" "return=minimal"}}
+            :blaze.preference.handling/strict)
+      [:headers "Preference-Applied"] := "return=minimal, handling=strict")))
+
+(deftest append-vary-test
+  (testing "without existing header"
+    (given (handler-util/append-vary {:status 200} "Prefer")
+      :status := 200
+      [:headers "Vary"] := "Prefer"))
+
+  (testing "with existing header"
+    (given (-> {:status 200 :headers {"Vary" "Origin"}}
+               (handler-util/append-vary "Prefer"))
+      [:headers "Vary"] := "Origin, Prefer")))
 
 (deftest operation-outcome-test
   (testing "fault anomaly"

@@ -70,7 +70,9 @@ With persistence disabled (`FHIR_OPERATION_EVALUATE_MEASURE_REPORT_PERSISTENCE=f
 
 For `reportType=subject-list` the `List` resources holding the subject ids are still persisted, because the `MeasureReport.group.population.subjectResults` references point at them and they have to be retrievable. The `MeasureReport` itself is never persisted when the option is off.
 
-A `Prefer: return=minimal` header is honored only on the persisting `POST` path, where it relies on the persisted resource and the `Location` header. With persistence disabled there is no persisted resource to reference, so the preference is ignored and the `MeasureReport` is always returned in the body.
+A `Prefer: return=minimal` header is honored only on the persisting `POST` path, where it relies on the persisted resource and the `Location` header. With persistence disabled there is no persisted resource to reference, so the preference is ignored and the `MeasureReport` is always returned in the body. On the persisting `POST` path, Blaze lists the applied `return` preference in the `Preference-Applied` header of the successful response, like `Preference-Applied: return=minimal`.
+
+The operation also honours the preference `respond-async`, see [Asynchronous Requests](../../api.md#asynchronous-requests), and lists it in the `Preference-Applied` header of the `202 Accepted`. See [Preferences](../prefer.md).
 
 ## Parameters Input <Badge type="warning" text="Since 1.10.0"/>
 

@@ -8,6 +8,7 @@
    [blaze.db.api :as d]
    [blaze.db.spec]
    [blaze.handler.fhir.util :as fhir-util]
+   [blaze.handler.util :as handler-util]
    [blaze.interaction.util :as iu]
    [integrant.core :as ig]
    [reitit.core :as reitit]
@@ -23,11 +24,12 @@
     (format "Resource `%s/%s` with version `%d` was not found." type id t)
     :http/headers [["Cache-Control" "no-cache"]])))
 
-(defn- pull-historic [db type id t request]
-  (if-ok [variant (iu/read-variant request)]
-    (do-sync [resource (fhir-util/pull-historic db type id t variant)]
-      (iu/response resource))
-    ac/completed-future))
+(defn- pull-historic [db type id t {:keys [headers query-params]}]
+  (let [handling (handler-util/preference headers "handling")]
+    (if-ok [variant (iu/read-variant handling query-params)]
+      (do-sync [resource (fhir-util/pull-historic db type id t variant)]
+        (iu/read-response handling resource))
+      ac/completed-future)))
 
 (def ^:private handler
   (fn [{{{:fhir.resource/keys [type]} :data} ::reitit/match

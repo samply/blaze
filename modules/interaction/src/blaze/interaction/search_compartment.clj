@@ -107,11 +107,18 @@
    (when-ok [{:keys [handles clauses]} (handles-and-clauses context)]
      (bundle* context handles clauses))))
 
+(defn- response
+  "Returns the response with the search result `body`, listing the preferences
+  of the search `context` the search applied."
+  [context body]
+  (search-util/append-applied-preferences context (ring/response body)))
+
 (defn- search [{{:keys [summary? unsatisfiable? clauses]} :params :as context}]
-  (cond
-    unsatisfiable? (ac/completed-future (bundle* context [] clauses))
-    summary? (search-summary context)
-    :else (search-normal context)))
+  (-> (cond
+        unsatisfiable? (ac/completed-future (bundle* context [] clauses))
+        summary? (search-summary context)
+        :else (search-normal context))
+      (ac/then-apply (partial response context))))
 
 (defn- search-match [router code id type]
   (reitit/match-by-name router (keyword code "compartment")
@@ -162,5 +169,4 @@
   (log/info "Init FHIR search-compartment interaction handler")
   (fn [request]
     (-> (search-context context request)
-        (ac/then-compose search)
-        (ac/then-apply ring/response))))
+        (ac/then-compose search))))

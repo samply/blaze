@@ -15,6 +15,14 @@
   :args (s/cat :headers (s/nilable map?) :name string?)
   :ret (s/nilable keyword?))
 
+(s/fdef handler-util/append-applied-preference
+  :args (s/cat :response map? :preference qualified-keyword?)
+  :ret map?)
+
+(s/fdef handler-util/append-vary
+  :args (s/cat :response map? :header-name string?)
+  :ret map?)
+
 (s/fdef handler-util/error-response
   :args (s/cat :error some?)
   :ret map?)
