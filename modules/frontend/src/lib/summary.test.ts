@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { summaryFromUrl, withSummaryParam } from '#lib/summary.js';
+import { isRedirect } from '@sveltejs/kit';
+import {
+  redirectToSummaryState,
+  summaryFromUrl,
+  summaryQuery,
+  withSummaryParam,
+  type SummaryState
+} from '#lib/summary.js';
 
 describe('summaryFromUrl test', () => {
   function params(query: string): URLSearchParams {
@@ -52,5 +59,52 @@ describe('withSummaryParam test', () => {
       'http://localhost/Patient?gender=male&_count=50&_summary=true'
     );
     expect(withSummaryParam(url, 'full')).toBe('http://localhost/Patient?gender=male&_count=50');
+  });
+});
+
+describe('summaryQuery test', () => {
+  it.each([
+    [{ mode: 'summary' }, '_summary=true'],
+    [{ mode: 'count' }, '_summary=count'],
+    [{ mode: 'full' }, undefined],
+    [{}, undefined]
+  ] as [SummaryState, string | undefined][])('returns the query of %o', (state, expected) => {
+    expect(summaryQuery(state)).toBe(expected);
+  });
+});
+
+describe('redirectToSummaryState test', () => {
+  const url = new URL('http://localhost/fhir/Binary?_count=10&_summary=false');
+
+  /** Returns the location `redirectToSummaryState` redirects to or undefined. */
+  function redirectLocation(requested: SummaryState, state: SummaryState): string | undefined {
+    try {
+      redirectToSummaryState(url, requested, state);
+      return undefined;
+    } catch (e) {
+      expect(isRedirect(e)).toBe(true);
+      expect((e as { status: number }).status).toBe(307);
+      return (e as { location: string }).location;
+    }
+  }
+
+  it('redirects to the URL of another mode', () => {
+    expect(redirectLocation({ mode: 'full' }, { mode: 'summary', fixed: true })).toBe(
+      '/fhir/Binary?_count=10&_summary=true'
+    );
+  });
+
+  it('redirects from an unknown mode', () => {
+    expect(redirectLocation({}, { mode: 'summary', fixed: true })).toBe(
+      '/fhir/Binary?_count=10&_summary=true'
+    );
+  });
+
+  it('stays on the same mode', () => {
+    expect(redirectLocation({ mode: 'summary' }, { mode: 'summary', fixed: true })).toBeUndefined();
+  });
+
+  it('stays without a mode', () => {
+    expect(redirectLocation({}, {})).toBeUndefined();
   });
 });

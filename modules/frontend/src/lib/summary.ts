@@ -1,4 +1,5 @@
 import type { ReadonlyURL } from '$app/state';
+import { redirect } from '@sveltejs/kit';
 
 /**
  * Summary mode state of a single result set.
@@ -56,6 +57,17 @@ export function summaryFromUrl(params: URLSearchParams): SummaryState {
 }
 
 /**
+ * Returns the value of the `_summary` param requesting `mode`: `true` for
+ * `summary` and `count` for `count`. Returns undefined for `full`, since
+ * absent already means full (Blaze's own default), and for an unknown mode.
+ */
+function summaryParamValue(mode: SummaryMode | undefined): string | undefined {
+  if (mode === 'summary') return 'true';
+  if (mode === 'count') return 'count';
+  return undefined;
+}
+
+/**
  * Returns the URL string with the `_summary` param set to reflect the given
  * mode.
  *
@@ -65,12 +77,38 @@ export function summaryFromUrl(params: URLSearchParams): SummaryState {
  */
 export function withSummaryParam(url: ReadonlyURL, mode: SummaryMode): string {
   const copy = new URL(url.href);
-  if (mode === 'summary') {
-    copy.searchParams.set('_summary', 'true');
-  } else if (mode === 'count') {
-    copy.searchParams.set('_summary', 'count');
-  } else {
+  const value = summaryParamValue(mode);
+  if (value === undefined) {
     copy.searchParams.delete('_summary');
+  } else {
+    copy.searchParams.set('_summary', value);
   }
   return copy.toString();
+}
+
+/**
+ * Returns the `_summary` query param of a request for `state`, or undefined
+ * for full mode or an unknown mode.
+ */
+export function summaryQuery(state: SummaryState): string | undefined {
+  const value = summaryParamValue(state.mode);
+  return value === undefined ? undefined : `_summary=${value}`;
+}
+
+/**
+ * Redirects to `url` with the `_summary` param of `summaryState` if its mode
+ * differs from the `requested` one of `url`.
+ *
+ * A redirect, instead of just loading another mode, keeps the `_summary` of
+ * the browser URL the one sent to the backend.
+ */
+export function redirectToSummaryState(
+  url: URL,
+  requested: SummaryState,
+  summaryState: SummaryState
+): void {
+  if (summaryState.mode !== undefined && summaryState.mode !== requested.mode) {
+    const location = new URL(withSummaryParam(url, summaryState.mode));
+    redirect(307, `${location.pathname}${location.search}`);
+  }
 }

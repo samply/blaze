@@ -3,6 +3,10 @@ import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import type { CapabilityStatement, FhirResource } from 'fhir/r4';
 import { instanceOperations } from './operations.js';
+import {
+  readSummaryQuery,
+  resourceTypeCustomization
+} from '#lib/resource/type-customizations/index.js';
 
 /**
  * Returns the names of the operations on instances of `type` which have a page
@@ -17,8 +21,9 @@ async function fetchOperations(fetch: typeof window.fetch, type: string): Promis
 }
 
 export const load: PageServerLoad = async ({ fetch, params }) => {
+  const customization = resourceTypeCustomization(params.type);
   const [res, operations] = await Promise.all([
-    fetch(backendUrl(`/${params.type}/${params.id}`), {
+    fetch(backendUrl(`/${params.type}/${params.id}`, readSummaryQuery(customization)), {
       headers: {
         Accept: 'application/fhir+json'
       }
