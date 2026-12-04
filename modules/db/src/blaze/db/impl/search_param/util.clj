@@ -175,6 +175,22 @@
 (defn drop-while-not-start-id [start-id]
   (drop-while #(not= start-id (:id %))))
 
+(defn- distinct-by
+  "Returns a stateful transducer which removes inputs for which `f` returns a
+  value it has already seen.
+
+  Uses a mutable set, so that each reduction has to stay on one thread."
+  [f]
+  (fn [rf]
+    (let [seen (HashSet.)]
+      (fn
+        ([] (rf))
+        ([result] (rf result))
+        ([result input]
+         (if (.add seen (f input))
+           (rf result input)
+           result))))))
+
 (def distinct-by-id
   "A stateful transducer which removes resource handles with an id it has
   already seen.
@@ -182,12 +198,56 @@
   Removes the same resource handles as `distinct` for resource handles of a
   single type, because each id has only one current version. Uses a mutable
   set, so that each reduction has to stay on one thread."
-  (fn [rf]
-    (let [seen (HashSet.)]
-      (fn
-        ([] (rf))
-        ([result] (rf result))
-        ([result resource-handle]
-         (if (.add seen (:id resource-handle))
-           (rf result resource-handle)
-           result))))))
+  (distinct-by :id))
+
+(def ^:private distinct-single-version-ids
+  "A stateful transducer which removes single version ids it has already seen.
+
+  Uses a mutable set, so that each reduction has to stay on one thread."
+  (distinct-by identity))
+
+(defn- distinct-version-index-handles
+  "Returns a reducible collection of index handles holding the versions of
+  `index-handles`, each version only once, starting at the current version of
+  the resource of type `tid` with `start-id` (optional).
+
+  Each version is kept where it appears first in `index-handles`. With a start
+  id, the index handles before the current version of the start resource are
+  dropped, so `index-handles` have to come in the same order on every page."
+  ([index-handles]
+   (coll/eduction
+    (comp (mapcat ih/to-single-version-ids)
+          distinct-single-version-ids
+          by-id-grouper)
+    index-handles))
+  ([db tid index-handles start-id]
+   (if-let [start-handle (existing-resource-handle db tid start-id)]
+     (coll/eduction
+      (comp (mapcat ih/to-single-version-ids)
+            distinct-single-version-ids
+            (drop-while (partial not= (svi/from-resource-handle start-handle)))
+            by-id-grouper)
+      index-handles)
+     [])))
+
+(defn per-value-index-handles
+  "Returns a reducible collection of index handles of the versions satisfying
+  at least one of `compiled-values`, each version only once, starting at the
+  resource of type `tid` with `start-id` (optional).
+
+  The function `index-handles` gets one compiled value and optionally the start
+  id and returns the index handles of that compiled value, each version only
+  once, starting at the start resource. It's called once for each of
+  `compiled-values`. With several compiled values, the index handles of all of
+  them are concatenated, so paging through them is quadratic."
+  ([index-handles compiled-values]
+   (if (= 1 (count compiled-values))
+     (index-handles (first compiled-values))
+     (distinct-version-index-handles
+      (coll/eduction (mapcat index-handles) compiled-values))))
+  ([db tid index-handles compiled-values start-id]
+   (if (= 1 (count compiled-values))
+     (index-handles (first compiled-values) start-id)
+     (distinct-version-index-handles
+      db tid (coll/eduction (mapcat index-handles) compiled-values)
+      start-id))))

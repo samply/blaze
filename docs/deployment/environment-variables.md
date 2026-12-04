@@ -523,6 +523,8 @@ The maximum number of transactions that were submitted but are not yet indexed. 
 
 Name of a custom search parameter bundle file. Per default, Blaze supports FHIR Search on all FHIR R4 search parameters. However Blaze can be configured to support custom search parameters by specifying the file name of a search parameter bundle in the environment variable `DB_SEARCH_PARAM_BUNDLE`. If such a bundle file name is specified, Blaze will index newly written resources using the search parameters defined in that file. Existing resources can be re-indexed. More information on re-indexing can be found in the [Frontend Docs](../frontend.md).
 
+Every search parameter of the bundle needs a URL, a code and an expression. A value that is blank or isn't a string counts as none. It must not have the URL of another search parameter, nor the same code as another search parameter on one of its base types, neither in the bundle nor among the built-in search parameters. The built-in search parameters are the FHIR R4 ones and the ones Blaze uses for its jobs. The same-code rule includes search parameters with the base `Resource`, which apply to all types. The code of a search parameter of the bundle must also not start with an underscore, because such codes are reserved for built-in search parameters. Otherwise, Blaze doesn't start and names the search parameters, or the zero-based position in the bundle of a search parameter without URL, code or expression. <Badge type="warning" text="Since 1.15.0"/>
+
 ##### Example Config
 
 ```yaml-vue

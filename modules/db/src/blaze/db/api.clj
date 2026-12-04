@@ -423,7 +423,8 @@
 
 (defn count-query
   "Returns a CompletableFuture that will complete with the count of the
-  matching resource handles."
+  matching resource handles or will complete exceptionally with an anomaly if
+  no plan can be made for `query` on `db`."
   [db query]
   (p/-count-query db query))
 
@@ -451,7 +452,8 @@
    (p/-execute-query db query arg1 arg2)))
 
 (defn explain-query
-  "Returns the plan of `query`."
+  "Returns the plan of `query` or an anomaly if no plan can be made for it on
+  `db`."
   [db query]
   (p/-explain-query db query))
 

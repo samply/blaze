@@ -4,6 +4,8 @@
    [blaze.byte-buffer :as bb]
    [blaze.byte-string-spec]
    [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.index.index-handle-test-util :as ih-tu]
+   [blaze.db.impl.index.resource-search-param-value :as r-sp-v]
    [blaze.db.impl.index.resource-search-param-value-test-util :as r-sp-v-tu]
    [blaze.db.impl.index.search-param-value-resource-test-util :as sp-vr-tu]
    [blaze.db.impl.protocols :as p]
@@ -13,7 +15,7 @@
    [blaze.db.impl.search-param.quantity-spec]
    [blaze.db.search-param-registry :as sr]
    [blaze.db.search-param-registry-spec]
-   [blaze.db.test-util :as dtu]
+   [blaze.db.test-util :as dtu :refer [with-db with-system-data]]
    [blaze.fhir-path :as fhir-path]
    [blaze.fhir.hash :as hash]
    [blaze.fhir.hash-spec]
@@ -25,6 +27,7 @@
    [juxt.iota :refer [given]]
    [taoensso.timbre :as log]))
 
+(set! *warn-on-reflection* true)
 (st/instrument)
 (log/set-min-level! :trace)
 
@@ -34,16 +37,16 @@
   (testing "non matching op"
     ;; although a non-matching op isn't allowed in the spec, it could happen at
     ;; runtime, and we have to test that case
-    (st/unstrument `spq/index-handles)
+    (st/unstrument [`spq/index-handles `spq/value-ranges])
 
     (try
-      (spq/index-handles {} (codec/c-hash "value-quantity") 0 0 {:op :foo})
+      (spq/index-handles {} (codec/c-hash "value-quantity") 0 0 [{:op :foo}])
       (catch Exception e
         (is (= "No matching clause: :foo" (ex-message e)))))
 
     (testing "with start-id"
       (try
-        (spq/index-handles {} (codec/c-hash "value-quantity") 0 0 {:op :foo} 0)
+        (spq/index-handles {} (codec/c-hash "value-quantity") 0 0 [{:op :foo}] 0)
         (catch Exception e
           (is (= "No matching clause: :foo" (ex-message e))))))))
 
@@ -154,6 +157,53 @@
               (value-quantity-param search-param-registry) nil ["ne23"])
         ::anom/category := ::anom/unsupported
         ::anom/message := "Error in search parameter `value-quantity`: Unsupported prefix `ne`."))))
+
+;; Observation.value has at most one value, but a Quantity has an index entry
+;; for each of its code, unit and system with code.
+(deftest index-handles-test
+  (with-system-data [{:blaze.db/keys [node] search-param-registry ::dtu/search-param-registry} dtu/config]
+    [[[:put {:fhir/type :fhir/Observation :id "0"
+             :value
+             #fhir/Quantity
+              {:value #fhir/decimal 1M
+               :code #fhir/code "mg"
+               :unit #fhir/string "milligram"}}]
+      [:put {:fhir/type :fhir/Observation :id "1"
+             :value
+             #fhir/Quantity
+              {:value #fhir/decimal 2M
+               :code #fhir/code "mg"
+               :unit #fhir/string "milligram"}}]]]
+
+    (with-db [db node]
+      (let [search-param (value-quantity-param search-param-registry)
+            tid (codec/tid "Observation")
+            version-ids
+            (fn
+              ([values]
+               (ih-tu/version-ids
+                (search-param/index-handles
+                 search-param db tid nil
+                 (search-param/compile-values search-param nil values))))
+              ([values start-id]
+               (ih-tu/version-ids
+                (search-param/index-handles
+                 search-param db tid nil
+                 (search-param/compile-values search-param nil values)
+                 start-id))))]
+
+        (testing "the values of versions with at most one value aren't walked for search values with the same unit"
+          (with-redefs [r-sp-v/first-value-filter
+                        (fn [& _] (throw (Exception. "walk-151843")))]
+            (is (= ["0" "1"] (version-ids ["ge1|mg"])))
+            (is (= ["1"] (version-ids ["ge1|mg"] "1")))
+            (is (= ["0" "1"] (version-ids ["ge1|mg" "le2|mg"])))
+            (is (= ["0" "1"] (version-ids ["1" "2"])))
+            (is (= ["1"] (version-ids ["1" "2"] "1")))))
+
+        (testing "a version matching search values with different units is returned once"
+          (is (= ["0" "1"] (sort (version-ids ["ge1|mg" "ge1|milligram"]))))
+          (is (= ["0" "1"] (sort (version-ids ["ge1" "ge1|mg"])))))))))
 
 (deftest estimated-scan-size-test
   (with-system [{search-param-registry ::dtu/search-param-registry} dtu/search-param-registry-config]

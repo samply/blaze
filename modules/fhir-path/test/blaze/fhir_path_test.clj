@@ -952,3 +952,38 @@
 
   (testing "non-union expression is not split on inner dots"
     (is (= '[(-> Patient :name :given)] (union-branches "Patient.name.given")))))
+
+;; element-path
+
+(deftest element-path-test
+  (testing "a path of elements"
+    (is (= '(-> Patient :birthDate)
+           (fhir-path/element-path '(-> Patient :birthDate)))))
+
+  (testing "type filters keep the path"
+    (are [form] (= '(-> Observation :value) (fhir-path/element-path form))
+      '(as (-> Observation :value) fhir/Quantity)
+      '(-> Observation :value (fn/as fhir/Quantity))
+      '(-> Observation :value (fn/ofType fhir/Quantity))))
+
+  (testing "where keeps the path"
+    (is (= '(-> Observation :subject)
+           (fhir-path/element-path
+            '(-> Observation :subject (fn/where (is (fn/resolve) fhir/Patient))))))
+    (is (= '(-> Patient :name :given)
+           (fhir-path/element-path '(-> Patient :name (fn/where [true]) :given)))))
+
+  (testing "navigating from a filtered path"
+    (is (= '(-> Observation :value :code)
+           (fhir-path/element-path
+            '(-> (as (-> Observation :value) fhir/Quantity) :code)))))
+
+  (testing "other forms have no path"
+    (are [form] (nil? (fhir-path/element-path form))
+      'Patient
+      :birthDate
+      '(-> Patient :name (fn/first))
+      '(-> Patient (fn/extension ["url-164231"]))
+      '(index (-> Patient :name) [0])
+      '(-> (union (-> Patient :name) (-> Patient :address)) :use)
+      ["foo"])))

@@ -1,8 +1,11 @@
 (ns blaze.db.impl.search-param.util-spec
   (:require
    [blaze.byte-string-spec]
+   [blaze.coll.spec :as cs]
    [blaze.db.impl.codec.spec]
    [blaze.db.impl.db.spec]
+   [blaze.db.impl.index :as-alias index]
+   [blaze.db.impl.index.index-handle.spec]
    [blaze.db.impl.index.resource-search-param-value-spec]
    [blaze.db.impl.iterators-spec]
    [blaze.db.impl.search-param.util :as u]
@@ -32,6 +35,16 @@
 (s/fdef u/distinct-by-id
   :args (s/cat :rf ifn?)
   :ret ifn?)
+
+(s/fdef u/per-value-index-handles
+  :args (s/alt :without-start-id (s/cat :index-handles ifn?
+                                        :compiled-values (s/coll-of some? :min-count 1))
+               :with-start-id (s/cat :db :blaze.db.impl/db
+                                     :tid :blaze.db/tid
+                                     :index-handles ifn?
+                                     :compiled-values (s/coll-of some? :min-count 1)
+                                     :start-id :blaze.resource/id))
+  :ret (cs/coll-of ::index/handle))
 
 (s/fdef u/reference-resource-handle-mapper
   :args (s/cat :db :blaze.db.impl/db))

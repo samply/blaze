@@ -34,3 +34,7 @@
 (s/fdef fhir-path/union-branches
   :args (s/cat :form ::fhir-path/form)
   :ret (s/coll-of ::fhir-path/form :kind vector?))
+
+(s/fdef fhir-path/element-path
+  :args (s/cat :form ::fhir-path/form)
+  :ret (s/nilable ::fhir-path/form))

@@ -212,11 +212,7 @@ For the different modifier, the search works the following way:
 
 ###### Equal (eq)
 
-The value interval `v` has to intersect with the query interval `q`. In order to do so, the following must hold:
-* the lower bound or upper bound of `v` is in `q`, or
-* `v` completely encloses `q`.
-
-We start by scanning through the index starting at the lower bound of `q` and ending at the upper bound of `q`. After that, we repeat the same process with the upper bound prefix, not adding any duplicates.
+The query interval `q` has to fully contain the value interval `v`. So the lower bound of `v` has to lie in `q`, and the scan covers only the values with such a lower bound: it starts at the lower bound of `q` and ends after the values whose lower bound equals the upper bound of `q`. A filter drops the values whose upper bound lies after `q`.
 
 ###### Less Than or Equal
 
@@ -230,7 +226,7 @@ We start by scanning through the index starting at the lower bound of `q` and en
 | date         | Observation | 2025-02-01, 2025-02-28 | 2  | b7e3e5f8    |
 | date         | Observation | 2025-03-01, 2025-03-31 | 1  | ba9c9b24    |
 
-Search for `2025` results in the index handles `[1, [6744ed32]]`, `[2, [b7e3e5f8]]` and `[1, [ba9c9b24]]`. Note that the index handles are not distinct and not ordered.
+Search for `2025` results in the index handles `[1, [6744ed32]]`, `[2, [b7e3e5f8]]` and `[1, [ba9c9b24]]`. Note that the index handles are ordered by value, not by id, and that the two versions of resource 1 come in separate index handles. The scan is described in [Scan of Value Ranges](#scan-of-value-ranges).
 
 ##### String
 
@@ -758,6 +754,48 @@ For each **index handle** from the index scan, the query execution will then che
 A scan is more performant than many individual seeks. Therefore, the query planner tries to minimize the number of seeks by selecting the most specific clause for the scan, which will produce the smallest number of index handles that need to be checked in the second phase.
 
 Finally, the index handles that survive the filtering process are converted into full **resource handles**. A resource handle is a more detailed pointer to a resource version, containing not only the resource ID and hash, but also the logical timestamp `t` of that version. This conversion requires an additional seek into the `ResourceAsOf` index for each index handle. This final seek is crucial because it guarantees that the returned resources are consistent with the state of the database at the specific point in time (`t`) of the query.
+
+##### Scan of Value Ranges
+
+Search parameters of type `string`, `number`, `quantity` and `date`, and composite search parameters combining a token with a quantity, can't produce index handles ordered by id, because their index entries are ordered by value first. If no clause of a query can produce them, the query scans the first clause of a single search parameter unordered and seeks the other clauses. For the search parameters above, that scan is a scan of value ranges.
+
+Each value of the clause describes a **range** of index entries: the entries from a start value up to an end value, which isn't part of the range and can be missing. For dates, a filter can drop entries of the range, because the index orders dates by their lower bound only. For example:
+
+* `family=ab` matches all names starting with `ab`, so its range starts at `ab` and ends at `ac`.
+* `value-quantity=ge5|kg` starts at `5 kg` and ends after the last value in `kg`.
+* `date=2025` starts at the lower bound of 2025 and ends after the last value whose lower bound lies in 2025. Its filter drops the values whose upper bound lies after 2025.
+* `date=ge2025` covers all values, because a value starting before 2025 can still end in it. Its filter decides.
+
+The ranges of all values of the clause are sorted by their start and merged into disjoint intervals where they overlap or touch. The scan reads each interval once, in index order. So overlapping values like `family=a,ab` read their common entries only once.
+
+###### First Values
+
+A version of a resource can have several values in these intervals, like a patient with the family names `ab` and `ac` for the clause `family=a`, and every value has its own index entry. The scan outputs every version only once, at its **first value**: the smallest of its values matching one of the ranges. So the index handles come in the order of the first values of their versions, and in the order of their ids for equal first values.
+
+For every entry, the scan checks whether its value is the first value of its version. It walks the values of that version in the `ResourceSearchParamValue` index, from the beginning of the intervals up to the first value matching one of the ranges, and outputs the entry only if both values are equal. The check depends only on the entry and the values of its version, so every page decides the same way. It costs one lookup per entry.
+
+Many search parameters have at most one index entry per version of a resource type, like `date` on Observation, whose element `effective` doesn't repeat. For such a type, the scan skips the check, because every entry holds the first value of its version. An element has at most one value if neither it nor one of its ancestor elements repeats. Every such value has one index entry, except for strings of the types `Address` and `HumanName`, which index several of their parts, and quantities, which index every value with and without its unit. For quantities, the scan skips the check only if all values of the clause have the same unit, or all have none, because then all ranges lie within the entries of one encoding.
+
+###### Paging
+
+A page with a start id continues after the resources of earlier pages. It looks up the current version of the start resource and its first value, and seeks to the index entry of that version with that value. The seek key includes the hash prefix of the version, so the scan starts exactly at that entry. The versions of earlier pages have their first values before that entry, so the page never outputs them again, and every page reads only its own part of the intervals.
+
+The index entries of older versions are part of the scan as well. The conversion to resource handles drops them, because a query returns only the current version of a resource. So every resource is returned once.
+
+###### Example
+
+For this example, we don't encode the values.
+
+| search-param | type    | value | id | hash-prefix |
+|--------------|---------|-------|----|-------------|
+| family       | Patient | a     | 2  | 6744ed32    |
+| family       | Patient | ab    | 1  | b7e3e5f8    |
+| family       | Patient | ab    | 3  | ba9c9b24    |
+| family       | Patient | ac    | 1  | b7e3e5f8    |
+
+The clause `family=a` has a range from `a` to `b`. Without a start id, the scan outputs the index handles `[2 [6744ed32]]`, `[1 [b7e3e5f8]]` and `[3 [ba9c9b24]]`. It drops the entry with `ac`, because the first value of patient 1 is `ab`, not `ac`.
+
+With two results per page, the second page starts at patient 3. Its first value is `ab`, so the page seeks to the entry `ab, 3, ba9c9b24` and outputs it. The entry with `ac` follows, which the page drops as well, so it doesn't return patient 1 again.
 
 #### Example
 

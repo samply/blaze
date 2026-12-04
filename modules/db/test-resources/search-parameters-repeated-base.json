@@ -1,0 +1,20 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "SearchParameter",
+        "url": "url-120118",
+        "name": "issued",
+        "code": "issued",
+        "base": [
+          "Observation",
+          "Observation"
+        ],
+        "type": "date",
+        "expression": "Observation.issued"
+      }
+    }
+  ]
+}

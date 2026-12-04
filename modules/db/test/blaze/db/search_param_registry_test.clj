@@ -42,6 +42,10 @@
       (testing "compile and form"
         (is (= form (fhir-path/form (fhir-path/compile form))))))))
 
+(defn- config-with-extra-bundle [file]
+  (assoc-in config [:blaze.db/search-param-registry :extra-bundle-file]
+            (str "test-resources/" file)))
+
 (deftest init-test
   (testing "nil config"
     (given-failed-system {:blaze.db/search-param-registry nil}
@@ -81,6 +85,101 @@
         :key := :blaze.db/search-param-registry
         :reason := ::ig/build-threw-exception)))
 
+  (testing "search params with the same code on the same type"
+    (given-failed-system (config-with-extra-bundle "search-parameters-same-code-same-type.json")
+      :key := :blaze.db/search-param-registry
+      :reason := ::ig/build-threw-exception
+      [:cause-data ::anom/category] := ::anom/conflict
+      [:cause-data ::anom/message] := "The search params `http://hl7.org/fhir/SearchParameter/clinical-date` and `url-151912` have the same code `date` on the type `Observation`."))
+
+  (testing "a search param on Resource with the code of a search param on a type"
+    (given-failed-system (config-with-extra-bundle "search-parameters-same-code-resource-base.json")
+      :key := :blaze.db/search-param-registry
+      :reason := ::ig/build-threw-exception
+      [:cause-data ::anom/category] := ::anom/conflict
+      [:cause-data ::anom/message] := "The search params `http://hl7.org/fhir/SearchParameter/ActivityDefinition-date` and `url-152237` have the same code `date` on the type `ActivityDefinition`."))
+
+  (testing "a search param on a type with the code of a search param on Resource"
+    (given-failed-system (config-with-extra-bundle "search-parameters-same-code-type-base.json")
+      :key := :blaze.db/search-param-registry
+      :reason := ::ig/build-threw-exception
+      [:cause-data ::anom/category] := ::anom/conflict
+      [:cause-data ::anom/message] := "The search params `url-104637` and `url-152331` have the same code `custom-104637` on the type `Observation`."))
+
+  (testing "a search param with a code starting with an underscore"
+    (given-failed-system (config-with-extra-bundle "search-parameters-underscore-code.json")
+      :key := :blaze.db/search-param-registry
+      :reason := ::ig/build-threw-exception
+      [:cause-data ::anom/category] := ::anom/incorrect
+      [:cause-data ::anom/message] := "The custom search param `url-104512` has the code `__issued` starting with an underscore, which is reserved for built-in search params."))
+
+  (testing "a search param without URL"
+    (testing "is rejected before its code starting with an underscore"
+      (given-failed-system (config-with-extra-bundle "search-parameters-missing-url.json")
+        :key := :blaze.db/search-param-registry
+        :reason := ::ig/build-threw-exception
+        [:cause-data ::anom/category] := ::anom/incorrect
+        [:cause-data ::anom/message] := "Entry 1 of the custom search param bundle has no URL."))
+
+    (testing "is also one with a blank URL"
+      (given-failed-system (config-with-extra-bundle "search-parameters-blank-url.json")
+        :key := :blaze.db/search-param-registry
+        :reason := ::ig/build-threw-exception
+        [:cause-data ::anom/category] := ::anom/incorrect
+        [:cause-data ::anom/message] := "Entry 1 of the custom search param bundle has no URL.")))
+
+  (testing "a search param without code is rejected"
+    (given-failed-system (config-with-extra-bundle "search-parameters-missing-code.json")
+      :key := :blaze.db/search-param-registry
+      :reason := ::ig/build-threw-exception
+      [:cause-data ::anom/category] := ::anom/incorrect
+      [:cause-data ::anom/message] := "Entry 1 of the custom search param bundle has no code."))
+
+  (testing "a search param with an empty expression is rejected"
+    (given-failed-system (config-with-extra-bundle "search-parameters-empty-expression.json")
+      :key := :blaze.db/search-param-registry
+      :reason := ::ig/build-threw-exception
+      [:cause-data ::anom/category] := ::anom/incorrect
+      [:cause-data ::anom/message] := "Entry 1 of the custom search param bundle has no expression."))
+
+  (testing "a search param with a URL, code or expression that isn't a string is rejected"
+    (doseq [[field name] [["url" "URL"] ["code" "code"] ["expression" "expression"]]]
+      (given-failed-system (config-with-extra-bundle (format "search-parameters-non-string-%s.json" field))
+        :key := :blaze.db/search-param-registry
+        :reason := ::ig/build-threw-exception
+        [:cause-data ::anom/category] := ::anom/incorrect
+        [:cause-data ::anom/message] := (format "Entry 1 of the custom search param bundle has no %s." name))))
+
+  (testing "a search param with an invalid expression is rejected naming its URL"
+    (given-failed-system (config-with-extra-bundle "search-parameters-invalid-expression.json")
+      :key := :blaze.db/search-param-registry
+      :reason := ::ig/build-threw-exception
+      [:cause-data ::anom/category] := ::anom/incorrect
+      [:cause-data ::anom/message] := "The search param `url-141729` can't be created: unknown function `foo` in expression `Observation.foo()`"))
+
+  (testing "a search param with a repeated base"
+    (with-system [{:blaze.db/keys [search-param-registry]} (config-with-extra-bundle "search-parameters-repeated-base.json")]
+      (given (sr/get search-param-registry "issued" "Observation")
+        :url := "url-120118")))
+
+  (testing "a search param with the URL of another search param"
+    (given-failed-system (config-with-extra-bundle "search-parameters-same-url.json")
+      :key := :blaze.db/search-param-registry
+      :reason := ::ig/build-threw-exception
+      [:cause-data ::anom/category] := ::anom/conflict
+      [:cause-data ::anom/message] := "The search param `http://hl7.org/fhir/SearchParameter/clinical-date` is defined twice."))
+
+  (testing "entries without a SearchParameter are skipped with a warning"
+    (tu/with-global-log-capture [operation-outcome "Skip entry 0 of the custom search param bundle, because it isn't a SearchParameter."]
+      (tu/with-global-log-capture [missing-resource "Skip entry 1 of the custom search param bundle, because it isn't a SearchParameter."]
+        (with-system [{:blaze.db/keys [search-param-registry]} (config-with-extra-bundle "search-parameters-other-entries.json")]
+          (given (sr/get search-param-registry "issued" "Observation")
+            :url := "url-113427")
+          (given (deref operation-outcome 0 nil)
+            :level := :warn)
+          (given (deref missing-resource 0 nil)
+            :level := :warn)))))
+
   (testing "with nil extra bundle file"
     (is (->> (ig/init (assoc-in
                        config
@@ -96,6 +195,59 @@
   (testing "with extra bundle file"
     (is (->> (:blaze.db/search-param-registry (ig/init config-extra))
              (s/valid? :blaze.db/search-param-registry)))))
+
+(deftest single-value-types-test
+  (let [single-value-paths '{(-> Observation :effective) #{"dateTime" "Period"}
+                             (-> Observation :issued) #{"instant"}
+                             (-> Observation :value) #{"Quantity" "SampledData"}
+                             (-> Patient :birthDate) #{"date"}
+                             (-> Location :address) #{"Address"}
+                             (-> Location :name) #{"string"}}]
+    (testing "types whose branches select one element with at most one value"
+      (is (= #{"Observation" "Patient"}
+             (sr/single-value-types
+              single-value-paths
+              '(union (-> Observation :effective) (-> Patient :birthDate)
+                      (-> Encounter :location :period))))))
+
+    (testing "branches filtering the same element"
+      (is (= #{"Observation"}
+             (sr/single-value-types
+              single-value-paths
+              '(union (as (-> Observation :value) fhir/Quantity)
+                      (as (-> Observation :value) fhir/SampledData))))))
+
+    (testing "branches selecting different elements of one type"
+      (is (= #{} (sr/single-value-types
+                  single-value-paths
+                  '(union (-> Observation :effective) (-> Observation :issued))))))
+
+    (testing "a branch without path"
+      (is (= #{} (sr/single-value-types
+                  single-value-paths
+                  '(union (-> Observation :effective)
+                          (-> Patient (fn/extension ["url-164231"])))))))
+
+    (testing "element types with several values per element"
+      (is (= #{"Location"}
+             (sr/single-value-types
+              single-value-paths
+              '(-> Location :name)
+              #{"Address" "HumanName"})))
+      (is (= #{} (sr/single-value-types
+                  single-value-paths
+                  '(-> Location :address)
+                  #{"Address" "HumanName"})))
+      (is (= #{} (sr/single-value-types
+                  single-value-paths
+                  '(-> Observation :value)
+                  #{"SampledData"}))))
+
+    (testing "a branch on an abstract base type"
+      (is (= #{} (sr/single-value-types
+                  single-value-paths
+                  '(union (-> Observation :effective)
+                          (-> Resource :meta :lastUpdated))))))))
 
 (deftest get-test
   (testing "default system"

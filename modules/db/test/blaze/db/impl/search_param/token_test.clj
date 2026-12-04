@@ -4,6 +4,7 @@
    [blaze.byte-buffer :as bb]
    [blaze.coll.core :as coll]
    [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.index.index-handle :as ih]
    [blaze.db.impl.index.resource-search-param-value-test-util :as r-sp-v-tu]
    [blaze.db.impl.index.search-param-value-resource-spec]
    [blaze.db.impl.index.search-param-value-resource-test-util :as sp-vr-tu]
@@ -14,7 +15,7 @@
    [blaze.db.impl.search-param.token-spec]
    [blaze.db.search-param-registry :as sr]
    [blaze.db.search-param-registry-spec]
-   [blaze.db.test-util :as dtu]
+   [blaze.db.test-util :as dtu :refer [with-db with-system-data]]
    [blaze.fhir-path :as fhir-path]
    [blaze.fhir.hash :as hash]
    [blaze.fhir.hash-spec]
@@ -62,6 +63,47 @@
         (is (false? (p/-supports-ordered-compartment-index-handles search-param nil nil)))
         (is (ba/unsupported? (p/-ordered-compartment-index-handles search-param nil nil nil nil nil)))
         (is (ba/unsupported? (p/-ordered-compartment-index-handles search-param nil nil nil nil nil nil)))))))
+
+;; the start resource of a page always exists, but the scans don't rely on it
+(deftest start-resource-not-found-test
+  (with-system-data [{:blaze.db/keys [node] search-param-registry ::dtu/search-param-registry} dtu/config]
+    [[[:put {:fhir/type :fhir/Patient :id "0"}]
+      [:put {:fhir/type :fhir/Observation :id "0"
+             :subject #fhir/Reference{:reference #fhir/string "Patient/0"}
+             :code #fhir/CodeableConcept{:coding [#fhir/Coding{:system #fhir/uri "system-151007" :code #fhir/code "code-151012"}]}}]]]
+
+    (let [search-param (code-param search-param-registry)
+          compiled-values (search-param/compile-values search-param nil ["system-151007|code-151012"])
+          observation-tid (codec/tid "Observation")
+          compartment [(codec/c-hash "Patient") "0"]]
+      (with-db [db node]
+        (testing "the scan finds the Observation"
+          (is (= 1 (count (vec (search-param/index-handles search-param db observation-tid nil compiled-values "0")))))
+          (is (= 1 (count (vec (search-param/ordered-compartment-index-handles search-param db compartment observation-tid nil compiled-values "0"))))))
+
+        (testing "the scan returns nothing if the start resource doesn't exist"
+          ;; the id - sorts before the id 0
+          (is (empty? (vec (search-param/index-handles search-param db observation-tid nil compiled-values "-"))))
+          (is (empty? (vec (search-param/ordered-compartment-index-handles search-param db compartment observation-tid nil compiled-values "-")))))))))
+
+(deftest index-handles-several-values-test
+  (with-system-data [{:blaze.db/keys [node] search-param-registry ::dtu/search-param-registry} dtu/config]
+    [[[:put {:fhir/type :fhir/Observation :id "0"
+             :code #fhir/CodeableConcept{:coding [#fhir/Coding{:system #fhir/uri "system-151007" :code #fhir/code "code-b"}]}}]
+      [:put {:fhir/type :fhir/Observation :id "1"
+             :code #fhir/CodeableConcept{:coding [#fhir/Coding{:system #fhir/uri "system-151007" :code #fhir/code "code-a"}]}}]]]
+
+    (let [search-param (code-param search-param-registry)
+          compiled-values (search-param/compile-values search-param nil ["system-151007|code-a" "system-151007|code-b"])
+          observation-tid (codec/tid "Observation")
+          ids #(mapv ih/id %)]
+      (with-db [db node]
+        (testing "the index handles are ordered by id"
+          (is (= ["0" "1"] (ids (search-param/index-handles search-param db observation-tid nil compiled-values))))
+          (is (= ["0" "1"] (ids (search-param/index-handles search-param db observation-tid nil compiled-values "0")))))
+
+        (testing "starting at the second id"
+          (is (= ["1"] (ids (search-param/index-handles search-param db observation-tid nil compiled-values "1")))))))))
 
 (defn- index-entries [search-param linked-compartments hash resource]
   (vec (search-param/index-entries search-param linked-compartments hash resource)))

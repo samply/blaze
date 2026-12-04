@@ -15,7 +15,7 @@
   (:import
    [clojure.lang IReduceInit]
    [java.lang AutoCloseable]
-   [java.util Iterator]))
+   [java.util Arrays Iterator]))
 
 (set! *warn-on-reflection* true)
 (set! *unchecked-math* :warn-on-boxed)
@@ -158,6 +158,99 @@
            (rf result input)
            result))))))
 
+(defn- walk!
+  "Seeks `iter` to the key in the flipped `target-buf` and walks the keys from
+  there while their first `prefix-length` bytes match the target.
+
+  Returns the first decision of `decide`, which gets each key byte buffer, the
+  `input` and the `value`, that isn't nil or nil if the walk ends undecided."
+  [iter ^objects key-buf-state target-buf prefix-length decide input value]
+  (bb/flip! target-buf)
+  (kv/seek-buffer! iter target-buf)
+  (loop []
+    (when (kv/valid? iter)
+      (let [key-buf (swap-buf! key-buf-state read-key! iter)]
+        (bb/rewind! target-buf)
+        (when (prefix-matches* target-buf key-buf prefix-length)
+          (let [decision (decide key-buf input value)]
+            (if (nil? decision)
+              (do (kv/next! iter) (recur))
+              decision)))))))
+
+(defn walk-filter
+  "Returns a stateful transducer that filters its inputs by walking keys of
+  `column-family`.
+
+  For each input, the walk starts at the first key at or past the target byte
+  buffer that `encode` fills and ends when the first `(prefix-length input)`
+  bytes of the key no longer match the target. The `encode` function gets the
+  cleared target byte buffer and the input and returns a possibly enlarged
+  target byte buffer.
+
+  The `decide` function gets each key byte buffer of the walk and the input
+  and returns true to keep the input, false to drop it or nil to walk on.
+  Inputs whose walk ends undecided are kept.
+
+  All walks of one reduction share one iterator."
+  [snapshot column-family encode prefix-length decide]
+  (let [decide (fn [key-buf input _] (decide key-buf input))]
+    (fn [rf]
+      (let [iter (kv/new-iterator snapshot column-family)
+            encode (fn [target-buf input]
+                     (bb/clear! target-buf)
+                     (encode target-buf input))
+            target-buf-state (buf-state)
+            key-buf-state (buf-state)]
+        (fn
+          ([result]
+           (.close ^AutoCloseable iter)
+           (rf result))
+          ([result input]
+           (let [target-buf (swap-buf! target-buf-state encode input)]
+             (if (false? (walk! iter key-buf-state target-buf
+                                (prefix-length input) decide input nil))
+               result
+               (rf result input)))))))))
+
+(defn value-walk-filter
+  "Returns a stateful transducer that filters its inputs by walking keys of
+  `column-family` for each of the `values`.
+
+  For each input and value, the walk starts at the first key at or past the
+  target byte buffer that `encode` fills and ends when the first
+  `(prefix-length input)` bytes of the key no longer match the target. The
+  `encode` function gets the cleared target byte buffer, the input and the
+  value and returns a possibly enlarged target byte buffer.
+
+  The `decide` function gets each key byte buffer of the walk, the input and the
+  value and returns true to keep the input, false to end the walk or nil to
+  walk on. Inputs are kept if the walk of one of the values decides to keep
+  them.
+
+  All walks of one reduction share one iterator."
+  [snapshot column-family encode prefix-length decide values]
+  (fn [rf]
+    (let [iter (kv/new-iterator snapshot column-family)
+          encode (fn [target-buf input value]
+                   (bb/clear! target-buf)
+                   (encode target-buf input value))
+          target-buf-state (buf-state)
+          key-buf-state (buf-state)]
+      (fn
+        ([result]
+         (.close ^AutoCloseable iter)
+         (rf result))
+        ([result input]
+         (let [prefix-length (prefix-length input)]
+           (if (some
+                (fn [value]
+                  (let [target-buf (swap-buf! target-buf-state encode input value)]
+                    (true? (walk! iter key-buf-state target-buf prefix-length
+                                  decide input value))))
+                values)
+             (rf result input)
+             result)))))))
+
 (defn target-length-matcher
   "Returns a matcher that can be used with `seek-key-filter` that calls the
   `matches?` function if the whole target byte buffer is a prefix of the key
@@ -211,34 +304,47 @@
   (close [_]
     (.close ^AutoCloseable iter)))
 
+(defn- seek-fn
+  "Returns a function seeking a kv iterator to `start-key`."
+  [start-key]
+  (let [start-key (bs/to-byte-array start-key)]
+    #(kv/seek! % start-key)))
+
+(defn- seek-exact-or-fn
+  "Returns a function seeking a kv iterator to `start-key` if it exists and to
+  `other-start-key` otherwise."
+  [start-key other-start-key]
+  (let [start-key (bs/to-byte-array start-key)
+        other-start-key (bs/to-byte-array other-start-key)]
+    (fn [iter]
+      (kv/seek! iter start-key)
+      (when-not (and (kv/valid? iter) (Arrays/equals ^bytes (kv/key iter) start-key))
+        (kv/seek! iter other-start-key)))))
+
 (defn- kv-iterable
   "Returns an iterable whose iterators return the kv iterator itself, positioned
-  at successive entries starting with `start-key`."
-  [snapshot column-family start-key]
+  at successive entries starting where the function `seek!` positions it."
+  [snapshot column-family seek!]
   (reify Iterable
     (iterator [_]
       (let [iter (kv/new-iterator snapshot column-family)]
-        (kv/seek! iter (bs/to-byte-array start-key))
+        (seek! iter)
         (->KvEntryIterator iter false)))))
 
 (defn- coll
-  ([snapshot column-family xform]
-   (reify
-     IReduceInit
-     (reduce [_ rf init]
-       (with-open [iter (kv/new-iterator snapshot column-family)]
-         (kv/seek-to-first! iter)
-         (reduce-iter! iter kv/next! (xform (completing rf)) init)))))
-  ([snapshot column-family xform start-key]
-   (reify
-     IReduceInit
-     (reduce [_ rf init]
-       (with-open [iter (kv/new-iterator snapshot column-family)]
-         (kv/seek! iter (bs/to-byte-array start-key))
-         (reduce-iter! iter kv/next! (xform (completing rf)) init)))
-     Iterable
-     (iterator [_]
-       (.iterator ^Iterable (coll/eduction xform (kv-iterable snapshot column-family start-key)))))))
+  "Returns a reducible and iterable collection of the values `xform` creates
+  from the entries of `column-family`, starting where the function `seek!`
+  positions the kv iterator."
+  [snapshot column-family xform seek!]
+  (reify
+    IReduceInit
+    (reduce [_ rf init]
+      (with-open [iter (kv/new-iterator snapshot column-family)]
+        (seek! iter)
+        (reduce-iter! iter kv/next! (xform (completing rf)) init)))
+    Iterable
+    (iterator [_]
+      (.iterator ^Iterable (coll/eduction xform (kv-iterable snapshot column-family seek!))))))
 
 (defn- coll-prev [snapshot column-family xform start-key]
   (reify IReduceInit
@@ -270,7 +376,7 @@
   The `decode` function has to accept a byte buffer and decode it into an
   immutable value which will end up in the collection."
   [snapshot column-family decode start-key]
-  (coll snapshot column-family (key-decoder decode) start-key))
+  (coll snapshot column-family (key-decoder decode) (seek-fn start-key)))
 
 (defn- take-while-prefix-matches
   "Returns a transducer that takes key buffers as long as their contents start
@@ -295,11 +401,17 @@
   from keys of `column-family` starting with `start-key` and ending when
   `prefix-length` bytes of `start-key` no longer match.
 
+  With `other-start-key`, starts with `start-key` only if it exists and with
+  `other-start-key` otherwise. Both start keys have to share the prefix.
+
   The transducer `xform` will receive the key byte buffer and has to emit
   immutable values. The key byte buffer is reused for the next key."
-  [snapshot column-family xform prefix-length start-key]
-  (coll snapshot column-family (prefix-xf start-key prefix-length xform)
-        start-key))
+  ([snapshot column-family xform prefix-length start-key]
+   (coll snapshot column-family (prefix-xf start-key prefix-length xform)
+         (seek-fn start-key)))
+  ([snapshot column-family xform prefix-length start-key other-start-key]
+   (coll snapshot column-family (prefix-xf start-key prefix-length xform)
+         (seek-exact-or-fn start-key other-start-key))))
 
 (defn prefix-keys-prev-xf
   "Like `prefix-keys-xf` but iterates in reverse, starting with `start-key` and
@@ -357,9 +469,9 @@
   The transducer `xform` will receive a tuple of key byte buffer and value
   byte buffer and has to emit an immutable value."
   ([snapshot column-family xform]
-   (coll snapshot column-family (entries-xf xform)))
+   (coll snapshot column-family (entries-xf xform) kv/seek-to-first!))
   ([snapshot column-family xform start-key]
-   (coll snapshot column-family (entries-xf xform) start-key)))
+   (coll snapshot column-family (entries-xf xform) (seek-fn start-key))))
 
 (defn- entries-take-while-prefix-matches
   "Returns a transducer that takes tuples of key buffers and value buffers as
@@ -392,7 +504,7 @@
   byte buffer and has to emit an immutable value."
   [snapshot column-family xform prefix-length start-key]
   (coll snapshot column-family (entries-prefix-xf prefix-length start-key xform)
-        start-key))
+        (seek-fn start-key)))
 
 (defn prefix-entries-prev
   "Like `prefix-entries` but iterates in reverse, starting with `start-key` and

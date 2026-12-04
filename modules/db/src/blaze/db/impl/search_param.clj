@@ -66,18 +66,16 @@
   with `tid` that satisfy at least one of the `compiled-values` at
   `search-param` with `modifier`, starting with `start-id` (optional).
 
-  The `start-id` can be only used if there is only one single compiled value.
+  Each version is held by at most one index handle. The index handles are not
+  ordered by id.
 
-  The index handles are not distinct and not ordered by id."
+  Search params that postprocess their matches can also return index handles
+  that don't satisfy the `compiled-values`, which their postprocessing
+  removes."
   ([search-param db tid modifier compiled-values]
-   (if (= 1 (count compiled-values))
-     (p/-index-handles search-param db tid modifier (first compiled-values))
-     (coll/eduction
-      (mapcat #(p/-index-handles search-param db tid modifier %))
-      compiled-values)))
+   (p/-index-handles search-param db tid modifier compiled-values))
   ([search-param db tid modifier compiled-values start-id]
-   (assert (= 1 (count compiled-values)))
-   (p/-index-handles search-param db tid modifier (first compiled-values) start-id)))
+   (p/-index-handles search-param db tid modifier compiled-values start-id)))
 
 (defn sorted-index-handles
   "Returns a reducible collection of index handles sorted by `search-param` in

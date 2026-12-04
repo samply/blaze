@@ -4,25 +4,28 @@
    [blaze.byte-string :as bs :refer [byte-string?]]
    [blaze.byte-string-spec]
    [blaze.db.impl.index.resource-search-param-value :as r-sp-v]
+   [blaze.db.impl.search-param.value-scan :as-alias vs]
+   [blaze.db.impl.search-param.value-scan.spec]
    [blaze.db.kv.spec]
    [blaze.fhir.hash-spec]
    [clojure.spec.alpha :as s]))
 
-(s/fdef r-sp-v/next-value
-  :args (s/cat :snapshot :blaze.db.kv/snapshot
-               :resource-handle :blaze.db/resource-handle
-               :c-hash :blaze.db/c-hash
-               :value (s/? (s/cat :value-prefix-length nat-int?
-                                  :value byte-string?)))
-  :ret (s/nilable byte-string?))
+(s/fdef r-sp-v/first-value-filter
+  :args (s/and (s/cat :snapshot :blaze.db.kv/snapshot
+                      :tid :blaze.db/tid
+                      :c-hash :blaze.db/c-hash
+                      :prefix-length (s/? nat-int?)
+                      :start-value byte-string?
+                      :matches? ifn?)
+               (fn [{:keys [prefix-length start-value]}]
+                 (<= (or prefix-length 0) (bs/size start-value))))
+  :ret fn?)
 
-(s/fdef r-sp-v/value-filter
+(s/fdef r-sp-v/range-filter
   :args (s/cat :snapshot :blaze.db.kv/snapshot
-               :seek (s/? fn?)
                :encode fn?
-               :matches? fn?
-               :value-prefix-length (s/? fn?)
-               :values (s/coll-of some? :min-count 1))
+               :prefix-length fn?
+               :ranges (s/coll-of ::vs/range :min-count 1))
   :ret fn?)
 
 (s/fdef r-sp-v/value-prefix-filter

@@ -149,6 +149,54 @@
            (mapcat #(resource-element-entries canonical-url-set complex-canonical % false)
                    (abstract-base-resources))))))
 
+(defn- element-names
+  "Returns the vector of the resource type and element names of the path of
+  `element` without the `[x]` suffix of choice types."
+  {:arglists '([element])}
+  [{:keys [path]}]
+  (str/split (str/replace path "[x]" "") #"\."))
+
+(defn- element-and-ancestor-names
+  "Returns the element names of the element with `names` and of its ancestor
+  elements, excluding the resource."
+  [names]
+  (map #(subvec names 0 %) (range 2 (inc (count names)))))
+
+(defn- path-form
+  "Returns the FHIRPath form navigating along `names`, like
+  `(-> Observation :effective)`."
+  {:arglists '([names])}
+  [[type & element-names]]
+  (apply list '-> (symbol type) (map keyword element-names)))
+
+(defn- type-codes
+  "Returns the set of the codes of the types of `element`."
+  [element]
+  (into #{} (map :code) (:type element)))
+
+(defn- single-value-element-paths
+  "Returns a map of the forms of the paths of the elements of `resource` that
+  have at most one value, because neither they nor one of their ancestors
+  repeat, to the codes of their types."
+  [resource]
+  (let [non-repeating (into {}
+                            (comp (filter (comp #{"1"} :max))
+                                  (map (juxt element-names type-codes)))
+                            (:element (:snapshot resource)))]
+    (into {}
+          (comp (filter #(every? non-repeating (element-and-ancestor-names (key %))))
+                (map (fn [[names types]] [(path-form names) types])))
+          non-repeating)))
+
+(defn single-value-paths
+  "Returns a map of the FHIRPath forms of the paths of the elements of R4
+  resources that have at most one value, like `(-> Observation :effective)`, to
+  the set of the codes of their types.
+
+  Paths of choice types have no type suffix."
+  [repo]
+  (into {} (mapcat single-value-element-paths) (resources repo)))
+
 (defn- register-all!
   "Register specs for all FHIR data types and resources.
 

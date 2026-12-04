@@ -60,13 +60,14 @@
                :tid :blaze.db/tid
                :clauses ::query/clauses
                :start-id (s/? :blaze.resource/id))
-  :ret (cs/coll-of :blaze.db/resource-handle))
+  :ret (s/or :handles (cs/coll-of :blaze.db/resource-handle)
+             :anomaly ::anom/anomaly))
 
 (s/fdef index/type-query-plan
   :args (s/cat :db :blaze.db.impl/db
                :tid :blaze.db/tid
                :clauses ::query/clauses)
-  :ret :blaze.db.query/plan)
+  :ret (s/or :plan :blaze.db.query/plan :anomaly ::anom/anomaly))
 
 (s/fdef index/type-query-total
   :args (s/cat :db :blaze.db.impl/db

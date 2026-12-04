@@ -18,3 +18,7 @@
 (s/fdef sdr/expression-types
   :args (s/cat :repo :blaze.fhir/structure-definition-repo)
   :ret (s/map-of string? #{:code :canonical :canonical-url}))
+
+(s/fdef sdr/single-value-paths
+  :args (s/cat :repo :blaze.fhir/structure-definition-repo)
+  :ret (s/map-of seq? (s/coll-of string? :kind set?)))

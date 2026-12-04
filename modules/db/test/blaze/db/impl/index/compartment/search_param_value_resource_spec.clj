@@ -4,8 +4,11 @@
    [blaze.byte-string :refer [byte-string?]]
    [blaze.byte-string-spec]
    [blaze.coll.core-spec]
+   [blaze.coll.spec :as cs]
    [blaze.db.impl.codec-spec]
+   [blaze.db.impl.index :as-alias index]
    [blaze.db.impl.index.compartment.search-param-value-resource :as c-sp-vr]
+   [blaze.db.impl.index.index-handle.spec]
    [blaze.db.impl.iterators-spec]
    [blaze.db.impl.search-param.spec]
    [blaze.db.kv.spec]
@@ -18,7 +21,9 @@
                :c-hash :blaze.db/c-hash
                :tid :blaze.db/tid
                :value byte-string?
-               :start-id (s/? :blaze.resource/id)))
+               :start (s/? (s/cat :start-id :blaze.resource/id
+                                  :start-hash :blaze.resource/hash)))
+  :ret (cs/coll-of ::index/handle))
 
 (s/fdef c-sp-vr/index-entry
   :args (s/cat :compartment :blaze.db/compartment

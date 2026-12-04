@@ -49,3 +49,24 @@
       (let [ret-spec (:ret (s/get-spec `sdr/expression-types))]
         (is (s/valid? ret-spec types))
         (is (not (s/valid? ret-spec {"Patient.status" :not-a-valid-kind})))))))
+
+(deftest single-value-paths-test
+  (let [paths (sdr/single-value-paths structure-definition-repo)]
+    (testing "elements with at most one value map to their types"
+      (is (= #{"date"} (paths '(-> Patient :birthDate))))
+      (is (= #{"Address"} (paths '(-> Location :address))))
+      (is (= #{"Reference"} (paths '(-> Observation :subject))))
+      (is (= #{"CodeableConcept"}
+             (paths '(-> Encounter :hospitalization :dischargeDisposition)))))
+    (testing "choice types map to all of their types"
+      (is (= #{"dateTime" "Period" "Timing" "instant"}
+             (paths '(-> Observation :effective)))))
+    (testing "elements with several values"
+      (is (not (contains? paths '(-> Patient :name))))
+      (is (not (contains? paths '(-> Encounter :location)))))
+    (testing "elements below an element with several values"
+      (is (not (contains? paths '(-> Patient :name :family))))
+      (is (not (contains? paths '(-> Encounter :location :period))))
+      (is (not (contains? paths '(-> Observation :component :value)))))
+    (testing "does not include abstract base resource paths"
+      (is (not (contains? paths '(-> Resource :meta)))))))

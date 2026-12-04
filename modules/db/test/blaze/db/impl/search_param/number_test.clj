@@ -4,6 +4,8 @@
    [blaze.byte-buffer :as bb]
    [blaze.byte-string-spec]
    [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.index.index-handle-test-util :as ih-tu]
+   [blaze.db.impl.index.resource-search-param-value :as r-sp-v]
    [blaze.db.impl.index.resource-search-param-value-test-util :as r-sp-v-tu]
    [blaze.db.impl.index.search-param-value-resource-test-util :as sp-vr-tu]
    [blaze.db.impl.protocols :as p]
@@ -13,7 +15,7 @@
    [blaze.db.impl.search-param.util-spec]
    [blaze.db.search-param-registry :as sr]
    [blaze.db.search-param-registry-spec]
-   [blaze.db.test-util :as dtu]
+   [blaze.db.test-util :as dtu :refer [with-db with-system-data]]
    [blaze.fhir-path :as fhir-path]
    [blaze.fhir.hash :as hash]
    [blaze.fhir.hash-spec]
@@ -25,6 +27,7 @@
    [juxt.iota :refer [given]]
    [taoensso.timbre :as log]))
 
+(set! *warn-on-reflection* true)
 (st/instrument)
 (log/set-min-level! :trace)
 
@@ -118,6 +121,37 @@
 
 (defn- index-entries [search-param linked-compartments hash resource]
   (vec (search-param/index-entries search-param linked-compartments hash resource)))
+
+;; ChargeItem.factorOverride has at most one value,
+;; RiskAssessment.prediction.probability several.
+(deftest index-handles-test
+  (with-system-data [{:blaze.db/keys [node] search-param-registry ::dtu/search-param-registry} dtu/config]
+    [[[:put {:fhir/type :fhir/ChargeItem :id "0"
+             :factorOverride #fhir/decimal 1M}]
+      [:put {:fhir/type :fhir/ChargeItem :id "1"
+             :factorOverride #fhir/decimal 2M}]
+      [:put {:fhir/type :fhir/RiskAssessment :id "0"
+             :prediction
+             [{:fhir/type :fhir.RiskAssessment/prediction
+               :probability #fhir/decimal 0.1M}
+              {:fhir/type :fhir.RiskAssessment/prediction
+               :probability #fhir/decimal 0.2M}]}]]]
+
+    (with-db [db node]
+      (testing "the values of versions with at most one value aren't walked"
+        (with-redefs [r-sp-v/first-value-filter
+                      (fn [& _] (throw (Exception. "walk-132719")))]
+          (let [search-param (sr/get search-param-registry "factor-override" "ChargeItem")
+                compiled-values (search-param/compile-values search-param nil ["ge1"])
+                tid (codec/tid "ChargeItem")]
+            (is (= ["0" "1"] (ih-tu/version-ids (search-param/index-handles search-param db tid nil compiled-values))))
+            (is (= ["1"] (ih-tu/version-ids (search-param/index-handles search-param db tid nil compiled-values "1")))))))
+
+      (testing "a version with several values is returned once"
+        (let [search-param (probability-param search-param-registry)
+              compiled-values (search-param/compile-values search-param nil ["ge0.1"])
+              tid (codec/tid "RiskAssessment")]
+          (is (= ["0"] (ih-tu/version-ids (search-param/index-handles search-param db tid nil compiled-values)))))))))
 
 (deftest index-entries-test
   (with-system [{search-param-registry ::dtu/search-param-registry} dtu/search-param-registry-config]

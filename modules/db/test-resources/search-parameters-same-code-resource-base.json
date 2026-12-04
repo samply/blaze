@@ -1,0 +1,19 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "SearchParameter",
+        "url": "url-152237",
+        "name": "date",
+        "code": "date",
+        "base": [
+          "Resource"
+        ],
+        "type": "date",
+        "expression": "Resource.meta.lastUpdated"
+      }
+    }
+  ]
+}

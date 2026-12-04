@@ -9,6 +9,7 @@
    [blaze.coll.core :as coll]
    [blaze.db.api :as d]
    [blaze.db.api-spec]
+   [blaze.db.impl.codec :as codec]
    [blaze.db.impl.codec.date :as codec-date]
    [blaze.db.impl.db-spec]
    [blaze.db.impl.index.resource-search-param-value-test-util :as r-sp-v-tu]
@@ -21,6 +22,7 @@
    [blaze.db.node.resource-indexer :as resource-indexer]
    [blaze.db.node.tx-indexer.util :as tx-u]
    [blaze.db.permissions :as p]
+   [blaze.db.resource-handle-cache :as rhc]
    [blaze.db.resource-store :as rs]
    [blaze.db.search-param-registry]
    [blaze.db.test-util :as dtu :refer [config internal-label internal-patient-0
@@ -3836,6 +3838,17 @@
   (when-ok [query (d/compile-type-query db type clauses)]
     (d/explain-query db query)))
 
+(defn- check-start-ids
+  "Checks that the type query of `clauses` starting at each of its results
+  returns the remaining results. Returns the ids of all results."
+  [db type clauses]
+  (let [ids (mapv :id (pull-type-query db type clauses))]
+    (doseq [[idx start-id] (map-indexed vector ids)]
+      (testing (str "starting at " start-id)
+        (is (= (subvec ids idx)
+               (mapv :id (pull-type-query db type clauses start-id))))))
+    ids))
+
 (deftest type-query-test
   (with-system [{:blaze.db/keys [node]} config]
     (testing "a new node has no patients"
@@ -4369,28 +4382,28 @@
                 (testing "starting at the most specific birthdate"
                   (given-type-query db "Patient" [["birthdate" "lt2020-02-08"]]
                     count := 3
-                    [0 :id] := "id-1"
+                    [0 :id] := "id-3"
                     [1 :id] := "id-2"
-                    [2 :id] := "id-3")
+                    [2 :id] := "id-1")
 
                   (testing "it is possible to start with the second patient"
                     (given (pull-type-query db "Patient" [["birthdate" "lt2020-02-08"]] "id-2")
                       count := 2
                       [0 :id] := "id-2"
-                      [1 :id] := "id-3"))
+                      [1 :id] := "id-1"))
 
                   (testing "it is possible to start with the third patient"
-                    (given (pull-type-query db "Patient" [["birthdate" "lt2020-02-08"]] "id-3")
+                    (given (pull-type-query db "Patient" [["birthdate" "lt2020-02-08"]] "id-1")
                       count := 1
-                      [0 :id] := "id-3")))
+                      [0 :id] := "id-1")))
 
                 (testing "starting after the most specific birthdate"
                   (given-type-query db "Patient" [["birthdate" "lt2020-02-09"]]
                     count := 4
-                    [0 :id] := "id-0"
-                    [1 :id] := "id-1"
-                    [2 :id] := "id-2"
-                    [3 :id] := "id-3")))))
+                    [0 :id] := "id-3"
+                    [1 :id] := "id-2"
+                    [2 :id] := "id-1"
+                    [3 :id] := "id-0")))))
 
           (testing "with le prefix"
             (testing "with day precision"
@@ -5256,6 +5269,31 @@
                                  (= (into [] (map :id) (d/type-query db "Patient" clauses start-id))
                                     (drop-while #(not= start-id %) sorted-ids)))))))))))
 
+(deftest type-query-sort-postprocess-test
+  ;; the second patient is put later, so that it comes after the first one
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put {:fhir/type :fhir/Patient :id "0"
+             :identifier [#fhir/Identifier{:value #fhir/string "value-91896"}]}]]
+     [[:put {:fhir/type :fhir/Patient :id "1"
+             :identifier [#fhir/Identifier{:value #fhir/string "value-116129"}]}]]]
+
+    (with-db [db node]
+      (testing "the identifiers of both patients have the same hash"
+        (is (= (codec/v-hash "value-91896") (codec/v-hash "value-116129"))))
+
+      (testing "each candidate is pulled once to postprocess the identifier"
+        (let [clauses [[:sort "_lastUpdated" :asc] ["identifier" "value-91896"]]
+              pull d/pull
+              num-pulls (atom 0)]
+          (with-redefs [d/pull (fn [& args] (swap! num-pulls inc) (apply pull args))]
+            (is (= ["0"] (mapv :id (d/type-query db "Patient" clauses))))
+            (is (= 2 @num-pulls))
+
+            (testing "starting at the first patient"
+              (reset! num-pulls 0)
+              (is (= ["0"] (mapv :id (d/type-query db "Patient" clauses "0"))))
+              (is (= 2 @num-pulls)))))))))
+
 (deftest type-query-sort-test
   (testing "sorting by _id"
     (with-system-data [{:blaze.db/keys [node]} config]
@@ -5796,6 +5834,28 @@
               ::anom/category := ::anom/incorrect
               ::anom/message := "Error in search parameter `_has:Observation:patient:date`: Invalid date-time value `invalid`.")))))))
 
+(defn- observation-with-code [id patient-id code]
+  {:fhir/type :fhir/Observation :id id
+   :subject (type/reference {:reference (type/string (str "Patient/" patient-id))})
+   :code (type/codeable-concept {:coding [(type/coding {:code (type/code code)})]})})
+
+(deftest type-query-has-multiple-values-start-id-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put {:fhir/type :fhir/Patient :id "0"}]
+      [:put {:fhir/type :fhir/Patient :id "1"}]
+      [:put {:fhir/type :fhir/Patient :id "2"}]
+      [:put (observation-with-code "0" "0" "a")]
+      [:put (observation-with-code "1" "0" "b")]
+      [:put (observation-with-code "2" "1" "a")]
+      [:put (observation-with-code "3" "2" "b")]]]
+
+    (with-db [db node]
+      (let [clauses [["_has:Observation:patient:code" "a" "b"]]]
+        (testing "starting at a result returns the remaining results"
+          (is (= ["0" "1" "2"] (check-start-ids db "Patient" clauses))))
+
+        (is (= 3 (count-type-query db "Patient" clauses)))))))
+
 (deftest type-query-condition-test
   (with-system-data [{:blaze.db/keys [node]} config]
     [[[:put {:fhir/type :fhir/Patient :id "id-0"}]
@@ -6302,28 +6362,28 @@
             (let [clauses [["value-quantity" "lt2.11"]]]
               (given (pull-type-query db "Observation" clauses)
                 count := 2
-                [0 :id] := "id-1"
-                [1 :id] := "id-0"))
+                [0 :id] := "id-0"
+                [1 :id] := "id-1"))
 
             (testing "it is possible to start with the second observation"
               (let [clauses [["value-quantity" "lt2.11"]]]
-                (given (pull-type-query db "Observation" clauses "id-0")
+                (given (pull-type-query db "Observation" clauses "id-1")
                   count := 1
-                  [0 :id] := "id-0")))
+                  [0 :id] := "id-1")))
 
             (testing "with lesser precision"
               (let [clauses [["value-quantity" "lt2.1"]]]
                 (given (pull-type-query db "Observation" clauses)
                   count := 2
-                  [0 :id] := "id-1"
-                  [1 :id] := "id-0")))
+                  [0 :id] := "id-0"
+                  [1 :id] := "id-1")))
 
             (testing "with even lesser precision"
               (let [clauses [["value-quantity" "lt2"]]]
                 (given (pull-type-query db "Observation" clauses)
                   count := 2
-                  [0 :id] := "id-1"
-                  [1 :id] := "id-0"))))
+                  [0 :id] := "id-0"
+                  [1 :id] := "id-1"))))
 
           (testing "greater equal"
             (let [clauses [["value-quantity" "ge2.11"]]]
@@ -6356,30 +6416,30 @@
             (let [clauses [["value-quantity" "le2.11"]]]
               (given (pull-type-query db "Observation" clauses)
                 count := 3
-                [0 :id] := "id-2"
+                [0 :id] := "id-0"
                 [1 :id] := "id-1"
-                [2 :id] := "id-0"))
+                [2 :id] := "id-2"))
 
             (testing "it is possible to start with the second observation"
               (let [clauses [["value-quantity" "le2.11"]]]
                 (given (pull-type-query db "Observation" clauses "id-1")
                   count := 2
                   [0 :id] := "id-1"
-                  [1 :id] := "id-0")))
+                  [1 :id] := "id-2")))
 
             (testing "with lesser precision"
               (let [clauses [["value-quantity" "le2.1"]]]
                 (given (pull-type-query db "Observation" clauses)
                   count := 2
-                  [0 :id] := "id-1"
-                  [1 :id] := "id-0")))
+                  [0 :id] := "id-0"
+                  [1 :id] := "id-1")))
 
             (testing "with even lesser precision"
               (let [clauses [["value-quantity" "le2"]]]
                 (given (pull-type-query db "Observation" clauses)
                   count := 2
-                  [0 :id] := "id-1"
-                  [1 :id] := "id-0"))))
+                  [0 :id] := "id-0"
+                  [1 :id] := "id-1"))))
 
           (testing "starts after"
             (given (d/type-query db "Observation" [["value-quantity" "sa2.11"]])
@@ -6400,8 +6460,8 @@
           (let [clauses [["value-quantity" "2.11|kg/m2" "1|kg/m2"]]]
             (given (pull-type-query db "Observation" clauses)
               count := 2
-              [0 :id] := "id-2"
-              [1 :id] := "id-1")))
+              [0 :id] := "id-1"
+              [1 :id] := "id-2")))
 
         (testing "with invalid decimal value"
           (given (d/type-query db "Observation" [["value-quantity" "a"]])
@@ -8389,45 +8449,70 @@
                :effective #fhir/dateTime #system/date-time "2026"}]]]
 
       (with-db [db node]
-        (let [clauses [[["status" "final"] ["date" "2025"]]]]
-          (given-type-query db "Observation" clauses
-            count := 3
-            [0 :id] := "0"
-            [1 :id] := "2"
-            [2 :id] := "1")
+        (doseq [[clauses codes] [[[[["status" "final"] ["date" "2025"]]] "`status` and `date`"]
+                                 [[[["date" "2025"] ["status" "final"]]] "`date` and `status`"]]]
+          (let [msg (format "Unsupported disjunction of the search params %s without another clause to scan." codes)]
+            (testing "type-query"
+              (given (d/type-query db "Observation" clauses)
+                ::anom/category := ::anom/unsupported
+                ::anom/message := msg)
 
-          (given (explain-type-query db "Observation" clauses)
-            :scan-type := :unordered
-            [:scan-clauses count] := 2
-            [:scan-clauses 0 :code] := "status"
-            [:scan-clauses 1 :code] := "date"
-            :seek-clauses :? empty?)
+              (testing "with start id"
+                (given (d/type-query db "Observation" clauses "1")
+                  ::anom/category := ::anom/unsupported
+                  ::anom/message := msg)))
 
-          (testing "it is possible to start with the second observation"
-            (given (pull-type-query db "Observation" clauses "2")
-              count := 2
-              [0 :id] := "2"
-              [1 :id] := "1")))
+            (testing "count-query"
+              (given-failed-future (d/count-query db (d/compile-type-query db "Observation" clauses))
+                ::anom/category := ::anom/unsupported
+                ::anom/message := msg))
 
-        (let [clauses [[["date" "2025"] ["status" "final"]]]]
-          (given-type-query db "Observation" clauses
-            count := 3
-            [0 :id] := "0"
-            [1 :id] := "1"
-            [2 :id] := "2")
+            (testing "explain-query"
+              (given (explain-type-query db "Observation" clauses)
+                ::anom/category := ::anom/unsupported
+                ::anom/message := msg))))))
 
-          (given (explain-type-query db "Observation" clauses)
-            :scan-type := :unordered
-            [:scan-clauses count] := 2
-            [:scan-clauses 0 :code] := "date"
-            [:scan-clauses 1 :code] := "status"
-            :seek-clauses :? empty?)
+    (testing "with additional, single string search param"
+      (with-system-data [{:blaze.db/keys [node]} config]
+        [[[:put {:fhir/type :fhir/Observation :id "0"
+                 :status #fhir/code "final"
+                 :effective #fhir/dateTime #system/date-time "2025"
+                 :value #fhir/string "foo"}]
+          [:put {:fhir/type :fhir/Observation :id "1"
+                 :status #fhir/code "preliminary"
+                 :effective #fhir/dateTime #system/date-time "2025"
+                 :value #fhir/string "foo"}]
+          [:put {:fhir/type :fhir/Observation :id "2"
+                 :status #fhir/code "final"
+                 :effective #fhir/dateTime #system/date-time "2026"
+                 :value #fhir/string "foo"}]
+          [:put {:fhir/type :fhir/Observation :id "3"
+                 :status #fhir/code "preliminary"
+                 :effective #fhir/dateTime #system/date-time "2026"
+                 :value #fhir/string "foo"}]
+          [:put {:fhir/type :fhir/Observation :id "4"
+                 :status #fhir/code "final"
+                 :value #fhir/string "bar"}]]]
 
-          (testing "it is possible to start with the second observation"
-            (given (pull-type-query db "Observation" clauses "1")
-              count := 2
-              [0 :id] := "1"
-              [1 :id] := "2")))))
+        (with-db [db node]
+          (doseq [clauses [[[["status" "final"] ["date" "2025"]] ["value-string" "foo"]]
+                           [["value-string" "foo"] [["status" "final"] ["date" "2025"]]]]]
+            (given-type-query db "Observation" clauses
+              count := 3
+              [0 :id] := "0"
+              [1 :id] := "1"
+              [2 :id] := "2")
+
+            (given (explain-type-query db "Observation" clauses)
+              :scan-type := :unordered
+              [:scan-clauses count] := 1
+              [:scan-clauses 0 :code] := "value-string"
+              [:seek-clauses count] := 2
+              [:seek-clauses 0 :code] := "status"
+              [:seek-clauses 1 :code] := "date")
+
+            (testing "starting at a result returns the remaining results"
+              (is (= ["0" "1" "2"] (check-start-ids db "Observation" clauses))))))))
 
     (testing "with additional, single token search param"
       (with-system-data [{:blaze.db/keys [node]} config]
@@ -8657,13 +8742,13 @@
                          [["birthdate" "lt1990" "le1989"]]]]
           (given-type-query db "Patient" clauses
             count := 2
-            [0 :id] := "1"
-            [1 :id] := "2")
+            [0 :id] := "2"
+            [1 :id] := "1")
 
           (testing "it is possible to start with the second patient"
-            (given (pull-type-query db "Patient" clauses "2")
+            (given (pull-type-query db "Patient" clauses "1")
               count := 1
-              [0 :id] := "2"))))))
+              [0 :id] := "1"))))))
 
   (testing "day precision"
     (with-system-data [{:blaze.db/keys [node]} config]
@@ -8895,6 +8980,43 @@
                                         ["birthdate" "eb2022-12-14"]]
           count := 1
           [0 :id] := "1")))))
+
+(defn- goal [id & due-dates]
+  {:fhir/type :fhir/Goal :id id
+   :target (mapv #(hash-map :fhir/type :fhir.Goal/target :due %) due-dates)})
+
+(deftest type-query-date-start-id-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (goal "0" #fhir/date #system/date "2020-01-01"
+                  #fhir/date #system/date "2022-01-01")]
+      [:put (goal "1" #fhir/date #system/date "2021-01-01")]
+      [:put (goal "2" #fhir/date #system/date "2019-01-01"
+                  #fhir/date #system/date "2023-01-01")]
+      [:put (goal "3" #fhir/date #system/date "2024-01-01")]
+      [:put (goal "4" #fhir/date #system/date "2021-06-01")]]
+     ;; the index entry of the first version of goal 3 stays
+     [[:put (goal "3" #fhir/date #system/date "2018-06-01")]]]
+
+    (with-db [db node]
+      (doseq [[values ids] [[["eq2021"] ["1" "4"]]
+                            [["ne2021"] ["3" "2" "0"]]
+                            [["gt2021"] ["0" "2"]]
+                            [["lt2021"] ["3" "2" "0"]]
+                            [["ge2021"] ["1" "4" "0" "2"]]
+                            [["le2021"] ["3" "2" "0" "1" "4"]]
+                            [["sa2021"] ["0" "2"]]
+                            [["eb2021"] ["3" "2" "0"]]
+                            [["ap2021"] ["1" "4"]]
+                            [["lt2020" "ge2022"] ["3" "2" "0"]]
+                            [["ge2020" "le2022"] ["3" "2" "0" "1" "4"]]
+                            [["eq2021" "eq2019"] ["2" "1" "4"]]
+                            [["sa2022" "eb2019"] ["3" "2"]]]]
+        (let [clauses [(into ["target-date"] values)]]
+          (testing (str "values " values)
+            (testing "starting at a result returns the remaining results"
+              (is (= ids (check-start-ids db "Goal" clauses))))
+
+            (is (= (count ids) (count-type-query db "Goal" clauses)))))))))
 
 (deftest type-query-date-encounter-test
   (with-system-data [{:blaze.db/keys [node]} config]
@@ -9951,6 +10073,75 @@
             [0 :fhir/type] := :fhir/DocumentReference
             [0 :id] := "105551")))))
 
+  (testing "identifier with a colliding hash"
+    (is (= (codec/v-hash "value-91896") (codec/v-hash "value-116129")))
+
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [[[:put {:fhir/type :fhir/Patient :id "0"
+               :identifier [#fhir/Identifier{:value #fhir/string "value-91896"}]}]
+        [:put {:fhir/type :fhir/Patient :id "1"
+               :identifier [#fhir/Identifier{:value #fhir/string "value-116129"}]}]
+        [:put {:fhir/type :fhir/Observation :id "0"
+               :subject #fhir/Reference{:reference #fhir/string "Patient/0"}}]
+        [:put {:fhir/type :fhir/Observation :id "1"
+               :subject #fhir/Reference{:reference #fhir/string "Patient/1"}}]]]
+
+      (with-db [db node]
+        (given-type-query db "Observation" [["subject:Patient.identifier" "value-91896"]]
+          count := 1
+          [0 :id] := "0")
+
+        (testing "as second clause"
+          (given-type-query db "Observation" [["_id" "0" "1"]
+                                              ["subject:Patient.identifier" "value-91896"]]
+            count := 1
+            [0 :id] := "0"))))
+
+    (testing "as seek clause"
+      (with-system-data [{:blaze.db/keys [node]} config]
+        [(into
+          [[:put {:fhir/type :fhir/Patient :id "0"
+                  :identifier [#fhir/Identifier{:value #fhir/string "value-91896"}]}]
+           [:put {:fhir/type :fhir/Patient :id "1"
+                  :identifier [#fhir/Identifier{:value #fhir/string "value-116129"}]}]
+           [:put {:fhir/type :fhir/Observation :id "0"
+                  :code #fhir/CodeableConcept{:coding [#fhir/Coding{:system #fhir/uri "system-145410" :code #fhir/code "code-145415"}]}
+                  :subject #fhir/Reference{:reference #fhir/string "Patient/0"}}]
+           [:put {:fhir/type :fhir/Observation :id "1"
+                  :code #fhir/CodeableConcept{:coding [#fhir/Coding{:system #fhir/uri "system-145410" :code #fhir/code "code-145415"}]}
+                  :subject #fhir/Reference{:reference #fhir/string "Patient/1"}}]]
+          (map (fn [i]
+                 [:put {:fhir/type :fhir/Observation :id (str "other-" i)
+                        :subject #fhir/Reference{:reference #fhir/string "Patient/1"}}]))
+          (range 40))]
+
+        (with-db [db node]
+          (let [clauses [["code" "system-145410|code-145415"]
+                         ["subject:Patient.identifier" "value-91896"]]]
+            (given (explain-type-query db "Observation" clauses)
+              [:scan-clauses count] := 1
+              [:scan-clauses 0 :code] := "code"
+              [:seek-clauses count] := 1
+              [:seek-clauses 0 :code] := "subject:Patient.identifier")
+
+            (given-type-query db "Observation" clauses
+              count := 1
+              [0 :id] := "0"))))))
+
+  (testing "nested chain with a modifier at the end"
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [[[:put {:fhir/type :fhir/Library :id "0"
+               :url #fhir/uri "http://example.com/library-121012"}]
+        [:put {:fhir/type :fhir/Observation :id "0"
+               :focus [#fhir/Reference{:reference #fhir/string "Library/0"}]}]
+        [:put {:fhir/type :fhir/Observation :id "1"
+               :derivedFrom [#fhir/Reference{:reference #fhir/string "Observation/0"}]}]]]
+
+      (with-db [db node]
+        (given-type-query db "Observation" [["derived-from:Observation.focus:Library.url:below" "http://example.com/library-121012"]]
+          count := 1
+          [0 :id] := "1"))))
+
   (testing "invalid IDs"
     (with-system [{:blaze.db/keys [node]} config]
       (doseq [id [(apply str (repeat 65 "a")) "Ł" "a b" ""]
@@ -10282,6 +10473,554 @@
                                          [["code" "94564-2"]])
             count := 1
             [0 :id] := "0"))))))
+
+(deftest type-query-string-prefix-start-id-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put {:fhir/type :fhir/Patient :id "0"
+             :name [#fhir/HumanName{:family #fhir/string "aa"}]}]
+      [:put {:fhir/type :fhir/Patient :id "1"
+             :name [#fhir/HumanName{:family #fhir/string "ab"}]}]
+      [:put {:fhir/type :fhir/Patient :id "2"
+             :name [#fhir/HumanName{:family #fhir/string "ac"}
+                    #fhir/HumanName{:family #fhir/string "b"}]}]
+      [:put {:fhir/type :fhir/Patient :id "3"
+             :name [#fhir/HumanName{:family #fhir/string "ba"}]}]]]
+
+    (with-db [db node]
+      (testing "a start resource with a longer value than the query value"
+        (given (pull-type-query db "Patient" [["family" "a"]] "1")
+          count := 2
+          [0 :id] := "1"
+          [1 :id] := "2"))
+
+      (testing "a start resource with a non-matching first value"
+        (given (pull-type-query db "Patient" [["family" "b"]] "2")
+          count := 2
+          [0 :id] := "2"
+          [1 :id] := "3")))))
+
+(deftest type-query-string-prefix-start-id-multiple-matching-values-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put {:fhir/type :fhir/Patient :id "0"
+             :name [#fhir/HumanName{:family #fhir/string "aa"}
+                    #fhir/HumanName{:family #fhir/string "ac"}]}]
+      [:put {:fhir/type :fhir/Patient :id "1"
+             :name [#fhir/HumanName{:family #fhir/string "ab"}
+                    #fhir/HumanName{:family #fhir/string "ae"}]}]
+      [:put {:fhir/type :fhir/Patient :id "2"
+             :name [#fhir/HumanName{:family #fhir/string "ab"}]}]
+      [:put {:fhir/type :fhir/Patient :id "3"
+             :name [#fhir/HumanName{:family #fhir/string "ad"}]}]]
+     ;; the index entry of the first version of patient 3 stays
+     [[:put {:fhir/type :fhir/Patient :id "3"
+             :name [#fhir/HumanName{:family #fhir/string "b"}]}]]]
+
+    (with-db [db node]
+      (testing "starting at a result returns the remaining results"
+        (is (= ["0" "1" "2"] (check-start-ids db "Patient" [["family" "a"]])))))))
+
+(defn- patient-with-family [id family]
+  {:fhir/type :fhir/Patient :id id
+   :name [(type/human-name {:family (type/string family)})]})
+
+(deftest type-query-string-start-id-long-ids-test
+  (let [id-0 (apply str (repeat 50 "a"))
+        id-1 (str id-0 "0")]
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [[[:put (patient-with-family id-0 "a")]
+        [:put (patient-with-family id-1 "a")]]]
+
+      (with-db [db node]
+        (testing "starting at a result returns the remaining results"
+          (testing "the size of the shorter id sorts after the last char of the longer id"
+            (is (= [id-1 id-0] (check-start-ids db "Patient" [["family" "a"]])))))))))
+
+(defn- size-char-id-pairs
+  "Returns pairs of ids where the second id continues the first one with the
+  character of its size byte.
+
+  Whether the second id sorts between the seek key of the first id and its
+  entry depends on the hash of the first id, so several pairs are returned.
+  The ids start with `c` (default `b`)."
+  ([]
+   (size-char-id-pairs \b))
+  ([c]
+   (for [k (range 8)
+         :let [id-0 (str (apply str (repeat 49 c)) k)]]
+     [id-0 (str id-0 (char (count id-0)))])))
+
+(deftest type-query-string-start-id-long-ids-size-char-test
+  (let [id-pairs (size-char-id-pairs)]
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [(into []
+             (comp (map-indexed
+                    (fn [k [id-0 id-1]]
+                      [[:put (patient-with-family id-0 (str "f" k))]
+                       [:put (patient-with-family id-1 (str "f" k))]]))
+                   cat)
+             id-pairs)]
+
+      (with-db [db node]
+        (testing "the next char of the longer id is the size of the shorter id"
+          (doseq [[k id-pair] (map-indexed vector id-pairs)]
+            (testing (str "family f" k)
+              (testing "starting at a result returns the remaining results"
+                (is (= (set id-pair)
+                       (set (check-start-ids db "Patient"
+                                             [["family" (str "f" k)]]))))))))))))
+
+(defn- patient-with-identifier [id value]
+  {:fhir/type :fhir/Patient :id id
+   :identifier [(type/identifier {:value (type/string value)})]})
+
+(deftest type-query-token-start-id-long-ids-size-char-test
+  (let [id-pairs (size-char-id-pairs)]
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [(into []
+             (comp (map-indexed
+                    (fn [k [id-0 id-1]]
+                      [[:put (patient-with-identifier id-0 (str "i" k))]
+                       [:put (patient-with-identifier id-1 (str "i" k))]]))
+                   cat)
+             id-pairs)]
+
+      (with-db [db node]
+        (testing "the next char of the longer id is the size of the shorter id"
+          (doseq [[k id-pair] (map-indexed vector id-pairs)]
+            (testing (str "identifier i" k)
+              (testing "starting at a result returns the remaining results"
+                (is (= (set id-pair)
+                       (set (check-start-ids db "Patient"
+                                             [["identifier" (str "i" k)]]))))))))))))
+
+(deftest type-query-token-start-id-long-ids-size-char-several-values-test
+  (let [id-pairs (size-char-id-pairs)]
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [(into []
+             (comp (map-indexed
+                    (fn [k [id-0 id-1]]
+                      [[:put (patient-with-identifier id-0 (str "i" k))]
+                       [:put (patient-with-identifier id-1 (str "j" k))]]))
+                   cat)
+             id-pairs)]
+
+      (with-db [db node]
+        (testing "the ids have different values"
+          (doseq [[k [id-0 :as id-pair]] (map-indexed vector id-pairs)
+                  :let [clauses [["identifier" (str "i" k) (str "j" k)]]]]
+            (testing (str "identifier i" k " or j" k)
+              (is (= id-pair (mapv :id (pull-type-query db "Patient" clauses))))
+
+              (testing "starting at the shorter id returns both"
+                (is (= id-pair (mapv :id (pull-type-query db "Patient" clauses id-0))))))))))))
+
+(defn- observation-with-subject [id patient-id]
+  {:fhir/type :fhir/Observation :id id
+   :subject (type/reference {:reference (type/string (str "Patient/" patient-id))})})
+
+(deftest type-query-chained-start-id-long-ids-size-char-test
+  (let [id-pairs (size-char-id-pairs)
+        same-target-id-pairs (size-char-id-pairs \c)]
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [(into []
+             (comp (map-indexed
+                    (fn [k [[id-0 id-1] [id-2 id-3]]]
+                      [[:put (patient-with-family (str "pa" k) (str "f" k))]
+                       [:put (patient-with-family (str "pb" k) (str "f" k))]
+                       [:put (patient-with-family (str "pc" k) (str "g" k))]
+                       [:put (observation-with-subject id-0 (str "pa" k))]
+                       [:put (observation-with-subject id-1 (str "pb" k))]
+                       [:put (observation-with-subject id-2 (str "pc" k))]
+                       [:put (observation-with-subject id-3 (str "pc" k))]]))
+                   cat)
+             (map vector id-pairs same-target-id-pairs))]
+
+      (with-db [db node]
+        (testing "the ids reference different targets"
+          (doseq [[k [id-0 :as id-pair]] (map-indexed vector id-pairs)
+                  :let [clauses [["subject:Patient.family" (str "f" k)]]]]
+            (testing (str "family f" k)
+              (is (= id-pair (mapv :id (pull-type-query db "Observation" clauses))))
+
+              (testing "starting at the shorter id returns both"
+                (is (= id-pair (mapv :id (pull-type-query db "Observation" clauses id-0))))))))
+
+        (testing "the ids reference the same target"
+          (doseq [[k id-pair] (map-indexed vector same-target-id-pairs)]
+            (testing (str "family g" k)
+              (testing "starting at a result returns the remaining results"
+                (is (= (set id-pair)
+                       (set (check-start-ids db "Observation"
+                                             [["subject:Patient.family" (str "g" k)]]))))))))))))
+
+(deftest type-query-string-start-id-resource-handle-cache-test
+  (with-system-data [{:blaze.db/keys [node resource-handle-cache]} config]
+    [[[:create (patient-with-family "0" "a")]
+      [:create (patient-with-family "1" "a")]
+      [:create (patient-with-family "2" "a")]]]
+
+    (with-db [db node]
+      (is (= ["1" "2"] (mapv :id (pull-type-query db "Patient" [["family" "a"]]
+                                                  "1"))))
+
+      (testing "the resource following the start resource is looked up only once"
+        (is (nil? (rhc/get resource-handle-cache (codec/tid "Patient") "2"
+                           (d/t db))))))))
+
+(defn- patient-with-families [id & families]
+  {:fhir/type :fhir/Patient :id id
+   :name (mapv #(type/human-name {:family (type/string %)}) families)})
+
+(deftest type-query-string-start-id-nul-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (patient-with-families "z" "a" "a\u0000b")]
+      [:put (patient-with-families "y" "a")]]]
+
+    (with-db [db node]
+      (testing "a null char after a value doesn't change the first value"
+        (testing "starting at a result returns the remaining results"
+          (is (= ["y" "z"] (check-start-ids db "Patient" [["family" "a"]]))))))))
+
+(deftest type-query-string-multiple-values-start-id-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (patient-with-families "0" "aa" "b")]
+      [:put (patient-with-families "1" "ab")]
+      [:put (patient-with-families "2" "ba")]
+      [:put (patient-with-families "3" "ac")]
+      [:put (patient-with-families "4" "c")]]
+     ;; the index entry of the first version of patient 3 stays
+     [[:put (patient-with-families "3" "bb")]]]
+
+    (with-db [db node]
+      (doseq [[values ids] [[["a" "b"] ["0" "1" "2" "3"]]
+                            [["b" "a"] ["0" "1" "2" "3"]]
+                            [["a" "ab"] ["0" "1"]]
+                            [["ab" "a"] ["0" "1"]]
+                            [["b" "bb" "c"] ["0" "2" "3" "4"]]]]
+        (let [clauses [(into ["family"] values)]]
+          (testing (str "values " values)
+            (testing "starting at a result returns the remaining results"
+              (is (= ids (check-start-ids db "Patient" clauses))))
+
+            (is (= (count ids) (count-type-query db "Patient" clauses)))))))))
+
+(deftest type-query-string-start-id-not-found-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (patient-with-family "0" "a")]
+      [:put (patient-with-family "1" "a")]
+      [:put (patient-with-family "2" "b")]]
+     [[:delete "Patient" "1"]]]
+
+    (with-db [db node]
+      (doseq [start-id ["1" "2" "3"]]
+        (testing (str "start id " start-id)
+          (is (empty? (pull-type-query db "Patient" [["family" "a"]] start-id))))))))
+
+(defn- combo-quantity-observation
+  "Returns an Observation with `id` having the first of `values` as value and
+  the remaining as component values."
+  [id [value & component-values]]
+  {:fhir/type :fhir/Observation :id id
+   :value (type/quantity {:value (type/decimal value)})
+   :component
+   (mapv
+    (fn [value]
+      {:fhir/type :fhir.Observation/component
+       :code #fhir/CodeableConcept{:text #fhir/string "foo"}
+       :value (type/quantity {:value (type/decimal value)})})
+    component-values)})
+
+(deftest type-query-quantity-start-id-multiple-matching-values-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (combo-quantity-observation "0" [3M 7M])]
+      [:put (combo-quantity-observation "1" [6M])]
+      [:put (combo-quantity-observation "2" [4M 8M])]
+      [:put (combo-quantity-observation "3" [5M 5.04M])]
+      [:put (combo-quantity-observation "4" [5.02M])]]]
+
+    (with-db [db node]
+      (doseq [value ["ge5" "gt5" "le6" "lt6" "eq5" "5"]]
+        (testing value
+          (testing "starting at a result returns the remaining results"
+            (check-start-ids db "Observation" [["combo-value-quantity" value]])))))))
+
+;; In the following tests, a version has a value equal to the bound of a
+;; comparison and another value satisfying it. The _id clause makes the query
+;; match the comparison instead of scanning it.
+
+(defn- type-query-ids [db type clauses]
+  (mapv :id (pull-type-query db type clauses)))
+
+(deftest type-query-quantity-matcher-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (combo-quantity-observation "0" [5M 7M])]
+      [:put (combo-quantity-observation "1" [5M 3M])]
+      [:put (combo-quantity-observation "2" [5M])]
+      [:put {:fhir/type :fhir/DiagnosticReport :id "0"
+             :result [#fhir/Reference{:reference #fhir/string "Observation/0"}]}]
+      [:put {:fhir/type :fhir/DiagnosticReport :id "1"
+             :result [#fhir/Reference{:reference #fhir/string "Observation/1"}]}]
+      [:put {:fhir/type :fhir/DiagnosticReport :id "2"
+             :result [#fhir/Reference{:reference #fhir/string "Observation/2"}]}]]]
+
+    (with-db [db node]
+      (doseq [[value ids] [["gt5" ["0"]] ["lt5" ["1"]]]]
+        (testing value
+          (testing "matched"
+            (is (= ids (type-query-ids db "Observation" [["_id" "0" "1" "2"]
+                                                         ["combo-value-quantity" value]]))))
+
+          (testing "chained"
+            (is (= ids (type-query-ids db "DiagnosticReport" [["result:Observation.combo-value-quantity" value]])))))))))
+
+(defn- timed-medication-request [id & events]
+  {:fhir/type :fhir/MedicationRequest :id id
+   :dosageInstruction
+   [(type/dosage {:timing (type/timing {:event (vec events)})})]})
+
+(defn- medication-administration [id request-id]
+  {:fhir/type :fhir/MedicationAdministration :id id
+   :request (type/reference {:reference (type/string (str "MedicationRequest/" request-id))})})
+
+;; In the following test, the matching date of a version isn't its smallest
+;; date.
+
+(deftest type-query-date-matcher-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (timed-medication-request "0" #fhir/dateTime #system/date-time "2020"
+                                      #fhir/dateTime #system/date-time "2022")]
+      [:put (timed-medication-request "1" #fhir/dateTime #system/date-time "2020")]
+      [:put (medication-administration "0" "0")]
+      [:put (medication-administration "1" "1")]]]
+
+    (with-db [db node]
+      (doseq [value ["eq2022" "gt2021" "ge2021" "sa2021" "ap2022"]]
+        (testing value
+          (testing "matched"
+            (is (= ["0"] (type-query-ids db "MedicationRequest" [["_id" "0" "1"]
+                                                                 ["date" value]]))))
+
+          (testing "chained"
+            (is (= ["0"] (type-query-ids db "MedicationAdministration" [["request:MedicationRequest.date" value]])))))))))
+
+(deftest type-query-quantity-multiple-values-start-id-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (combo-quantity-observation "0" [3M 7M])]
+      [:put (combo-quantity-observation "1" [6M])]
+      [:put (combo-quantity-observation "2" [4M 8M])]
+      [:put (combo-quantity-observation "3" [5M 5.04M])]
+      [:put (combo-quantity-observation "4" [9M])]]
+     ;; the index entry of the first version of observation 4 stays
+     [[:put (combo-quantity-observation "4" [2M])]]]
+
+    (with-db [db node]
+      (doseq [[values ids] [[["ge5" "le7"] ["4" "0" "2" "3" "1"]]
+                            [["le7" "ge5"] ["4" "0" "2" "3" "1"]]
+                            [["ge8" "lt4"] ["4" "0" "2"]]
+                            [["gt7" "lt3" "4"] ["4" "2"]]
+                            [["5" "6"] ["3" "1"]]]]
+        (let [clauses [(into ["combo-value-quantity"] values)]]
+          (testing (str "values " values)
+            (testing "starting at a result returns the remaining results"
+              (is (= ids (check-start-ids db "Observation" clauses))))
+
+            (is (= (count ids) (count-type-query db "Observation" clauses)))))))))
+
+(defn- quantity-observation [id value code]
+  {:fhir/type :fhir/Observation :id id
+   :value (type/quantity {:value (type/decimal value) :code (type/code code)})})
+
+(deftest type-query-quantity-multiple-units-start-id-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (quantity-observation "0" 5M "mg")]
+      [:put (quantity-observation "1" 4M "g")]
+      [:put (quantity-observation "2" 3M "g")]
+      [:put (quantity-observation "3" 5M "g")]]]
+
+    (with-db [db node]
+      (let [clauses [["value-quantity" "5|mg" "ge4|g"]]]
+        (testing "starting at a result returns the remaining results"
+          (is (= ["0" "1" "3"] (sort (check-start-ids db "Observation" clauses)))))))))
+
+(defn- risk-assessment [id & probabilities]
+  {:fhir/type :fhir/RiskAssessment :id id
+   :prediction
+   (mapv
+    (fn [probability]
+      {:fhir/type :fhir.RiskAssessment/prediction
+       :probability (type/decimal probability)})
+    probabilities)})
+
+(deftest type-query-number-start-id-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (risk-assessment "0" 0.3M 0.7M)]
+      [:put (risk-assessment "1" 0.6M)]
+      [:put (risk-assessment "2" 0.4M 0.8M)]
+      [:put (risk-assessment "3" 0.5M)]
+      [:put (risk-assessment "4" 0.9M)]]
+     ;; the index entry of the first version of risk assessment 4 stays
+     [[:put (risk-assessment "4" 0.2M)]]]
+
+    (with-db [db node]
+      (doseq [[values ids] [[["ge0.5"] ["3" "1" "0" "2"]]
+                            [["gt0.5"] ["1" "0" "2"]]
+                            [["le0.5"] ["4" "0" "2" "3"]]
+                            [["lt0.5"] ["4" "0" "2"]]
+                            [["0.5"] ["3"]]
+                            [["ge0.7" "lt0.4"] ["4" "0" "2"]]]]
+        (let [clauses [(into ["probability"] values)]]
+          (testing (str "values " values)
+            (testing "starting at a result returns the remaining results"
+              (is (= ids (check-start-ids db "RiskAssessment" clauses))))
+
+            (is (= (count ids) (count-type-query db "RiskAssessment" clauses)))))))))
+
+;; The following tests page through search params with at most one value per
+;; version, which the value scan outputs without a walk over the values of
+;; versions.
+
+(deftest type-query-number-matcher-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (risk-assessment "0" 0.5M 0.7M)]
+      [:put (risk-assessment "1" 0.5M 0.3M)]
+      [:put (risk-assessment "2" 0.5M)]]]
+
+    (with-db [db node]
+      (doseq [[value ids] [["gt0.5" ["0"]] ["lt0.5" ["1"]]]]
+        (testing value
+          (is (= ids (type-query-ids db "RiskAssessment" [["_id" "0" "1" "2"]
+                                                          ["probability" value]]))))))))
+
+(defn- effective-observation [id effective]
+  {:fhir/type :fhir/Observation :id id :effective effective})
+
+(deftest type-query-date-single-value-start-id-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (effective-observation "0" #fhir/dateTime #system/date-time "2020-01-01")]
+      [:put (effective-observation "1" #fhir/dateTime #system/date-time "2021-01-01")]
+      [:put (effective-observation "2" #fhir/dateTime #system/date-time "2019-01-01")]
+      [:put (effective-observation "3" #fhir/dateTime #system/date-time "2024-01-01")]
+      [:put (effective-observation "4" #fhir/dateTime #system/date-time "2021-06-01")]]
+     ;; the index entry of the first version of observation 3 stays
+     [[:put (effective-observation "3" #fhir/dateTime #system/date-time "2018-06-01")]]]
+
+    (with-db [db node]
+      (doseq [[values ids] [[["ge2020"] ["0" "1" "4"]]
+                            [["lt2021"] ["3" "2" "0"]]
+                            [["eq2021" "eq2019"] ["2" "1" "4"]]
+                            [["lt2020" "ge2024"] ["3" "2"]]
+                            [["ge2020" "le2021"] ["3" "2" "0" "1" "4"]]]]
+        (let [clauses [(into ["date"] values)]]
+          (testing (str "values " values)
+            (testing "starting at a result returns the remaining results"
+              (is (= ids (check-start-ids db "Observation" clauses))))
+
+            (is (= (count ids) (count-type-query db "Observation" clauses)))))))))
+
+(defn- charge-item [id factor-override]
+  {:fhir/type :fhir/ChargeItem :id id
+   :factorOverride (type/decimal factor-override)})
+
+(deftest type-query-number-single-value-start-id-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (charge-item "0" 0.3M)]
+      [:put (charge-item "1" 0.6M)]
+      [:put (charge-item "2" 0.4M)]
+      [:put (charge-item "3" 0.5M)]
+      [:put (charge-item "4" 0.9M)]]
+     ;; the index entry of the first version of charge item 4 stays
+     [[:put (charge-item "4" 0.2M)]]]
+
+    (with-db [db node]
+      (doseq [[values ids] [[["ge0.5"] ["3" "1"]]
+                            [["le0.5"] ["4" "0" "2" "3"]]
+                            [["0.5"] ["3"]]
+                            [["ge0.6" "lt0.4"] ["4" "0" "1"]]
+                            [["ge0.3" "le0.5"] ["4" "0" "2" "3" "1"]]]]
+        (let [clauses [(into ["factor-override"] values)]]
+          (testing (str "values " values)
+            (testing "starting at a result returns the remaining results"
+              (is (= ids (check-start-ids db "ChargeItem" clauses))))
+
+            (is (= (count ids) (count-type-query db "ChargeItem" clauses)))))))))
+
+(deftest type-query-quantity-single-value-start-id-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (quantity-observation "0" 3M "mg")]
+      [:put (quantity-observation "1" 6M "mg")]
+      [:put (quantity-observation "2" 4M "mg")]
+      [:put (quantity-observation "3" 5M "mg")]
+      [:put (quantity-observation "4" 9M "mg")]]
+     ;; the index entry of the first version of observation 4 stays
+     [[:put (quantity-observation "4" 2M "mg")]]]
+
+    (with-db [db node]
+      (doseq [[values ids] [[["ge5|mg"] ["3" "1"]]
+                            [["ge6|mg" "lt4|mg"] ["4" "0" "1"]]
+                            [["ge6" "lt4"] ["4" "0" "1"]]
+                            [["ge3|mg" "le5|mg"] ["4" "0" "2" "3" "1"]]]]
+        (let [clauses [(into ["value-quantity"] values)]]
+          (testing (str "values " values)
+            (testing "starting at a result returns the remaining results"
+              (is (= ids (check-start-ids db "Observation" clauses))))
+
+            (is (= (count ids) (count-type-query db "Observation" clauses)))))))))
+
+(defn- account [id name]
+  {:fhir/type :fhir/Account :id id :name (type/string name)})
+
+(deftest type-query-string-single-value-start-id-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (account "0" "ab")]
+      [:put (account "1" "b")]
+      [:put (account "2" "abb")]
+      [:put (account "3" "ac")]
+      [:put (account "4" "a")]]
+     ;; the index entry of the first version of account 4 stays
+     [[:put (account "4" "c")]]]
+
+    (with-db [db node]
+      (doseq [[values ids] [[["a"] ["0" "2" "3"]]
+                            [["a" "c"] ["0" "2" "3" "4"]]
+                            [["ab" "b"] ["0" "2" "1"]]
+                            [["a" "ab"] ["0" "2" "3"]]]]
+        (let [clauses [(into ["name"] values)]]
+          (testing (str "values " values)
+            (testing "starting at a result returns the remaining results"
+              (is (= ids (check-start-ids db "Account" clauses))))
+
+            (is (= (count ids) (count-type-query db "Account" clauses)))))))))
+
+(defn- code-quantity-observation [id & code-values]
+  {:fhir/type :fhir/Observation :id id
+   :component
+   (mapv
+    (fn [[code value]]
+      {:fhir/type :fhir.Observation/component
+       :code (type/codeable-concept {:coding [(type/coding {:code (type/code code)})]})
+       :value (type/quantity {:value (type/decimal value)})})
+    code-values)})
+
+(deftest type-query-composite-token-quantity-start-id-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put (code-quantity-observation "0" ["a" 3M] ["a" 7M])]
+      [:put (code-quantity-observation "1" ["a" 6M] ["b" 1M])]
+      [:put (code-quantity-observation "2" ["b" 4M] ["a" 8M])]
+      [:put (code-quantity-observation "3" ["a" 5M])]]]
+
+    (with-db [db node]
+      (doseq [[values ids] [[["a$ge5"] ["3" "1" "0" "2"]]
+                            [["a$lt7"] ["0" "3" "1"]]]]
+        (let [clauses [(into ["component-code-value-quantity"] values)]]
+          (testing (str "values " values)
+            (testing "starting at a result returns the remaining results"
+              (is (= ids (check-start-ids db "Observation" clauses)))))))
+
+      (testing "values of two codes"
+        (let [clauses [["component-code-value-quantity" "a$ge7" "b$lt5"]]]
+          (testing "starting at a result returns the remaining results"
+            (testing "the order of the codes depends on their hashes"
+              (is (= ["0" "1" "2"] (sort (check-start-ids db "Observation" clauses)))))))))))
 
 (deftest type-query-location-test
   (with-system-data [{:blaze.db/keys [node]} config]
@@ -10787,7 +11526,9 @@
             [["identifier" [[["identifier" "foo"] ["status" "final"]]]]
              ["identifier" [[:sort "_lastUpdated" :asc]
                             [["status" "final"] ["identifier" "foo"]]]]
-             ["_lastUpdated" [[["_lastUpdated" "gt1970-01-02"] ["status" "final"]]]]]]
+             ["_lastUpdated" [[["_lastUpdated" "gt1970-01-02"] ["status" "final"]]]]
+             ["subject:Patient.identifier"
+              [[["subject:Patient.identifier" "foo"] ["status" "final"]]]]]]
       (let [msg (format "Unsupported search param `%s` in a disjunction with other clauses." code)]
         (testing "compile-type-query"
           (given (d/compile-type-query node "Observation" clauses)
@@ -11482,6 +12223,28 @@
           (is (= {:query-type :system}
                  (d/explain-query db (d/compile-system-query db clauses)))))))))
 
+(deftest system-query-disjunction-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
+
+    (with-db [db node]
+      (let [clauses [[["_has:Observation:patient:code" "x"] ["_tag" "foo"]]]
+            msg "Unsupported disjunction of the search params `_has` and `_tag` without another clause to scan."]
+        (testing "system-query"
+          (given (d/system-query db clauses)
+            ::anom/category := ::anom/unsupported
+            ::anom/message := msg))
+
+        (testing "execute-query with start type and id"
+          (given (d/execute-query db (d/compile-system-query db clauses) "Patient" "0")
+            ::anom/category := ::anom/unsupported
+            ::anom/message := msg))
+
+        (testing "count-query"
+          (given-failed-future (d/count-query db (d/compile-system-query db clauses))
+            ::anom/category := ::anom/unsupported
+            ::anom/message := msg))))))
+
 (deftest compile-system-query-test
   (with-system [{:blaze.db/keys [node]} config]
 
@@ -12003,6 +12766,160 @@
                 count := 1
                 [0 :fhir/type] := :fhir/Condition
                 [0 :id] := "3"))))))))
+
+(defn- patient-0-observation-with-code [id code]
+  {:fhir/type :fhir/Observation :id id
+   :subject #fhir/Reference{:reference #fhir/string "Patient/0"}
+   :code (type/codeable-concept
+          {:coding [(type/coding {:system #fhir/uri "system-121614"
+                                  :code (type/code code)})]})})
+
+(deftest compartment-query-token-start-id-long-ids-size-char-test
+  (let [id-pairs (size-char-id-pairs)]
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [(into [[:put {:fhir/type :fhir/Patient :id "0"}]]
+             (comp (map-indexed
+                    (fn [k [id-0 id-1]]
+                      [[:put (patient-0-observation-with-code id-0 (str "c" k))]
+                       [:put (patient-0-observation-with-code id-1 (str "c" k))]]))
+                   cat)
+             id-pairs)]
+
+      (with-db [db node]
+        (testing "the next char of the longer id is the size of the shorter id"
+          (doseq [[k id-pair] (map-indexed vector id-pairs)
+                  :let [clauses [["code" (str "system-121614|c" k)]]
+                        ids (mapv :id (pull-compartment-query
+                                       db "Patient" "0" "Observation" clauses))]]
+            (testing (str "code c" k)
+              (is (= (set id-pair) (set ids)))
+
+              (testing "starting at a result returns the remaining results"
+                (doseq [[idx start-id] (map-indexed vector ids)]
+                  (is (= (subvec ids idx)
+                         (mapv :id (pull-compartment-query
+                                    db "Patient" "0" "Observation" clauses
+                                    start-id)))))))))))))
+
+(deftest compartment-query-token-start-id-long-ids-size-char-several-values-test
+  (let [id-pairs (size-char-id-pairs)]
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [(into [[:put {:fhir/type :fhir/Patient :id "0"}]]
+             (comp (map-indexed
+                    (fn [k [id-0 id-1]]
+                      [[:put (patient-0-observation-with-code id-0 (str "c" k))]
+                       [:put (patient-0-observation-with-code id-1 (str "d" k))]]))
+                   cat)
+             id-pairs)]
+
+      (with-db [db node]
+        (testing "the ids have different values"
+          (doseq [[k [id-0 :as id-pair]] (map-indexed vector id-pairs)
+                  :let [clauses [["code" (str "system-121614|c" k)
+                                  (str "system-121614|d" k)]]]]
+            (testing (str "code c" k " or d" k)
+              (is (= id-pair (mapv :id (pull-compartment-query
+                                        db "Patient" "0" "Observation" clauses))))
+
+              (testing "starting at the shorter id returns both"
+                (is (= id-pair (mapv :id (pull-compartment-query
+                                          db "Patient" "0" "Observation" clauses
+                                          id-0))))))))))))
+
+(defn- observation-with-performer [id patient-id]
+  {:fhir/type :fhir/Observation :id id
+   :performer [(type/reference {:reference (type/string (str "Patient/" patient-id))})]})
+
+(defn- check-compartment-type-list-start-ids
+  "Checks that the compartment type list starting at each of its results
+  returns the remaining results. Returns the ids of all results."
+  [node code id type]
+  (let [ids (mapv :id (pull-compartment-type-list node code id type))]
+    (doseq [[idx start-id] (map-indexed vector ids)]
+      (testing (str "starting at " start-id)
+        (is (= (subvec ids idx)
+               (mapv :id (pull-compartment-type-list node code id type
+                                                     start-id))))))
+    ids))
+
+(deftest compartment-type-list-start-id-long-ids-size-char-test
+  (let [id-pairs (size-char-id-pairs)
+        same-link-id-pairs (size-char-id-pairs \c)]
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [(into []
+             (comp (map-indexed
+                    (fn [k [[id-0 id-1] [id-2 id-3]]]
+                      [[:put {:fhir/type :fhir/Patient :id (str "pa" k)}]
+                       [:put {:fhir/type :fhir/Patient :id (str "pb" k)}]
+                       [:put (observation-with-subject id-0 (str "pa" k))]
+                       [:put (observation-with-performer id-1 (str "pa" k))]
+                       [:put (observation-with-subject id-2 (str "pb" k))]
+                       [:put (observation-with-subject id-3 (str "pb" k))]]))
+                   cat)
+             (map vector id-pairs same-link-id-pairs))]
+
+      (testing "the ids are linked by different search params"
+        (doseq [[k [id-0 :as id-pair]] (map-indexed vector id-pairs)]
+          (testing (str "Patient/pa" k)
+            (is (= id-pair (mapv :id (pull-compartment-type-list
+                                      node "Patient" (str "pa" k) "Observation"))))
+
+            (testing "starting at the shorter id returns both"
+              (is (= id-pair (mapv :id (pull-compartment-type-list
+                                        node "Patient" (str "pa" k) "Observation"
+                                        id-0))))))))
+
+      (testing "the ids are linked by the same search param"
+        (doseq [[k id-pair] (map-indexed vector same-link-id-pairs)]
+          (testing (str "Patient/pb" k)
+            (testing "starting at a result returns the remaining results"
+              (is (= (set id-pair)
+                     (set (check-compartment-type-list-start-ids
+                           node "Patient" (str "pb" k) "Observation")))))))))))
+
+(deftest compartment-query-postprocess-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put {:fhir/type :fhir/Patient :id "0"}]
+      [:put {:fhir/type :fhir/Observation :id "0"
+             :subject #fhir/Reference{:reference #fhir/string "Patient/0"}
+             :code #fhir/CodeableConcept{:coding [#fhir/Coding{:system #fhir/uri "system-155622" :code #fhir/code "code-155627"}]}
+             :identifier [#fhir/Identifier{:value #fhir/string "value-91896"}]}]
+      [:put {:fhir/type :fhir/Observation :id "1"
+             :subject #fhir/Reference{:reference #fhir/string "Patient/0"}
+             :code #fhir/CodeableConcept{:coding [#fhir/Coding{:system #fhir/uri "system-155622" :code #fhir/code "code-155627"}]}
+             :identifier [#fhir/Identifier{:value #fhir/string "value-116129"}]}]]]
+
+    (with-db [db node]
+      (testing "the identifiers of both observations have the same hash"
+        (is (= (codec/v-hash "value-91896") (codec/v-hash "value-116129"))))
+
+      (testing "compartment query matching the identifier"
+        (let [clauses [["code" "system-155622|code-155627"]
+                       ["identifier" "value-91896"]]]
+          (given (explain-compartment-query db "Patient" "Observation" clauses)
+            [:scan-clauses count] := 1
+            [:scan-clauses 0 :code] := "code"
+            [:seek-clauses count] := 1
+            [:seek-clauses 0 :code] := "identifier")
+
+          (given (pull-compartment-query db "Patient" "0" "Observation" clauses)
+            count := 1
+            [0 :id] := "0")))
+
+      (testing "patient type query matching the identifier"
+        (let [clauses [["patient" "Patient/0"]
+                       ["code" "system-155622|code-155627"]
+                       ["identifier" "value-91896"]]]
+          (given (explain-type-query db "Observation" clauses)
+            :query-type := :compartment
+            [:scan-clauses count] := 1
+            [:scan-clauses 0 :code] := "code"
+            [:seek-clauses count] := 1
+            [:seek-clauses 0 :code] := "identifier")
+
+          (given-type-query db "Observation" clauses
+            count := 1
+            [0 :id] := "0"))))))
 
 (deftest compartment-query-disjunction-test
   (testing "with two token search params"

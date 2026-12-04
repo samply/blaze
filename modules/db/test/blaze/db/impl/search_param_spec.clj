@@ -21,6 +21,7 @@
    [blaze.db.impl.search-param.string-spec]
    [blaze.db.impl.search-param.token-spec]
    [blaze.db.impl.search-param.util-spec]
+   [blaze.db.impl.search-param.value-scan-spec]
    [blaze.db.kv-spec]
    [blaze.db.search-param-registry-spec]
    [blaze.fhir-path-spec]

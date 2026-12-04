@@ -27,8 +27,9 @@
        (bsb/put-int! tid)
        (bsb/put-byte-string! value)
        bsb/build))
-  ([co-c-hash co-res-id sp-c-hash tid value prefix-length id]
-   (-> (bsb/allocate (+ (long prefix-length) 2 (codec/id-size id)))
+  ([co-c-hash co-res-id sp-c-hash tid value prefix-length id hash]
+   (-> (bsb/allocate (+ (long prefix-length) 2 (codec/id-size id)
+                        hash/prefix-size))
        (bsb/put-int! co-c-hash)
        (bsb/put-null-terminated-iso-8859-1-string! co-res-id)
        (bsb/put-int! sp-c-hash)
@@ -36,27 +37,46 @@
        (bsb/put-null-terminated-byte-string! value)
        (bsb/put-iso-8859-1-string! id)
        (bsb/put-byte! (codec/id-size id))
+       (hash/prefix-into-byte-string-builder! hash)
        bsb/build)))
 
-(defn- index-handles* [snapshot prefix-length start-key]
-  (i/prefix-keys-xf
-   snapshot
-   :compartment-search-param-value-index
-   sp-vr/by-id-grouper
-   prefix-length
-   start-key))
+(defn- index-handles*
+  ([snapshot prefix-length start-key]
+   (i/prefix-keys-xf
+    snapshot
+    :compartment-search-param-value-index
+    sp-vr/by-id-grouper
+    prefix-length
+    start-key))
+  ([snapshot prefix-length start-key other-start-key]
+   (i/prefix-keys-xf
+    snapshot
+    :compartment-search-param-value-index
+    sp-vr/by-id-grouper
+    prefix-length
+    start-key
+    other-start-key)))
 
 (defn index-handles
   "Returns a reducible collection of index handles from keys of `value`,
-  starting with `start-id` (optional)."
+  starting at the version with `start-id` and `start-hash` (optional).
+
+  Starts at the key of the version if it exists and at the first key of
+  `start-id` otherwise. The keys of an id that continues `start-id` with the
+  character of its size byte can sort between that size byte and the hash
+  prefix. Without the key of the version, they come after it in id order."
+  {:arglists
+   '([snapshot compartment c-hash tid value]
+     [snapshot compartment c-hash tid value start-id start-hash])}
   ([snapshot [co-c-hash co-res-id] c-hash tid value]
    (let [seek-key (encode-seek-key co-c-hash co-res-id c-hash tid value)]
      (index-handles* snapshot (bs/size seek-key) seek-key)))
-  ([snapshot [co-c-hash co-res-id] c-hash tid value start-id]
+  ([snapshot [co-c-hash co-res-id] c-hash tid value start-id start-hash]
    (let [prefix-length (key-size co-res-id value)
          seek-key (encode-seek-key co-c-hash co-res-id c-hash tid value
-                                   prefix-length start-id)]
-     (index-handles* snapshot prefix-length seek-key))))
+                                   prefix-length start-id start-hash)]
+     (index-handles* snapshot prefix-length seek-key
+                     (sp-vr/without-hash-prefix seek-key)))))
 
 (defn- encode-key
   [compartment sp-c-hash tid value id hash]

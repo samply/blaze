@@ -139,11 +139,6 @@
   [url value]
   (log/warn (u/format-skip-indexing-msg value url "token")))
 
-(defn- c-hash-w-modifier [c-hash code modifier]
-  (if modifier
-    (codec/c-hash (str code ":" modifier))
-    c-hash))
-
 (defn- canonical-url-modifier
   "Maps the `below` modifier to `nil` for `:canonical-url` search params
   (e.g. `ValueSet.url`), since those below-queries probe the plain unversioned
@@ -156,13 +151,44 @@
     nil
     modifier))
 
+(defn- modifier-c-hash-fn
+  "Returns a function of a modifier returning the c-hash of the index entries
+  with that modifier of the search param with `code`, `c-hash` and
+  `expression-type`."
+  [code c-hash expression-type]
+  (fn [modifier]
+    (if-let [modifier (canonical-url-modifier expression-type modifier)]
+      (codec/c-hash (str code ":" modifier))
+      c-hash)))
+
 (defn index-handles
-  "Returns a reducible collection of index handles that have `value` starting at
-  `start-id` (optional)."
-  ([{:keys [snapshot]} c-hash tid value]
-   (sp-vr/index-handles-full-value snapshot c-hash tid value))
-  ([{:keys [snapshot]} c-hash tid value start-id]
-   (sp-vr/index-handles-full-value snapshot c-hash tid value start-id)))
+  "Returns a reducible collection of index handles that have `compiled-value`,
+  ordered by id, starting at the version of the resource of type `tid` with
+  `start-id` and `start-hash` (optional)."
+  ([{:keys [snapshot]} c-hash tid compiled-value]
+   (sp-vr/index-handles-full-value snapshot c-hash tid compiled-value))
+  ([{:keys [snapshot]} c-hash tid compiled-value start-id start-hash]
+   (sp-vr/index-handles-full-value snapshot c-hash tid compiled-value start-id
+                                   start-hash)))
+
+(defn ordered-index-handles
+  "Returns a reducible collection of the union of the index handles
+  `index-handles` returns for each of `compiled-values`, ordered by id, starting
+  at the current version of the resource of type `tid` with `start-id`
+  (optional).
+
+  The function `index-handles` gets a compiled value and, with a start id, the
+  start id and the hash of the current version of the start resource. The start
+  resource is looked up once for all `compiled-values`. Returns nothing if it
+  doesn't exist."
+  ([index-handles compiled-values]
+   (if (= 1 (count compiled-values))
+     (index-handles (first compiled-values))
+     (u/union-index-handles (map index-handles compiled-values))))
+  ([db tid index-handles compiled-values start-id]
+   (if-let [{:keys [hash]} (u/existing-resource-handle db tid start-id)]
+     (ordered-index-handles #(index-handles % start-id hash) compiled-values)
+     [])))
 
 (defn- has-system? [value]
   (let [idx (str/index-of value "|")]
@@ -244,7 +270,8 @@
      wanted)))
 
 (defrecord SearchParamToken [name url type base code target c-hash expression
-                             expression-type version-expression]
+                             expression-type version-expression
+                             single-value-tids modifier-c-hash]
   p/SearchParam
   (-validate-modifier [_ modifier]
     (condp = type
@@ -274,33 +301,29 @@
       (codec/v-hash value)))
 
   (-estimated-scan-size [_ db tid modifier compiled-value]
-    (let [c-hash (c-hash-w-modifier c-hash code (canonical-url-modifier expression-type modifier))]
-      (sp-vr/estimated-scan-size (:kv-store db) c-hash tid compiled-value)))
+    (sp-vr/estimated-scan-size (:kv-store db) (modifier-c-hash modifier)
+                               tid compiled-value))
 
   (-supports-ordered-index-handles [_ _ _ _ _]
     true)
 
-  (-ordered-index-handles
-    [search-param db tid modifier compiled-values]
-    (if (= 1 (count compiled-values))
-      (p/-index-handles search-param db tid modifier (first compiled-values))
-      (let [index-handles #(p/-index-handles search-param db tid modifier %)]
-        (u/union-index-handles (map index-handles compiled-values)))))
+  (-ordered-index-handles [_ db tid modifier compiled-values]
+    (ordered-index-handles
+     (partial index-handles db (modifier-c-hash modifier) tid)
+     compiled-values))
 
-  (-ordered-index-handles
-    [search-param db tid modifier compiled-values start-id]
-    (if (= 1 (count compiled-values))
-      (p/-index-handles search-param db tid modifier (first compiled-values) start-id)
-      (let [index-handles #(p/-index-handles search-param db tid modifier % start-id)]
-        (u/union-index-handles (map index-handles compiled-values)))))
+  (-ordered-index-handles [_ db tid modifier compiled-values start-id]
+    (ordered-index-handles
+     db tid
+     (partial index-handles db (modifier-c-hash modifier) tid)
+     compiled-values start-id))
 
-  (-index-handles [_ db tid modifier compiled-value]
-    (index-handles db (c-hash-w-modifier c-hash code (canonical-url-modifier expression-type modifier)) tid
-                   compiled-value))
+  (-index-handles [search-param db tid modifier compiled-values]
+    (p/-ordered-index-handles search-param db tid modifier compiled-values))
 
-  (-index-handles [_ db tid modifier compiled-value start-id]
-    (index-handles db (c-hash-w-modifier c-hash code (canonical-url-modifier expression-type modifier)) tid
-                   compiled-value start-id))
+  (-index-handles [search-param db tid modifier compiled-values start-id]
+    (p/-ordered-index-handles search-param db tid modifier compiled-values
+                              start-id))
 
   (-supports-ordered-compartment-index-handles [_ _ values]
    ;; the CompartmentSearchParamValueResource index only contains values with
@@ -308,25 +331,23 @@
     (or (= :code expression-type) (every? has-system? values)))
 
   (-ordered-compartment-index-handles [_ db compartment tid _ compiled-values]
-    (if (= 1 (count compiled-values))
-      (c-sp-vr/index-handles (:snapshot db) compartment c-hash tid (first compiled-values))
-      (let [index-handles #(c-sp-vr/index-handles (:snapshot db) compartment c-hash tid %)]
-        (u/union-index-handles (map index-handles compiled-values)))))
+    (ordered-index-handles
+     (partial c-sp-vr/index-handles (:snapshot db) compartment c-hash tid)
+     compiled-values))
 
   (-ordered-compartment-index-handles [_ db compartment tid _ compiled-values start-id]
-    (if (= 1 (count compiled-values))
-      (c-sp-vr/index-handles (:snapshot db) compartment c-hash tid (first compiled-values) start-id)
-      (let [index-handles #(c-sp-vr/index-handles (:snapshot db) compartment c-hash tid % start-id)]
-        (u/union-index-handles (map index-handles compiled-values)))))
+    (ordered-index-handles
+     db tid (partial c-sp-vr/index-handles (:snapshot db) compartment c-hash tid)
+     compiled-values start-id))
 
   (-matcher [_ db modifier compiled-values]
     (r-sp-v/value-equals-filter
-     (:snapshot db) (c-hash-w-modifier c-hash code (canonical-url-modifier expression-type modifier))
+     (:snapshot db) (modifier-c-hash modifier)
      compiled-values))
 
   (-single-version-id-matcher [_ db tid modifier compiled-values]
     (r-sp-v/single-version-id-value-equals-filter
-     (:snapshot db) tid (c-hash-w-modifier c-hash code (canonical-url-modifier expression-type modifier))
+     (:snapshot db) tid (modifier-c-hash modifier)
      compiled-values))
 
   (-postprocess-matches [_ db modifier values _]
@@ -371,7 +392,8 @@
     (assert (not (ba/anomaly? values)))
     (some value-set (mapcat identifier-values values))))
 
-(defrecord SearchParamTokenIdentifier [name url type base code target c-hash expression]
+(defrecord SearchParamTokenIdentifier [name url type base code target c-hash expression
+                                       modifier-c-hash]
   p/SearchParam
   (-validate-modifier [_ modifier]
     (some->> modifier (u/modifier-anom #{"of-type"} code)))
@@ -385,27 +407,22 @@
   (-supports-ordered-index-handles [_ _ _ _ _]
     true)
 
-  (-ordered-index-handles
-    [search-param db tid modifier compiled-values]
-    (if (= 1 (count compiled-values))
-      (p/-index-handles search-param db tid modifier (first compiled-values))
-      (let [index-handles #(p/-index-handles search-param db tid modifier %)]
-        (u/union-index-handles (map index-handles compiled-values)))))
+  (-ordered-index-handles [_ db tid modifier compiled-values]
+    (ordered-index-handles
+     (partial index-handles db (modifier-c-hash modifier) tid)
+     compiled-values))
 
-  (-ordered-index-handles
-    [search-param db tid modifier compiled-values start-id]
-    (if (= 1 (count compiled-values))
-      (p/-index-handles search-param db tid modifier (first compiled-values) start-id)
-      (let [index-handles #(p/-index-handles search-param db tid modifier % start-id)]
-        (u/union-index-handles (map index-handles compiled-values)))))
+  (-ordered-index-handles [_ db tid modifier compiled-values start-id]
+    (ordered-index-handles
+     db tid (partial index-handles db (modifier-c-hash modifier) tid)
+     compiled-values start-id))
 
-  (-index-handles [_ db tid modifier compiled-value]
-    (index-handles db (c-hash-w-modifier c-hash code modifier) tid
-                   compiled-value))
+  (-index-handles [search-param db tid modifier compiled-values]
+    (p/-ordered-index-handles search-param db tid modifier compiled-values))
 
-  (-index-handles [_ db tid modifier compiled-value start-id]
-    (index-handles db (c-hash-w-modifier c-hash code modifier) tid
-                   compiled-value start-id))
+  (-index-handles [search-param db tid modifier compiled-values start-id]
+    (p/-ordered-index-handles search-param db tid modifier compiled-values
+                              start-id))
 
   (-supports-ordered-compartment-index-handles [_ _ _]
     false)
@@ -418,12 +435,12 @@
 
   (-matcher [_ db modifier compiled-values]
     (r-sp-v/value-equals-filter
-     (:snapshot db) (c-hash-w-modifier c-hash code modifier)
+     (:snapshot db) (modifier-c-hash modifier)
      compiled-values))
 
   (-single-version-id-matcher [_ db tid modifier compiled-values]
     (r-sp-v/single-version-id-value-equals-filter
-     (:snapshot db) tid (c-hash-w-modifier c-hash code modifier)
+     (:snapshot db) tid (modifier-c-hash modifier)
      compiled-values))
 
   (-postprocess-matches [_ db _ values _]
@@ -437,6 +454,19 @@
 
   (-index-value-compiler [_]
     (mapcat (partial index-entries url))))
+
+(defn- id-index-handles
+  "Returns a reducible collection of the index handle of the resource with `id`
+  if it exists and its id isn't less than `start-id` (optional)."
+  ([db tid id]
+   (or (some-> (u/existing-resource-handle db tid id)
+               (ih/from-resource-handle)
+               (vector))
+       []))
+  ([db tid id start-id]
+   (if (<= (compare start-id id) 0)
+     (id-index-handles db tid id)
+     [])))
 
 (defrecord SearchParamId [name type code]
   p/SearchParam
@@ -455,29 +485,25 @@
   (-ordered-index-handles
     [search-param db tid modifier compiled-values]
     (if (= 1 (count compiled-values))
-      (p/-index-handles search-param db tid modifier (first compiled-values))
-      (let [index-handles #(p/-index-handles search-param db tid modifier %)]
+      (p/-index-handles search-param db tid modifier compiled-values)
+      (let [index-handles #(p/-index-handles search-param db tid modifier [%])]
         (coll/eduction (mapcat index-handles) (sort compiled-values)))))
 
   (-ordered-index-handles
     [search-param db tid modifier compiled-values start-id]
     (let [compiled-values (drop-while #(not= start-id %) (sort compiled-values))
-          index-handles #(p/-index-handles search-param db tid modifier %)]
+          index-handles #(p/-index-handles search-param db tid modifier [%])]
       (condp = (count compiled-values)
         0 []
         1 (index-handles (first compiled-values))
         (coll/eduction (mapcat index-handles) compiled-values))))
 
-  (-index-handles [_ db tid _ compiled-value]
-    (or (some-> (u/existing-resource-handle db tid compiled-value)
-                (ih/from-resource-handle)
-                (vector))
-        []))
+  (-index-handles [_ db tid _ compiled-values]
+    (u/per-value-index-handles (partial id-index-handles db tid) compiled-values))
 
-  (-index-handles [sp db tid modifier compiled-value start-id]
-    (if (<= (compare start-id compiled-value) 0)
-      (p/-index-handles sp db tid modifier compiled-value)
-      []))
+  (-index-handles [_ db tid _ compiled-values start-id]
+    (u/per-value-index-handles db tid (partial id-index-handles db tid)
+                               compiled-values start-id))
 
   (-sorted-index-handles [_ db tid _]
     (coll/eduction
@@ -525,20 +551,27 @@
     (if expression
       (when-ok [form (fhir-path/parse (fix-expr url expression))
                 expression (fhir-path/compile form)]
-        (if (= "identifier" code)
-          (->SearchParamTokenIdentifier name url type base code target
-                                        (codec/c-hash code) expression)
-          (->SearchParamToken name url type base code target
-                              (codec/c-hash code) expression
-                              (expression-type form) nil)))
+        (let [c-hash (codec/c-hash code)]
+          (if (= "identifier" code)
+            (->SearchParamTokenIdentifier name url type base code target c-hash
+                                          expression
+                                          (modifier-c-hash-fn code c-hash nil))
+            (let [expression-type (expression-type form)]
+              (->SearchParamToken name url type base code target c-hash
+                                  expression expression-type nil #{}
+                                  (modifier-c-hash-fn code c-hash
+                                                      expression-type))))))
       (ba/unsupported (u/missing-expression-msg url)))))
 
 (defmethod sc/search-param "reference"
-  [_ {:keys [name url type base code target expression]}]
+  [{:keys [single-value-tids]} {:keys [name url type base code target expression]}]
   (if expression
-    (when-ok [expression (u/compile-expression expression)]
-      (->SearchParamToken name url type base code target
-                          (codec/c-hash code) expression nil nil))
+    (when-ok [form (fhir-path/parse expression)
+              expression (fhir-path/compile form)]
+      (let [c-hash (codec/c-hash code)]
+        (->SearchParamToken name url type base code target c-hash expression
+                            nil nil (single-value-tids form)
+                            (modifier-c-hash-fn code c-hash nil))))
     (ba/unsupported (u/missing-expression-msg url))))
 
 (defn- url->version-expression
@@ -556,10 +589,11 @@
   (if expression
     (when-ok [form (fhir-path/parse expression)
               compiled-expression (fhir-path/compile form)]
-      (let [expr-type (expression-type form)]
+      (let [expr-type (expression-type form)
+            c-hash (codec/c-hash code)]
         (when-ok [version-expression (when (= :canonical-url expr-type)
                                        (url->version-expression form))]
-          (->SearchParamToken name url type base code target
-                              (codec/c-hash code) compiled-expression expr-type
-                              version-expression))))
+          (->SearchParamToken name url type base code target c-hash
+                              compiled-expression expr-type version-expression
+                              #{} (modifier-c-hash-fn code c-hash expr-type)))))
     (ba/unsupported (u/missing-expression-msg url))))

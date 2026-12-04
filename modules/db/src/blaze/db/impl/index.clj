@@ -9,7 +9,8 @@
    [blaze.db.impl.protocols :as p]
    [blaze.db.impl.search-param :as search-param]
    [blaze.db.impl.search-param.util :as u]
-   [blaze.db.search-param-registry :as sr]))
+   [blaze.db.search-param-registry :as sr]
+   [clojure.string :as str]))
 
 (defn- resolve-search-clause
   [registry type [param & values :as clause] lenient?]
@@ -154,20 +155,13 @@
    (other-clauses-single-version-id-filter db tid conjunction)
    u/by-id-grouper))
 
-(defn- index-handles*
+(defn- index-handles
   ([db tid [search-param modifier _ compiled-values]]
    (search-param/index-handles search-param db tid modifier
                                compiled-values))
   ([db tid [search-param modifier _ compiled-values] start-id]
    (search-param/index-handles search-param db tid modifier
                                compiled-values start-id)))
-
-(defn- index-handles [db tid clauses]
-  (if (= 1 (count clauses))
-    (index-handles* db tid (first clauses))
-    (coll/eduction
-     (mapcat (partial index-handles* db tid))
-     clauses)))
 
 (defn- sorted-index-handles
   ([db tid [search-param modifier]]
@@ -230,12 +224,42 @@
   [db tid clauses]
   (group-by (partial every? (partial supports-ordered-index-handles db tid)) clauses))
 
+(defn- single-search-param? [disjunction]
+  (= 1 (count disjunction)))
+
+(defn- join-codes
+  "Returns the quoted `codes` joined by commas and a final `and`."
+  [codes]
+  (let [quoted-codes (map #(str "`" % "`") codes)]
+    (str (str/join ", " (butlast quoted-codes)) " and " (last quoted-codes))))
+
+(defn- unsupported-disjunction-msg [disjunction]
+  (format "Unsupported disjunction of the search params %s without another clause to scan."
+          (join-codes (map (comp :code first) disjunction))))
+
+(defn- unordered-clauses
+  "Returns `clauses` with the first clause consisting of a single search param
+  moved to the front, so that it can be scanned, or an unsupported anomaly if
+  there is none.
+
+  A disjunction can only be matched, because the scans of its search params
+  would have to be merged."
+  [clauses]
+  (let [[disjunctions [clause & others]]
+        (split-with (complement single-search-param?) clauses)]
+    (if clause
+      (-> [clause] (into disjunctions) (into others))
+      (ba/unsupported (unsupported-disjunction-msg (first clauses))))))
+
 (defn- type-query-plan*
   "Splits `clauses` into two groups. The first group of clauses should be
   scanned, while the second should be seeked.
 
   For the scan clauses, statistics are used. Clauses with a large estimated scan
-  sizes are promoted to seek."
+  sizes are promoted to seek.
+
+  Without clauses to scan, the first clause of the second group is scanned
+  unordered. Returns an anomaly if no clause can be scanned unordered."
   [db tid clauses]
   (let [{ordered-support-clauses true other-clauses false}
         (group-by-ordered-index-handle-support db tid clauses)]
@@ -250,7 +274,8 @@
          (into (or large-clauses []) other-clauses)])
 
       :else
-      [nil other-clauses])))
+      (when-ok [other-clauses (unordered-clauses other-clauses)]
+        [nil other-clauses]))))
 
 (defn- resource-handle-mapper*
   ([db tid all-clauses]
@@ -260,10 +285,19 @@
    (comp (other-clauses-index-handle-filter db tid other-clauses)
          (resource-handle-mapper* db tid all-clauses))))
 
-(defn- resource-handle-mapper [db tid all-clauses other-clauses]
-  (if (seq other-clauses)
-    (resource-handle-mapper* db tid all-clauses other-clauses)
-    (resource-handle-mapper* db tid all-clauses)))
+(defn- resource-handle-mapper
+  "Returns a transducer mapping the index handles of the scan of `scan-clauses`
+  to the resource handles of resources of type `tid` that also satisfy
+  `other-clauses`.
+
+  The matches of all clauses are postprocessed, because the matcher of
+  `other-clauses` doesn't postprocess them. The `scan-clauses` are nil if the
+  scan needs no postprocessing, like the scan of a sort clause."
+  [db tid scan-clauses other-clauses]
+  (let [all-clauses (into (vec scan-clauses) other-clauses)]
+    (if (seq other-clauses)
+      (resource-handle-mapper* db tid all-clauses other-clauses)
+      (resource-handle-mapper* db tid all-clauses))))
 
 (defn ordered-resource-handles
   ([db tid scan-clauses other-clauses]
@@ -276,21 +310,21 @@
     (ordered-index-handles db tid scan-clauses start-id))))
 
 (defn- unordered-resource-handles
-  ([db tid [first-clause & other-clauses :as clauses]]
+  "Returns a reducible collection of the resource handles satisfying `clauses`
+  by scanning the single search param of the first clause, starting with
+  `start-id` (optional).
+
+  The resource handles are distinct, because the scan holds each version once
+  and only one version of a resource is current."
+  {:arglists '([db tid clauses] [db tid clauses start-id])}
+  ([db tid [[first-clause :as first-disjunction] & other-clauses]]
    (coll/eduction
-    (comp (resource-handle-mapper db tid clauses other-clauses)
-          u/distinct-by-id)
+    (resource-handle-mapper db tid [first-disjunction] other-clauses)
     (index-handles db tid first-clause)))
-  ([db tid [first-clause & other-clauses :as clauses] start-id]
-   (if (and (= 1 (count first-clause))
-            (= 1 (count (peek (first first-clause)))))
-     (coll/eduction
-      (comp (resource-handle-mapper db tid clauses other-clauses)
-            u/distinct-by-id)
-      (index-handles* db tid (first first-clause) start-id))
-     (coll/eduction
-      (u/drop-while-not-start-id start-id)
-      (unordered-resource-handles db tid clauses)))))
+  ([db tid [[first-clause :as first-disjunction] & other-clauses] start-id]
+   (coll/eduction
+    (resource-handle-mapper db tid [first-disjunction] other-clauses)
+    (index-handles db tid first-clause start-id))))
 
 (defn type-query
   "Returns a reducible collection of resource handles from `db` of type
@@ -299,21 +333,21 @@
   ([db tid {:keys [sort-clause search-clauses]}]
    (if sort-clause
      (coll/eduction
-      (comp (resource-handle-mapper db tid search-clauses search-clauses)
+      (comp (resource-handle-mapper db tid nil search-clauses)
             u/distinct-by-id)
       (sorted-index-handles db tid sort-clause))
-     (let [[scan-clauses other-clauses] (type-query-plan* db tid search-clauses)]
+     (when-ok [[scan-clauses other-clauses] (type-query-plan* db tid search-clauses)]
        (if (seq scan-clauses)
          (ordered-resource-handles db tid scan-clauses other-clauses)
          (unordered-resource-handles db tid other-clauses)))))
   ([db tid {:keys [sort-clause search-clauses]} start-id]
    (if sort-clause
      (coll/eduction
-      (comp (resource-handle-mapper db tid search-clauses search-clauses)
+      (comp (resource-handle-mapper db tid nil search-clauses)
             u/distinct-by-id
             (u/drop-while-not-start-id start-id))
       (sorted-index-handles db tid sort-clause start-id))
-     (let [[scan-clauses other-clauses] (type-query-plan* db tid search-clauses)]
+     (when-ok [[scan-clauses other-clauses] (type-query-plan* db tid search-clauses)]
        (if (seq scan-clauses)
          (ordered-resource-handles db tid scan-clauses other-clauses start-id)
          (unordered-resource-handles db tid other-clauses start-id))))))
@@ -334,7 +368,7 @@
      :scan-type :ordered
      :scan-clauses [(clause-stats* sort-clause)]
      :seek-clauses (into [] (mapcat clause-stats) search-clauses)}
-    (let [[scan-clauses other-clauses] (type-query-plan* db tid search-clauses)]
+    (when-ok [[scan-clauses other-clauses] (type-query-plan* db tid search-clauses)]
       (if (seq scan-clauses)
         {:query-type :type
          :scan-type :ordered
@@ -366,14 +400,15 @@
   {:arglists '([db tid clauses])}
   [db tid search-clauses]
   (if (seq search-clauses)
-    (let [[scan-clauses other-clauses] (type-query-plan* db tid search-clauses)]
+    (if-ok [[scan-clauses other-clauses] (type-query-plan* db tid search-clauses)]
       (if (seq scan-clauses)
         (sum-future-counts
          (chunk-counter
           (resource-handle-mapper db tid scan-clauses other-clauses))
          (ordered-index-handles db tid scan-clauses))
         (ac/completed-future
-         (coll/count-reducible (unordered-resource-handles db tid other-clauses)))))
+         (coll/count-reducible (unordered-resource-handles db tid other-clauses))))
+      ac/completed-future)
     (ac/completed-future (p/-type-total db tid))))
 
 (defn compartment-clauses

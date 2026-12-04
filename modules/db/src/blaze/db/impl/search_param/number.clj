@@ -7,6 +7,7 @@
    [blaze.db.impl.search-param.core :as sc]
    [blaze.db.impl.search-param.quantity :as spq]
    [blaze.db.impl.search-param.util :as u]
+   [blaze.db.impl.search-param.value-scan :as vs]
    [blaze.fhir-path :as fhir-path]
    [blaze.fhir.spec.type.system :as system]
    [cognitect.anomalies :as anom]
@@ -43,7 +44,8 @@
   [url value]
   (log/warn (u/format-skip-indexing-msg value url "number")))
 
-(defrecord SearchParamNumber [name url type base code c-hash expression]
+(defrecord SearchParamNumber [name url type base code c-hash expression
+                              single-value-tids]
   p/SearchParam
   (-validate-modifier [_ modifier]
     (some->> modifier (u/modifier-anom #{"missing"} code)))
@@ -71,11 +73,13 @@
   (-ordered-index-handles [_ _ _ _ _ _]
     (ba/unsupported))
 
-  (-index-handles [_ db tid _ compiled-value]
-    (spq/index-handles db c-hash tid 0 compiled-value))
+  (-index-handles [_ db tid _ compiled-values]
+    (vs/value-scan single-value-tids db c-hash tid
+                   (spq/value-ranges 0 compiled-values)))
 
-  (-index-handles [_ db tid _ compiled-value start-id]
-    (spq/index-handles db c-hash tid 0 compiled-value start-id))
+  (-index-handles [_ db tid _ compiled-values start-id]
+    (vs/value-scan single-value-tids db c-hash tid
+                   (spq/value-ranges 0 compiled-values) start-id))
 
   (-supports-ordered-compartment-index-handles [_ _ _]
     false)
@@ -102,9 +106,11 @@
     (mapcat (partial index-entries url))))
 
 (defmethod sc/search-param "number"
-  [_ {:keys [name url type base code expression]}]
+  [{:keys [single-value-tids]} {:keys [name url type base code expression]}]
   (if expression
-    (when-ok [expression (u/compile-expression expression)]
+    (when-ok [form (fhir-path/parse expression)
+              expression (fhir-path/compile form)]
       (->SearchParamNumber name url type base code (codec/c-hash code)
-                           expression))
+                           expression
+                           (single-value-tids form)))
     (ba/unsupported (u/missing-expression-msg url))))

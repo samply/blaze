@@ -10,7 +10,8 @@
   in the registry. Other namespaces can provide their own implementations here.
 
   The `context` contains an :expression-type function, taking a FHIRPath form,
-  and an :index.
+  a :single-value-tids function, taking a FHIRPath form and optionally the
+  types of elements whose values have several index entries, and an :index.
 
   The conversion can return an anomaly."
   {:arglists '([context definition])}

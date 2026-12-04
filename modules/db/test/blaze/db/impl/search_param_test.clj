@@ -377,7 +377,7 @@
             [[_ k0] [_ k1]]
             (index-entries
              (sc/search-param
-              {}
+              {:single-value-tids (constantly #{})}
               {:type "number"
                :name "rank"
                :code "rank"
@@ -409,7 +409,7 @@
             [[_ k0] [_ k1]]
             (index-entries
              (sc/search-param
-              {}
+              {:single-value-tids (constantly #{})}
               {:type "number"
                :name "priority"
                :code "priority"

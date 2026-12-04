@@ -5,6 +5,8 @@
    [blaze.byte-string-spec]
    [blaze.db.impl.codec :as codec]
    [blaze.db.impl.codec.date :as codec-date]
+   [blaze.db.impl.index.index-handle-test-util :as ih-tu]
+   [blaze.db.impl.index.resource-search-param-value :as r-sp-v]
    [blaze.db.impl.index.search-param-value-resource-spec]
    [blaze.db.impl.index.search-param-value-resource-test-util :as sp-vr-tu]
    [blaze.db.impl.protocols :as p]
@@ -14,7 +16,7 @@
    [blaze.db.impl.search-param.date-spec]
    [blaze.db.search-param-registry :as sr]
    [blaze.db.search-param-registry-spec]
-   [blaze.db.test-util :as dtu]
+   [blaze.db.test-util :as dtu :refer [with-db with-system-data]]
    [blaze.fhir-path :as fhir-path]
    [blaze.fhir.hash :as hash]
    [blaze.fhir.hash-spec]
@@ -33,6 +35,36 @@
 (log/set-min-level! :trace)
 
 (test/use-fixtures :each tu/fixture)
+
+;; Observation.effective has at most one value, Immunization.reaction.date
+;; several.
+(deftest index-handles-test
+  (with-system-data [{:blaze.db/keys [node] search-param-registry ::dtu/search-param-registry} dtu/config]
+    [[[:put {:fhir/type :fhir/Observation :id "0"
+             :effective #fhir/dateTime #system/date-time "2020-01-01"}]
+      [:put {:fhir/type :fhir/Observation :id "1"
+             :effective #fhir/dateTime #system/date-time "2020-01-02"}]
+      [:put {:fhir/type :fhir/Immunization :id "0"
+             :reaction [{:fhir/type :fhir.Immunization/reaction
+                         :date #fhir/dateTime #system/date-time "2020-01-01"}
+                        {:fhir/type :fhir.Immunization/reaction
+                         :date #fhir/dateTime #system/date-time "2020-01-02"}]}]]]
+
+    (with-db [db node]
+      (testing "the values of versions with at most one value aren't walked"
+        (with-redefs [r-sp-v/first-value-filter
+                      (fn [& _] (throw (Exception. "walk-150012")))]
+          (let [search-param (sr/get search-param-registry "date" "Observation")
+                compiled-values (search-param/compile-values search-param nil ["2020"])
+                tid (codec/tid "Observation")]
+            (is (= ["0" "1"] (ih-tu/version-ids (search-param/index-handles search-param db tid nil compiled-values))))
+            (is (= ["1"] (ih-tu/version-ids (search-param/index-handles search-param db tid nil compiled-values "1")))))))
+
+      (testing "a version with several values is returned once"
+        (let [search-param (sr/get search-param-registry "reaction-date" "Immunization")
+              compiled-values (search-param/compile-values search-param nil ["2020"])
+              tid (codec/tid "Immunization")]
+          (is (= ["0"] (ih-tu/version-ids (search-param/index-handles search-param db tid nil compiled-values)))))))))
 
 (defn birth-date-param [search-param-registry]
   (sr/get search-param-registry "birthdate" "Patient"))

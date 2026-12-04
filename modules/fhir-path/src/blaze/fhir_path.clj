@@ -928,3 +928,42 @@
   (if (operator-form? 'union form)
     (vec (rest form))
     [form]))
+
+(def ^:private filter-functions
+  '#{fn/as fn/ofType fn/where})
+
+(defn- filter-function-form? [form]
+  (and (seq? form) (contains? filter-functions (first form))))
+
+(defn- navigation
+  "Returns the vector of the type symbol and the member keywords `form`
+  navigates along or nil if `form` does more than navigating to elements and
+  filtering them."
+  [form]
+  (cond
+    (simple-symbol? form) [form]
+    (operator-form? 'as form) (navigation (second form))
+    (operator-form? '-> form)
+    (let [[_ start & invocations] form]
+      (when-let [navigation (navigation start)]
+        (reduce
+         (fn [navigation invocation]
+           (cond
+             (simple-keyword? invocation) (conj navigation invocation)
+             (filter-function-form? invocation) navigation
+             :else (reduced nil)))
+         navigation
+         invocations)))))
+
+(defn element-path
+  "Returns the form of the path to the elements the FHIRPath `form` selects,
+  like `(-> Observation :subject)` for
+  `(-> Observation :subject (fn/where (is (fn/resolve) fhir/Patient)))`.
+
+  A form selects the elements of its path if it starts at a type, navigates to
+  elements and only filters them with `as`, `ofType` or `where`. Returns nil
+  for other forms."
+  [form]
+  (let [navigation (navigation form)]
+    (when (next navigation)
+      (apply list '-> navigation))))
