@@ -2,7 +2,11 @@
 
 - Start Date: YYYY-MM-DD
 - Status: Proposed
+- Supersedes: [Title of the Earlier Design](YYYY-MM-DD-<topic>-design.md)
+- Updates: [Title of the Earlier Design](YYYY-MM-DD-<topic>-design.md) in "Section" and "Section"
 - Issues: #0000
+
+Optional. Keep the `Supersedes` line if this design replaces an earlier one as a whole, or an `Updates` line for each earlier design it replaces only some sections of, and remove the other lines. Restate the replaced sections in full. Remove this paragraph.
 
 ## Summary
 
