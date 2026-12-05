@@ -17,7 +17,7 @@
   {:mvn/version "1.1.1"}
 
   org.fhir/ucum
-  {:mvn/version "1.0.10"
+  {:mvn/version "1.0.12"
    :exclusions [xpp3/xpp3 xpp3/xpp3_xpath]}
 
   ca.uhn.hapi.fhir/hapi-fhir-base
