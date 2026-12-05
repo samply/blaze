@@ -41,16 +41,21 @@
 
 (defn- outcome-response
   "Builds the OperationOutcome response of a conditional delete of resources
-  matching the client's `clauses` with `db`, the database after the delete."
+  matching the client's `clauses` with `db`, the database after the delete.
+
+  Lists the return preference `OperationOutcome`, which asked for it, as
+  applied."
   [db type clauses]
   (ac/completed-future
-   (ring/response
-    {:fhir/type :fhir/OperationOutcome
-     :issue
-     [{:fhir/type :fhir.OperationOutcome/issue
-       :severity #fhir/code "success"
-       :code #fhir/code "success"
-       :diagnostics (type/string (diagnostics (num-deleted db) type clauses))}]})))
+   (-> (ring/response
+        {:fhir/type :fhir/OperationOutcome
+         :issue
+         [{:fhir/type :fhir.OperationOutcome/issue
+           :severity #fhir/code "success"
+           :code #fhir/code "success"
+           :diagnostics (type/string (diagnostics (num-deleted db) type clauses))}]})
+       (handler-util/append-applied-preference
+        :blaze.preference.return/OperationOutcome))))
 
 (defn- conditional-delete-op [type clauses]
   (cond-> [:conditional-delete type] (seq clauses) (conj clauses)))

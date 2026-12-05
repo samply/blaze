@@ -49,7 +49,8 @@
                   :blaze/db db})
 
           :status := 202
-          [:headers "Content-Location"] := "/context-path-164322/__async-status/AAAAAAAAAAAAAAAA"))
+          [:headers "Content-Location"] := "/context-path-164322/__async-status/AAAAAAAAAAAAAAAA"
+          [:headers "Preference-Applied"] := "respond-async"))
 
       (testing "the request bundle is stored"
         (with-db [db node]
@@ -80,7 +81,8 @@
                   :blaze/db db})
 
           :status := 202
-          [:headers "Content-Location"] := "/context-path-164322/__async-status/AAAAAAAAAAAAAAAA"))
+          [:headers "Content-Location"] := "/context-path-164322/__async-status/AAAAAAAAAAAAAAAA"
+          [:headers "Preference-Applied"] := "respond-async"))
 
       (testing "the request bundle is stored"
         (with-db [db node]

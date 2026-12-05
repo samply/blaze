@@ -18,3 +18,7 @@ POST [base]/$cql
 | subject    | 0..1        | string (reference) | Subject for which the expression will be evaluated. This corresponds to the context in which the expression will be evaluated and is represented as a relative FHIR id (e.g. Patient/123), which establishes both the context and context value for the evaluation |
 | expression | 1..1        | string             | Expression to be evaluated. Note that this is an expression of CQL, not the text of a library with definition statements.                                                                                                                                          |
 | parameters | 1..1        | string             | Expression to be evaluated. Note that this is an expression of CQL, not the text of a library with definition statements.                                                                                                                                          |
+
+## Preferences
+
+The operation honours the preference `respond-async`, see [Asynchronous Requests](../../api.md#asynchronous-requests), and lists it in the `Preference-Applied` header of the `202 Accepted`. See [Preferences](../prefer.md).

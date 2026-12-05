@@ -306,12 +306,15 @@
     (testing "returns error"
       (with-handler [handler]
         (testing "normal result"
-          (let [{:keys [status body]}
+          (let [{:keys [status headers body]}
                 @(handler
                   {:headers {"prefer" "handling=strict"}
                    :params {"foo" "bar"}})]
 
             (is (= 400 status))
+
+            (testing "lists no applied preference"
+              (is (nil? (get headers "Preference-Applied"))))
 
             (given body
               :fhir/type := :fhir/OperationOutcome
@@ -320,12 +323,15 @@
               [:issue 0 :diagnostics] := #fhir/string "The search-param with code `foo` and type `Patient` was not found.")))
 
         (testing "summary result"
-          (let [{:keys [status body]}
+          (let [{:keys [status headers body]}
                 @(handler
                   {:headers {"prefer" "handling=strict"}
                    :params {"foo" "bar" "_summary" "count"}})]
 
             (is (= 400 status))
+
+            (testing "lists no applied preference"
+              (is (nil? (get headers "Preference-Applied"))))
 
             (given body
               :fhir/type := :fhir/OperationOutcome
@@ -340,12 +346,15 @@
           [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
 
           (testing "normal result"
-            (let [{:keys [status body]}
+            (let [{:keys [status headers body]}
                   @(handler
                     {:headers {"prefer" "handling=lenient"}
                      :params {"foo" "bar"}})]
 
               (is (= 200 status))
+
+              (testing "lists the handling preference as applied"
+                (is (= "handling=lenient" (get headers "Preference-Applied"))))
 
               (testing "the body contains a bundle"
                 (is (= :fhir/Bundle (:fhir/type body))))
@@ -368,12 +377,16 @@
 
           (testing "summary result"
             (doseq [prefer ["handling=lenient" "handling=lenient,respond-async"]]
-              (let [{:keys [status body]}
+              (let [{:keys [status headers body]}
                     @(handler
                       {:headers {"prefer" prefer}
                        :params {"foo" "bar" "_summary" "count"}})]
 
                 (is (= 200 status))
+
+                (testing "lists only the handling preference as applied,
+                          because the response is synchronous"
+                  (is (= "handling=lenient" (get headers "Preference-Applied"))))
 
                 (testing "the body contains a bundle"
                   (is (= :fhir/Bundle (:fhir/type body))))
@@ -401,12 +414,15 @@
                    :active #fhir/boolean true}]]]
 
           (testing "normal result"
-            (let [{:keys [status body]}
+            (let [{:keys [status headers body]}
                   @(handler
                     {:headers {"prefer" "handling=lenient"}
                      :params {"foo" "bar" "active" "true"}})]
 
               (is (= 200 status))
+
+              (testing "lists the handling preference as applied"
+                (is (= "handling=lenient" (get headers "Preference-Applied"))))
 
               (testing "the body contains a bundle"
                 (is (= :fhir/Bundle (:fhir/type body))))
@@ -428,12 +444,15 @@
                        (link-url body "self"))))))
 
           (testing "summary result"
-            (let [{:keys [status body]}
+            (let [{:keys [status headers body]}
                   @(handler
                     {:headers {"prefer" "handling=lenient"}
                      :params {"foo" "bar" "active" "true" "_summary" "count"}})]
 
               (is (= 200 status))
+
+              (testing "lists the handling preference as applied"
+                (is (= "handling=lenient" (get headers "Preference-Applied"))))
 
               (testing "the body contains a bundle"
                 (is (= :fhir/Bundle (:fhir/type body))))
@@ -465,6 +484,9 @@
 
                 (is (= 202 status))
 
+                (testing "lists the respond-async and handling preferences as applied"
+                  (is (= "respond-async, handling=lenient" (get headers "Preference-Applied"))))
+
                 (testing "the Content-Location header contains the status endpoint URL"
                   (is (= (get headers "Content-Location")
                          (str base-url context-path "/__async-status/AAAAAAAAAAAAAAAA")))))))))))
@@ -475,39 +497,50 @@
           [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
 
           (testing "normal result"
-            (let [{:keys [status body]}
-                  @(handler
-                    {:params {"foo" "bar"}})]
+            (doseq [headers [{} {"prefer" "handling=invalid"} {"prefer" "return=minimal"}]]
+              (let [{:keys [status body] response-headers :headers}
+                    @(handler
+                      {:headers headers
+                       :params {"foo" "bar"}})]
 
-              (is (= 200 status))
+                (is (= 200 status))
 
-              (testing "the body contains a bundle"
-                (is (= :fhir/Bundle (:fhir/type body))))
+                (testing "lists no applied preference, because an invalid
+                          handling preference counts as absent and searches
+                          don't apply the return preference"
+                  (is (nil? (get response-headers "Preference-Applied"))))
 
-              (testing "the bundle id is an LUID"
-                (is (= "AAAAAAAAAAAAAAAA" (:id body))))
+                (testing "the body contains a bundle"
+                  (is (= :fhir/Bundle (:fhir/type body))))
 
-              (testing "the bundle type is searchset"
-                (is (= #fhir/code "searchset" (:type body))))
+                (testing "the bundle id is an LUID"
+                  (is (= "AAAAAAAAAAAAAAAA" (:id body))))
 
-              (testing "the total count is 1"
-                (is (= #fhir/unsignedInt 1 (:total body))))
+                (testing "the bundle type is searchset"
+                  (is (= #fhir/code "searchset" (:type body))))
 
-              (testing "the bundle contains one entry"
-                (is (= 1 (count (:entry body)))))
+                (testing "the total count is 1"
+                  (is (= #fhir/unsignedInt 1 (:total body))))
 
-              (testing "has a self link"
-                (is (= (str base-url context-path "/Patient?_count=50")
-                       (link-url body "self"))))))
+                (testing "the bundle contains one entry"
+                  (is (= 1 (count (:entry body)))))
+
+                (testing "has a self link"
+                  (is (= (str base-url context-path "/Patient?_count=50")
+                         (link-url body "self")))))))
 
           (testing "summary result"
             (doseq [prefer ["" "respond-async"]]
-              (let [{:keys [status body]}
+              (let [{:keys [status headers body]}
                     @(handler
                       {:headers {"prefer" prefer}
                        :params {"foo" "bar" "_summary" "count"}})]
 
                 (is (= 200 status))
+
+                (testing "lists no applied preference, because the response
+                          is synchronous"
+                  (is (nil? (get headers "Preference-Applied"))))
 
                 (testing "the body contains a bundle"
                   (is (= :fhir/Bundle (:fhir/type body))))
@@ -596,6 +629,9 @@
                        :params {"foo" "bar" "active" "true" "_summary" "count"}})]
 
                 (is (= 202 status))
+
+                (testing "lists the respond-async preference as applied"
+                  (is (= "respond-async" (get headers "Preference-Applied"))))
 
                 (testing "the Content-Location header contains the status endpoint URL"
                   (is (= (get headers "Content-Location")
@@ -1492,12 +1528,15 @@
         [:put {:fhir/type :fhir/Patient :id "4"}]]]
 
       (doseq [handling ["strict" "lenient"]]
-        (let [{:keys [status] {[first-entry second-entry] :entry :as body} :body}
+        (let [{:keys [status headers] {[first-entry second-entry] :entry :as body} :body}
               @(handler
                 {:headers {"prefer" (str "handling=" handling)}
                  :params {"_id" "0,2,3,4" "_count" "2"}})]
 
           (is (= 200 status))
+
+          (testing "lists the handling preference as applied"
+            (is (= (str "handling=" handling) (get headers "Preference-Applied"))))
 
           (testing "the body contains a bundle"
             (is (= :fhir/Bundle (:fhir/type body))))
@@ -1545,10 +1584,14 @@
               :id := "2")))
 
         (testing "following the next link"
-          (let [{{[first-entry second-entry] :entry :as body} :body}
+          (let [{:keys [headers] {[first-entry second-entry] :entry :as body} :body}
                 @(handler
                   {::reitit/match patient-page-match
+                   :headers {"prefer" (str "handling=" handling)}
                    :path-params (page-path-params page-id-cipher {"_id" ["0,2,3,4"] "_count" "2" "__t" "1" "__page-id" "3" "__page-id-stack" [""]})})]
+
+            (testing "lists the handling preference as applied"
+              (is (= (str "handling=" handling) (get headers "Preference-Applied"))))
 
             (testing "there is no total count because we have clauses and we
                         have more hits than page-size"

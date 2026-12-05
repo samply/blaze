@@ -338,18 +338,37 @@
       return-preference
       (assoc :blaze.preference/return return-preference))))
 
-(defn- process [{:keys [node] :as context} type request entries]
-  (let [context (process-context context request)]
-    (if (= "batch" (:value type))
-      (d/with-sync-db node
-        #(process-entries (assoc context :blaze/db %) type entries))
-      (process-entries context type entries))))
+(defn- process [{:keys [node] :as context} type entries]
+  (if (= "batch" (:value type))
+    (d/with-sync-db node
+      #(process-entries (assoc context :blaze/db %) type entries))
+    (process-entries context type entries)))
 
 (defn- response-bundle [context type entries]
   {:fhir/type :fhir/Bundle
    :id (m/luid context)
    :type (type/code (str (:value type) "-response"))
    :entry entries})
+
+(defn- honoured-return-preference
+  "Returns the return preference of the process `context` if the processing of
+  a Bundle of `type` honours it, else nil.
+
+  Transactions return no OperationOutcomes in their entries, so they don't
+  honour the return preference `OperationOutcome`."
+  [type {return-preference :blaze.preference/return}]
+  (when-not (and (= "transaction" (:value type))
+                 (identical? :blaze.preference.return/OperationOutcome return-preference))
+    return-preference))
+
+(defn- bundle-response
+  "Returns the response with the Bundle of `response-entries`, listing the
+  return preference of the process `context` as applied if honoured."
+  [context type response-entries]
+  (let [return-preference (honoured-return-preference type context)]
+    (cond-> (ring/response (response-bundle context type response-entries))
+      return-preference
+      (handler-util/append-applied-preference return-preference))))
 
 (defmethod m/pre-init-spec :blaze.interaction/transaction [_]
   (s/keys :req-un [:blaze.db/node ::rest-api/batch-handler :blaze/clock :blaze/rng-fn
@@ -360,8 +379,9 @@
   (log/info "Init FHIR transaction interaction handler")
   (fn [{{:keys [type] :as bundle} :body :as request}]
     (if-ok [entries (check-and-prepare-bundle context bundle)]
-      (do-sync [response-entries (if (empty? entries)
-                                   (ac/completed-future [])
-                                   (process context type request entries))]
-        (ring/response (response-bundle context type response-entries)))
+      (let [context (process-context context request)]
+        (do-sync [response-entries (if (empty? entries)
+                                     (ac/completed-future [])
+                                     (process context type entries))]
+          (bundle-response context type response-entries)))
       ac/completed-future)))

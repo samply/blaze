@@ -49,6 +49,10 @@ The following Operations are implemented:
 * [ValueSet $expand](api/operation/value-set-expand.md) <Badge type="warning" text="Since 0.32"/>
 * [ValueSet $validate-code](api/operation/value-set-validate-code.md) <Badge type="warning" text="Since 0.32"/>
 
+## Preferences
+
+Clients can state preferences in the `Prefer` header, like `return=minimal` to get no body on create and update or `handling=strict` to get errors on unknown search parameters. The `Preference-Applied` response header lists the preferences Blaze applied. See [Preferences](api/prefer.md).
+
 ## Asynchronous Requests
 
 Some requests like $evaluate-measure or complex FHIR searches with `_summary=count` can take longer as a typical HTTP request response cycle should be open. Typical HTTP request timeouts from client and intermediates are 30 seconds. Requests that take longer than that would require special handling. In oder to overcome that synchronous request handling, FHIR specifies [Asynchronous Request Patterns](http://hl7.org/fhir/R5/async.html).
@@ -68,9 +72,10 @@ The response will look like this:
 ```text
 HTTP/1.1 202 Accepted
 Content-Location: http://localhost:8080/fhir/__async-status/DD7MLX6H7OGJN7SD
+Preference-Applied: respond-async
 ```
 
-The status code 202 indicates that the request was accepted and will continue to be processed in the background. The `Content-Location` header contains an opaque URL to a status endpoint.
+The status code 202 indicates that the request was accepted and will continue to be processed in the background. The `Content-Location` header contains an opaque URL to a status endpoint. The `Preference-Applied` header lists `respond-async`. A synchronous response to such a request doesn't list it.
 
 > [!NOTE]
 > Please be aware that Blaze will respond synchronously if the response is available in time or the async handling isn't implemented yet. Clients always have to be able to handle synchronous responses as well.  

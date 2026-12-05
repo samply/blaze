@@ -30,22 +30,64 @@
     (format "%s [base]%s?%s" (format-request-method request) uri query-string)
     (format "%s [base]%s" (format-request-method request) uri)))
 
-(def ^:private valid-return-preferences
-  #{"minimal" "representation" "OperationOutcome"})
+(def ^:private valid-preference-values
+  "The valid values of preferences with a fixed set of values. Values of other
+  preferences aren't checked."
+  {"return" #{"minimal" "representation" "OperationOutcome"}
+   "handling" #{"strict" "lenient"}})
+
+(defn- preferences-named
+  "Returns all instances of the preference with `name` from `headers` in the
+  order they occur."
+  [headers name]
+  (filter #(= name (:name %)) (hu/parse-header-value (get headers "prefer"))))
+
+(defn- preference-keyword
+  "Returns the keyword of the preference `name` with `value` or nil if `value`
+  is invalid."
+  [name value]
+  (let [valid-values (valid-preference-values name)]
+    (cond
+      value
+      (when (or (nil? valid-values) (valid-values value))
+        (keyword (str "blaze.preference." name) value))
+
+      (nil? valid-values)
+      (keyword "blaze.preference" name))))
 
 (defn preference
   "Returns the value of the preference with `name` as keyword from `headers` or
-  nil if there is none."
+  nil if there is none or its value is invalid.
+
+  Only the first instance of the preference counts, as RFC 7240 defines it."
   [headers name]
-  (->> (hu/parse-header-value (get headers "prefer"))
-       (some
-        #(when (= name (:name %))
-           (if (:value %)
-             (if (= "return" name)
-               (when (valid-return-preferences (:value %))
-                 (keyword (str "blaze.preference." name) (:value %)))
-               (keyword (str "blaze.preference." name) (:value %)))
-             (keyword "blaze.preference" name))))))
+  (when-let [{:keys [value]} (first (preferences-named headers name))]
+    (preference-keyword name value)))
+
+(defn- append-header [response name value]
+  (if-let [existing (get-in response [:headers name])]
+    (ring/header response name (str existing ", " value))
+    (ring/header response name value)))
+
+(defn- format-preference
+  "Formats `preference`, a keyword as returned by `preference`, as it's listed
+  in the Preference-Applied header, like `return=minimal` or `respond-async`."
+  [preference]
+  (let [ns (namespace preference)]
+    (if (= "blaze.preference" ns)
+      (name preference)
+      (str (subs ns (count "blaze.preference.")) "=" (name preference)))))
+
+(defn append-applied-preference
+  "Appends `preference`, a keyword as returned by `preference`, to the
+  Preference-Applied header of `response`."
+  [response preference]
+  (append-header response "Preference-Applied" (format-preference preference)))
+
+(defn append-vary
+  "Appends `header-name` to the Vary header of `response`."
+  [response header-name]
+  (append-header response "Vary" header-name))
 
 (defn- issue-code [category]
   (case category

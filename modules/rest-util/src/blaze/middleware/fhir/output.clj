@@ -81,13 +81,22 @@
   (with-open [_ (prom/timer generate-duration-seconds "binary")]
     (generate-binary* writing-context response)))
 
+(defn- vary-by-prefer
+  "Adds `Prefer` to the Vary header of `response`, because responses depend on
+  preferences like `return`, `handling` or `respond-async`, also if they have
+  no body or return the raw content of a Binary resource."
+  [response]
+  (handler-util/append-vary response "Prefer"))
+
 (defn- encode-response-json [writing-context {:keys [body] :as response} content-type]
-  (cond-> response body (-> (update :body (partial generate-json writing-context))
-                            (ring/content-type content-type))))
+  (cond-> (vary-by-prefer response)
+    body (-> (update :body (partial generate-json writing-context))
+             (ring/content-type content-type))))
 
 (defn- encode-response-xml [{:keys [body] :as response} content-type]
-  (cond-> response body (-> (update :body generate-xml)
-                            (ring/content-type content-type))))
+  (cond-> (vary-by-prefer response)
+    body (-> (update :body generate-xml)
+             (ring/content-type content-type))))
 
 (defn- encode-response-binary [writing-context {:keys [body] :as response}]
   (cond->> response body (generate-binary writing-context)))
@@ -136,7 +145,7 @@
   (case (request-format request)
     :fhir+json (encode-response-json writing-context response "application/fhir+json;charset=utf-8")
     :fhir+xml (encode-response-xml response "application/fhir+xml;charset=utf-8")
-    (encode-response-binary writing-context response)))
+    (encode-response-binary writing-context (vary-by-prefer response))))
 
 (defn- fhir-format? [request]
   (#{:fhir+json :fhir+xml} (request-format request)))

@@ -390,7 +390,7 @@
   (doseq [type ["transaction" "batch"]]
     (testing (format "On %s bundle" type)
       (with-handler [handler]
-        (let [{:keys [status body]}
+        (let [{:keys [status headers body]}
               @(handler
                 {:body
                  {:fhir/type :fhir/Bundle
@@ -399,12 +399,51 @@
           (testing "response status"
             (is (= 200 status)))
 
+          (testing "lists no applied preference"
+            (is (nil? (get headers "Preference-Applied"))))
+
           (testing "bundle"
             (given body
               :fhir/type := :fhir/Bundle
               :id := "AAAAAAAAAAAAAAAA"
               :type := (type/code (str type "-response"))
-              :entry :? empty?)))))))
+              :entry :? empty?))))
+
+      (testing "with preferences"
+        (doseq [[prefer preference-applied]
+                [["return=minimal" "return=minimal"]
+                 ["return=representation" "return=representation"]
+                 ["return=invalid" nil]
+                 ["handling=strict" nil]]]
+          (with-handler [handler]
+            (given @(handler
+                     {:headers {"prefer" prefer}
+                      :body
+                      {:fhir/type :fhir/Bundle
+                       :type (type/code type)}})
+              :status := 200
+              [:headers "Preference-Applied"] := preference-applied))))))
+
+  (testing "the return preference OperationOutcome"
+    (testing "is listed on batches, whose entries honour it"
+      (with-handler [handler]
+        (given @(handler
+                 {:headers {"prefer" "return=OperationOutcome"}
+                  :body
+                  {:fhir/type :fhir/Bundle
+                   :type #fhir/code "batch"}})
+          :status := 200
+          [:headers "Preference-Applied"] := "return=OperationOutcome")))
+
+    (testing "isn't listed on transactions, whose entries don't honour it"
+      (with-handler [handler]
+        (given @(handler
+                 {:headers {"prefer" "return=OperationOutcome"}
+                  :body
+                  {:fhir/type :fhir/Bundle
+                   :type #fhir/code "transaction"}})
+          :status := 200
+          [:headers "Preference-Applied"] := nil)))))
 
 (deftest handler-update-interaction-test
   (doseq [type ["transaction" "batch"]]
@@ -421,7 +460,7 @@
 
           (testing "without return preference"
             (with-handler [handler]
-              (let [{:keys [status body]
+              (let [{:keys [status headers body]
                      {[{:keys [resource response]}] :entry} :body}
                     @(handler
                       {:body
@@ -431,6 +470,9 @@
 
                 (testing "response status"
                   (is (= 200 status)))
+
+                (testing "lists no applied preference"
+                  (is (nil? (get headers "Preference-Applied"))))
 
                 (testing "bundle"
                   (given body
@@ -450,7 +492,7 @@
 
           (testing "with representation return preference"
             (with-handler [handler]
-              (let [{:keys [status body]
+              (let [{:keys [status headers body]
                      {[{:keys [resource response]}] :entry} :body}
                     @(handler
                       {:headers {"prefer" "return=representation"}
@@ -461,6 +503,9 @@
 
                 (testing "response status"
                   (is (= 200 status)))
+
+                (testing "lists the return preference as applied"
+                  (is (= "return=representation" (get headers "Preference-Applied"))))
 
                 (testing "bundle"
                   (given body

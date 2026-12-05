@@ -43,6 +43,10 @@ The `Content-Type` header of such a binary response is taken from `Binary.conten
 
 The [`_summary`](#summary) parameter doesn't apply to the raw content and is ignored in that case. <Badge type="warning" text="Since 1.15.0"/>
 
+## Preferences
+
+The read interaction honours the preference `handling` in the check of the [`_summary`](#summary) parameter. Blaze lists it in the `Preference-Applied` header of the successful response, like `Preference-Applied: handling=strict`. See [Preferences](../prefer.md).
+
 ## Handling Errors
 
 | Status Code                | Description                                                                                                                                                                                                               |

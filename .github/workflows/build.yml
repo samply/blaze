@@ -1954,6 +1954,9 @@ jobs:
     - name: History Paging uses a Stable Snapshot of the Database (single Patient)
       run: .github/scripts/follow-single-patient-history-next-link-after-write.sh
 
+    - name: Preference-Applied
+      run: .github/scripts/preference-applied.sh
+
     - name: Count Async 17861-6
       run: .github/scripts/count-async.sh "17861-6" "299"
 

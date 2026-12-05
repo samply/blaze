@@ -28,6 +28,8 @@ By default, the response body contains the created resource. This can be control
 | `return=minimal`             | Return no body.                                               |
 | `return=OperationOutcome`    | Return an `OperationOutcome` instead of the resource.         |
 
+Blaze lists the applied `return` preference in the `Preference-Applied` header of the successful response, like `Preference-Applied: return=minimal`. See [Preferences](../prefer.md).
+
 ## Referential Integrity
 
 By default, Blaze enforces referential integrity, so all resources referenced by the resource to create have to exist already. Otherwise, Blaze returns a `409 Conflict` with an `OperationOutcome`. That behaviour can be changed by setting the [environment variable](../../deployment/environment-variables.md) `ENFORCE_REFERENTIAL_INTEGRITY` to `false`.

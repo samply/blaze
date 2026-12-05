@@ -2,6 +2,7 @@
   (:require
    [blaze.fhir.spec.type :as type]
    [blaze.handler.fhir.util :as fhir-util]
+   [blaze.handler.util :as handler-util]
    [blaze.module :as m]
    [blaze.spec]
    [clojure.spec.alpha :as s]
@@ -15,6 +16,16 @@
 
 (def ^:const outcome
   #fhir.Bundle.entry/search{:mode #fhir/code "outcome"})
+
+(defn append-applied-preferences
+  "Lists the preferences in the search `context`, which a search applies, in
+  the Preference-Applied header of `response`.
+
+  Searches evaluate the handling preference."
+  {:arglists '([context response])}
+  [{:blaze.preference/keys [handling]} response]
+  (cond-> response
+    handling (handler-util/append-applied-preference handling)))
 
 (defn- full-url [context {:fhir/keys [type] :keys [id]}]
   (type/uri (fhir-util/instance-url context (name type) id)))

@@ -14,7 +14,9 @@
    [clojure.test.check.generators :as gen]
    [clojure.test.check.properties :as prop]
    [cognitect.anomalies :as anom]
-   [juxt.iota :refer [given]]))
+   [juxt.iota :refer [given]])
+  (:import
+   [java.time Instant]))
 
 (st/instrument)
 
@@ -96,23 +98,42 @@
 
 (deftest read-variant-test
   (testing "the complete variant"
-    (are [request] (= :complete (iu/read-variant request))
+    (are [query-params] (= :complete (iu/read-variant nil query-params))
       {}
-      {:query-params {"_summary" "false"}}
-      {:query-params {"_summary" "text"}}
-      {:query-params {"_summary" "count"}}))
+      {"_summary" "false"}
+      {"_summary" "text"}
+      {"_summary" "count"}))
 
   (testing "the summary variant"
-    (are [request] (= :summary (iu/read-variant request))
-      {:query-params {"_summary" "true"}}
-      {:headers {"prefer" "handling=strict"} :query-params {"_summary" "true"}}))
+    (are [handling] (= :summary (iu/read-variant handling {"_summary" "true"}))
+      nil
+      :blaze.preference.handling/strict
+      :blaze.preference.handling/lenient))
 
   (testing "unsupported values with strict handling"
     (doseq [summary ["text" "data" "count"]]
-      (given (iu/read-variant {:headers {"prefer" "handling=strict"}
-                               :query-params {"_summary" summary}})
+      (given (iu/read-variant :blaze.preference.handling/strict {"_summary" summary})
         ::anom/category := ::anom/unsupported
         ::anom/message := (str "Unsupported _summary search param with value(s): " summary)))))
+
+(def ^:private resource-with-tx
+  (with-meta {:fhir/type :fhir/Patient :id "0"}
+    {:blaze.db/tx {:blaze.db/t 1 :blaze.db.tx/instant Instant/EPOCH}}))
+
+(deftest read-response-test
+  (testing "without handling preference"
+    (given (iu/read-response nil resource-with-tx)
+      :status := 200
+      [:headers "ETag"] := "W/\"1\""
+      [:headers "Last-Modified"] := "Thu, 1 Jan 1970 00:00:00 GMT"
+      [:headers "Preference-Applied"] := nil
+      :body := resource-with-tx))
+
+  (testing "with handling preference"
+    (given (iu/read-response :blaze.preference.handling/strict resource-with-tx)
+      :status := 200
+      [:headers "ETag"] := "W/\"1\""
+      [:headers "Preference-Applied"] := "handling=strict")))
 
 (deftest put-tx-op-test
   (testing "on empty database"

@@ -21,6 +21,8 @@ By default, the response body contains the updated resource. This can be control
 | `return=minimal`             | Return no body.                                               |
 | `return=OperationOutcome`    | Return an `OperationOutcome` instead of the resource.         |
 
+This also applies to the conditional update. Blaze lists the applied `return` preference in the `Preference-Applied` header of the successful response, like `Preference-Applied: return=minimal`. See [Preferences](../prefer.md).
+
 ## Update as Create
 
 Blaze allows a client to create a resource with a client-assigned id by updating a resource that doesn't exist yet. In this case an initial version of the resource is created and a `201 Created` is returned. Blaze advertises this behaviour with `CapabilityStatement.rest.resource.updateCreate` set to `true`.

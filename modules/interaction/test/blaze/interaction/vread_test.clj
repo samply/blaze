@@ -59,6 +59,9 @@
 
         (is (= 200 status))
 
+        (testing "lists no applied preference"
+          (is (nil? (get headers "Preference-Applied"))))
+
         (testing "Transaction time in Last-Modified header"
           (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
@@ -228,24 +231,36 @@
      [[:delete "Patient" "0"]]]
 
     (testing "with _summary=true"
-      (let [{:keys [status headers body]}
-            @(handler {:path-params {:id "0" :vid "1"}
-                       :query-params {"_summary" "true"}})]
+      (doseq [[prefer preference-applied]
+              [[nil nil]
+               ["handling=strict" "handling=strict"]
+               ["handling=lenient" "handling=lenient"]
+               ;; an invalid handling preference counts as absent
+               ["handling=invalid" nil]
+               ;; the vread interaction doesn't apply the return preference
+               ["return=minimal" nil]]]
+        (let [{:keys [status headers body]}
+              @(handler (cond-> {:path-params {:id "0" :vid "1"}
+                                 :query-params {"_summary" "true"}}
+                          prefer (assoc :headers {"prefer" prefer})))]
 
-        (is (= 200 status))
+          (is (= 200 status))
 
-        (testing "Version in ETag header"
-          (is (= "W/\"1\"" (get headers "ETag"))))
+          (testing "lists the applied preference"
+            (is (= preference-applied (get headers "Preference-Applied"))))
 
-        (testing "the resource is subsetted"
-          (is (subsetted? body)))
+          (testing "Version in ETag header"
+            (is (= "W/\"1\"" (get headers "ETag"))))
 
-        (given body
-          :fhir/type := :fhir/Patient
-          :id := "0"
-          [:meta :versionId] := #fhir/id "1"
-          :gender := #fhir/code "female"
-          :multipleBirth := nil)))
+          (testing "the resource is subsetted"
+            (is (subsetted? body)))
+
+          (given body
+            :fhir/type := :fhir/Patient
+            :id := "0"
+            [:meta :versionId] := #fhir/id "1"
+            :gender := #fhir/code "female"
+            :multipleBirth := nil))))
 
     (testing "with _summary=false"
       (let [{:keys [status body]}
@@ -286,12 +301,15 @@
                 :multipleBirth := #fhir/boolean true))))
 
         (testing "and strict handling"
-          (let [{:keys [status body]}
+          (let [{:keys [status headers body]}
                 @(handler {:path-params {:id "0" :vid "1"}
                            :headers {"prefer" "handling=strict"}
                            :query-params {"_summary" summary}})]
 
             (is (= 422 status))
+
+            (testing "lists no applied preference"
+              (is (nil? (get headers "Preference-Applied"))))
 
             (given body
               :fhir/type := :fhir/OperationOutcome

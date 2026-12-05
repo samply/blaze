@@ -42,6 +42,10 @@
                :query-params (s/nilable map?))
   :ret (s/or :mode (s/nilable string?) :anomaly ::anom/anomaly))
 
+(s/fdef iu/read-response
+  :args (s/cat :handling (s/nilable :blaze.preference/handling) :resource map?)
+  :ret map?)
+
 (s/fdef iu/read-variant
-  :args (s/cat :request map?)
+  :args (s/cat :handling (s/nilable :blaze.preference/handling) :query-params (s/nilable map?))
   :ret (s/or :variant :blaze.resource/variant :anomaly ::anom/anomaly))
