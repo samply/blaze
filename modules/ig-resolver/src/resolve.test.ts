@@ -10,7 +10,7 @@ const index = buildIndex("https://blaze-server.org/fhir", [
 describe("resolve", () => {
   it("finds the files of a read path", () => {
     assert.deepEqual(resolve(index, "/fhir/StructureDefinition/Job"), {
-      html: "StructureDefinition-Job.html",
+      html: "en/StructureDefinition-Job.html",
       json: "StructureDefinition-Job.json",
       xml: "StructureDefinition-Job.xml",
     });

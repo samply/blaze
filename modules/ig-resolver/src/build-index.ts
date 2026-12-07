@@ -11,14 +11,23 @@ export type Resource = {
 };
 
 /**
+ * The directory of the rendered pages. The template of the guide renders the
+ * pages into one directory per language. At the root, it puts only a stub
+ * that uses JavaScript to redirect to the page of the language of the browser.
+ * The guide has only one language, English.
+ */
+const pageDir = "en";
+
+/**
  * Returns the files the IG Publisher renders a resource to. The page of the
  * ImplementationGuide itself is the index page of the guide.
  */
 function renderedFiles({ resourceType, id }: Resource): Files {
   const name = `${resourceType}-${id}`;
+  const page =
+    resourceType === "ImplementationGuide" ? "index.html" : `${name}.html`;
   return {
-    html:
-      resourceType === "ImplementationGuide" ? "index.html" : `${name}.html`,
+    html: `${pageDir}/${page}`,
     json: `${name}.json`,
     xml: `${name}.xml`,
   };

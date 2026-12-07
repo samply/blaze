@@ -58,7 +58,7 @@ const config = defineConfig({
       // The guide isn't a VitePress page, so target bypasses the router.
       {
         text: "Implementation Guide",
-        link: "/fhir/index.html",
+        link: "/fhir/en/index.html",
         target: "_self",
       },
       {

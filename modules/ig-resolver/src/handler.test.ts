@@ -61,7 +61,7 @@ describe("handle", () => {
       assert.equal(response.status, 302);
       assert.equal(
         response.headers.get("Location"),
-        "https://blaze-server.org/fhir/StructureDefinition-Job.html",
+        "https://blaze-server.org/fhir/en/StructureDefinition-Job.html",
       );
       assert.equal(requests.length, 0);
     });
@@ -79,7 +79,7 @@ describe("handle", () => {
       assert.equal(response.status, 302);
       assert.equal(
         response.headers.get("Location"),
-        "https://blaze-server.org/fhir/StructureDefinition-Job.html",
+        "https://blaze-server.org/fhir/en/StructureDefinition-Job.html",
       );
     });
 
@@ -96,7 +96,7 @@ describe("handle", () => {
       assert.equal(response.status, 302);
       assert.equal(
         response.headers.get("Location"),
-        "https://blaze-server.org/fhir/StructureDefinition-Job.html",
+        "https://blaze-server.org/fhir/en/StructureDefinition-Job.html",
       );
     });
 
@@ -312,7 +312,7 @@ describe("handle", () => {
 
       assert.equal(
         response.headers.get("Location"),
-        "https://example.org/fhir/StructureDefinition-Job.html",
+        "https://example.org/fhir/en/StructureDefinition-Job.html",
       );
     });
   });

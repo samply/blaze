@@ -6,7 +6,7 @@ The system level \$compact operation is used to compact column families of Rocks
 POST [base]/$compact
 ```
 
-The operation is formally described by the [OperationDefinition](/fhir/OperationDefinition-compact.html){target="_self"} with the canonical URL `https://blaze-server.org/fhir/OperationDefinition/compact`, defined in the [Blaze Implementation Guide](/fhir/index.html){target="_self"}.
+The operation is formally described by the [OperationDefinition](/fhir/en/OperationDefinition-compact.html){target="_self"} with the canonical URL `https://blaze-server.org/fhir/OperationDefinition/compact`, defined in the [Blaze Implementation Guide](/fhir/en/index.html){target="_self"}.
 
 ## In Parameters
 
@@ -15,7 +15,7 @@ The operation is formally described by the [OperationDefinition](/fhir/Operation
 | database      | 1..1        | code | One of three possible databases: `index`, `transaction` and `resource` |
 | column-family | 1..1        | code | Name of the column family depending on the database. See below.        |
 
-The values of the parameters come from the [Database](/fhir/ValueSet-Database.html){target="_self"} and [ColumnFamily](/fhir/ValueSet-ColumnFamily.html){target="_self"} value sets, and the job the operation creates conforms to the [CompactJob](/fhir/StructureDefinition-CompactJob.html){target="_self"} profile.
+The values of the parameters come from the [Database](/fhir/en/ValueSet-Database.html){target="_self"} and [ColumnFamily](/fhir/en/ValueSet-ColumnFamily.html){target="_self"} value sets, and the job the operation creates conforms to the [CompactJob](/fhir/en/StructureDefinition-CompactJob.html){target="_self"} profile.
 
 ### Column Families
 
