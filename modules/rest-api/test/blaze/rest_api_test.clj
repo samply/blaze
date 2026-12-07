@@ -288,11 +288,20 @@
             ::anom/message := (format "Can't delete the read-only resource `StructureDefinition/%s`." id)))))))
 
 (deftest format-override-test
+  (testing "without _format"
+    (with-system [{:blaze/keys [rest-api]} config]
+      (given (call rest-api {:request-method :get :uri "/metadata"
+                             :headers {"accept" "application/fhir+xml"}})
+        :status := 200
+        [:headers "Content-Type"] := "application/fhir+xml;charset=utf-8"
+        [:headers "Vary"] := "Prefer, Accept")))
+
   (testing "XML"
     (with-system [{:blaze/keys [rest-api]} config]
       (given (call rest-api {:request-method :get :uri "/metadata" :query-string "_format=xml"})
         :status := 200
-        [:headers "Content-Type"] := "application/fhir+xml;charset=utf-8"))))
+        [:headers "Content-Type"] := "application/fhir+xml;charset=utf-8"
+        [:headers "Vary"] := "Prefer"))))
 
 (deftest base-url-test
   (testing "metadata"
@@ -408,6 +417,7 @@
     (given (call rest-api {:request-method :get :uri "/metadata"
                            :headers {"accept" "text/plain"}})
       :status := 406
+      [:headers "Vary"] := "Accept"
       :body := nil)))
 
 (deftest batch-test
@@ -482,13 +492,15 @@
                                :headers {"accept" "application/zip"}})
           :status := 200
           [:headers "Content-Type"] := "application/zip"
+          [:headers "Vary"] := "Prefer, Accept"
           [:body vec] := [0x50 0x4B 0x03 0x04 0x0A]))
 
       (testing "with FHIR accept header"
         (given (call rest-api {:request-method :get :uri "/Binary/0"
                                :headers {"accept" "application/fhir+json"}})
           :status := 200
-          [:headers "Content-Type"] := "application/fhir+json;charset=utf-8"))))
+          [:headers "Content-Type"] := "application/fhir+json;charset=utf-8"
+          [:headers "Vary"] := "Prefer, Accept"))))
 
   (testing "vread"
     (with-system [{:blaze/keys [rest-api]} binary-config]
@@ -497,13 +509,15 @@
                                :headers {"accept" "application/zip"}})
           :status := 200
           [:headers "Content-Type"] := "application/zip"
+          [:headers "Vary"] := "Prefer, Accept"
           [:body vec] := [0x50 0x4B 0x03 0x04 0x0A]))
 
       (testing "with FHIR accept header"
         (given (call rest-api {:request-method :get :uri "/Binary/0/_history/1"
                                :headers {"accept" "application/fhir+json"}})
           :status := 200
-          [:headers "Content-Type"] := "application/fhir+json;charset=utf-8")))))
+          [:headers "Content-Type"] := "application/fhir+json;charset=utf-8"
+          [:headers "Vary"] := "Prefer, Accept")))))
 
 (def auth-config
   (-> (assoc-in config [:blaze/rest-api :auth-backends] [(ig/ref ::auth-backend)])
@@ -559,4 +573,5 @@
     (testing "JSON operation"
       (given (call rest-api {:request-method :get :uri "/$graphql"})
         :status := 401
-        [:headers "Content-Type"] := "application/json;charset=utf-8"))))
+        [:headers "Content-Type"] := "application/json;charset=utf-8"
+        [:headers "Vary"] := nil))))

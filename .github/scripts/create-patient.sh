@@ -10,6 +10,7 @@ location_header=$(echo "$headers" | grep -i location | tr -d '\r')
 
 test_empty "Preference-Applied header" "$(header_value "$headers" "Preference-Applied")"
 test_regex "Vary header" "$(header_value "$headers" "Vary")" "Prefer"
+test_regex "Vary header" "$(header_value "$headers" "Vary")" "Accept"
 
 test "Location header prefix" "$(echo "\"${location_header:10}\"" | jq -r '[split("/") | limit(5;.[])] | join("/")')" "$base/Patient"
 

@@ -116,22 +116,41 @@
     "xml" :fhir+xml
     nil))
 
+(defn- accept-format [accept]
+  (if accept
+    (some format-key (.get accept-cache accept))
+    :fhir+json))
+
 (defn- request-format
+  "Returns a map with the `:format` of the response to `request` and its
+  `:source`, which is `:format-param` if a valid `_format` query param selects
+  the format and `:accept` otherwise. The format is nil if the Accept header
+  contains no supported media type."
   [{{:strs [accept]} :headers {format "_format"} :query-params}]
-  (or (some-> format format-key)
-      (if accept
-        (some format-key (.get accept-cache accept))
-        :fhir+json)))
+  (if-let [format (some-> format format-key)]
+    {:format format :source :format-param}
+    {:format (accept-format accept) :source :accept}))
+
+(defn- vary-by-accept
+  "Adds `Accept` to the Vary header of `response`, if the format of `response`
+  was chosen by the Accept header, as stated by `source`."
+  [response source]
+  (cond-> response
+    (= :accept source)
+    (handler-util/append-vary "Accept")))
 
 (defn handle-response [writing-context opts request response]
-  (case (request-format request)
-    :fhir+json (encode-response-json writing-context response "application/fhir+json;charset=utf-8")
-    :fhir+xml (encode-response-xml response "application/fhir+xml;charset=utf-8")
-    :json (encode-response-json writing-context response "application/json;charset=utf-8")
-    :xml (encode-response-xml response "application/xml;charset=utf-8")
-    :text-json (encode-response-json writing-context response "text/json;charset=utf-8")
-    :text-xml (encode-response-xml response "text/xml;charset=utf-8")
-    (when (:accept-all? opts) (dissoc response :body))))
+  (let [{:keys [format source]} (request-format request)]
+    (some->
+     (case format
+       :fhir+json (encode-response-json writing-context response "application/fhir+json;charset=utf-8")
+       :fhir+xml (encode-response-xml response "application/fhir+xml;charset=utf-8")
+       :json (encode-response-json writing-context response "application/json;charset=utf-8")
+       :xml (encode-response-xml response "application/xml;charset=utf-8")
+       :text-json (encode-response-json writing-context response "text/json;charset=utf-8")
+       :text-xml (encode-response-xml response "text/xml;charset=utf-8")
+       (when (:accept-all? opts) (dissoc response :body)))
+     (vary-by-accept source))))
 
 (defn wrap-output
   "Middleware to output resources in JSON or XML."
@@ -141,14 +160,16 @@
    (fn [request respond raise]
      (handler request #(respond (handle-response writing-context opts request %)) raise))))
 
-(defn handle-binary-response [writing-context request response]
-  (case (request-format request)
-    :fhir+json (encode-response-json writing-context response "application/fhir+json;charset=utf-8")
-    :fhir+xml (encode-response-xml response "application/fhir+xml;charset=utf-8")
-    (encode-response-binary writing-context (vary-by-prefer response))))
+(defn- handle-binary-response
+  [writing-context {:keys [format source]} response]
+  (-> (case format
+        :fhir+json (encode-response-json writing-context response "application/fhir+json;charset=utf-8")
+        :fhir+xml (encode-response-xml response "application/fhir+xml;charset=utf-8")
+        (encode-response-binary writing-context (vary-by-prefer response)))
+      (vary-by-accept source)))
 
-(defn- fhir-format? [request]
-  (#{:fhir+json :fhir+xml} (request-format request)))
+(defn- fhir-format? [{:keys [format]}]
+  (#{:fhir+json :fhir+xml} format))
 
 (defn- remove-summary
   "Removes the `_summary` query param from `request`, because it doesn't apply
@@ -165,6 +186,7 @@
   the handler returns the complete resource."
   [handler writing-context]
   (fn [request respond raise]
-    (handler (cond-> request (not (fhir-format? request)) remove-summary)
-             #(respond (handle-binary-response writing-context request %))
-             raise)))
+    (let [request-format (request-format request)]
+      (handler (cond-> request (not (fhir-format? request-format)) remove-summary)
+               #(respond (handle-binary-response writing-context request-format %))
+               raise))))
