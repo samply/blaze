@@ -47,6 +47,10 @@ The `in` modifier of the `_tag` and `_security` search parameters expands value 
 | `_summary`    | 1.0.0  | `true`, `count` and `false` are supported                       |
 | `_total`      | 1.11.0 | `accurate` is supported                                         |
 
+## Preferences
+
+The search-system interaction honors the preference `handling`, also on paging requests. See [Preferences](../prefer.md).
+
 ## Paging
 
 The search-system interaction supports paging which is described in depth in the separate [paging sessions](../../api.md#paging-sessions) section.

@@ -27,6 +27,9 @@ create_bundle_library_measure "$measure_uri" "$name" | transact "$base" > /dev/n
 headers=$(evaluate_measure "$base" "$measure_uri")
 status_url=$(echo "$headers" | grep -i content-location | tr -d '\r' | cut -d: -f2- | xargs)
 
+test "Preference-Applied header" "$(header_value "$headers" "Preference-Applied")" "respond-async"
+test_regex "Vary header" "$(header_value "$headers" "Vary")" "Prefer"
+
 # wait for response available
 while [[ ($(eclipsed) -lt 120) && ("$(curl -s -o /dev/null -w '%{response_code}' "$status_url")" != "200") ]]; do
   sleep 0.1

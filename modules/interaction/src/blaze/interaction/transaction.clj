@@ -328,9 +328,23 @@
         (ac/then-compose (partial process-transaction-entries context)))
     (process-transaction-entries context entries)))
 
-(defn- process-context
-  [context {:keys [headers] :blaze/keys [base-url] ::reitit/keys [router]}]
+(defn- honored-return-preference
+  "Returns the return preference of `headers` if the processing of a Bundle of
+  `type` honors it, else nil.
+
+  Transactions return no OperationOutcomes in their entries, so they don't
+  honor the return preference `OperationOutcome`."
+  [type headers]
   (let [return-preference (handler-util/preference headers "return")]
+    (when-not (and (= "transaction" (:value type))
+                   (identical? :blaze.preference.return/OperationOutcome return-preference))
+      return-preference)))
+
+(defn- process-context
+  "Returns the context for processing a Bundle of `type`, holding the return
+  preference of `request` only if the processing honors it."
+  [context type {:keys [headers] :blaze/keys [base-url] ::reitit/keys [router]}]
+  (let [return-preference (honored-return-preference type headers)]
     (cond->
      (assoc context
             :blaze/base-url base-url
@@ -338,18 +352,27 @@
       return-preference
       (assoc :blaze.preference/return return-preference))))
 
-(defn- process [{:keys [node] :as context} type request entries]
-  (let [context (process-context context request)]
-    (if (= "batch" (:value type))
-      (d/with-sync-db node
-        #(process-entries (assoc context :blaze/db %) type entries))
-      (process-entries context type entries))))
+(defn- process [{:keys [node] :as context} type entries]
+  (if (= "batch" (:value type))
+    (d/with-sync-db node
+      #(process-entries (assoc context :blaze/db %) type entries))
+    (process-entries context type entries)))
 
 (defn- response-bundle [context type entries]
   {:fhir/type :fhir/Bundle
    :id (m/luid context)
    :type (type/code (str (:value type) "-response"))
    :entry entries})
+
+(defn- bundle-response
+  "Returns the response with the Bundle of `response-entries`, listing the
+  return preference of the process `context`, which holds only an honored
+  one, as applied."
+  {:arglists '([context type response-entries])}
+  [{return-preference :blaze.preference/return :as context} type response-entries]
+  (cond-> (ring/response (response-bundle context type response-entries))
+    return-preference
+    (handler-util/append-applied-preference return-preference)))
 
 (defmethod m/pre-init-spec :blaze.interaction/transaction [_]
   (s/keys :req-un [:blaze.db/node ::rest-api/batch-handler :blaze/clock :blaze/rng-fn
@@ -360,8 +383,9 @@
   (log/info "Init FHIR transaction interaction handler")
   (fn [{{:keys [type] :as bundle} :body :as request}]
     (if-ok [entries (check-and-prepare-bundle context bundle)]
-      (do-sync [response-entries (if (empty? entries)
-                                   (ac/completed-future [])
-                                   (process context type request entries))]
-        (ring/response (response-bundle context type response-entries)))
+      (let [context (process-context context type request)]
+        (do-sync [response-entries (if (empty? entries)
+                                     (ac/completed-future [])
+                                     (process context type entries))]
+          (bundle-response context type response-entries)))
       ac/completed-future)))

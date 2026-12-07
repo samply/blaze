@@ -367,6 +367,9 @@
           (testing "Location header"
             (is (= (str base-url "/Patient/0/_history/1") (get headers "Location"))))
 
+          (testing "the return preference is listed as applied"
+            (is (= "return=minimal" (get headers "Preference-Applied"))))
+
           (testing "Transaction time in Last-Modified header"
             (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 

@@ -547,7 +547,7 @@
                :url #fhir/uri "library-url-094115"
                :content [cql-attachment]}]]]
 
-      (let [{:keys [status body]}
+      (let [{:keys [status headers body]}
             @(handler
               {:request-method :post
                :path-params {:id "0"}
@@ -559,6 +559,9 @@
 
         (testing "the MeasureReport is still returned in the body"
           (is (= 200 status))
+
+          (testing "the return preference isn't honored and so not listed"
+            (is (nil? (get headers "Preference-Applied"))))
 
           (given body
             :fhir/type := :fhir/MeasureReport
@@ -686,6 +689,9 @@
                             "periodEnd" "2015"}})]
 
             (is (= 202 status))
+
+            (testing "the respond-async preference is listed as applied"
+              (is (= "respond-async" (get headers "Preference-Applied"))))
 
             (testing "the Content-Location header contains the status endpoint URL"
               (is (= (get headers "Content-Location")
@@ -871,6 +877,9 @@
                   (testing "Location header"
                     (is (= "base-url-144638/MeasureReport/AAAAAAAAAAAAAAAA/_history/2"
                            (get headers "Location"))))
+
+                  (testing "the return preference is listed as applied"
+                    (is (= "return=minimal" (get headers "Preference-Applied"))))
 
                   (is (nil? body))))))))
 

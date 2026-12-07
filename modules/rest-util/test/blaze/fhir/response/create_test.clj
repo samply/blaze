@@ -53,14 +53,20 @@
                        (get headers "Location"))))
 
               (testing "Contains the resource as body"
-                (is (= resource body)))))
+                (is (= resource body)))
+
+              (testing "Lists no applied preference"
+                (is (nil? (get headers "Preference-Applied"))))))
 
           (testing "with return=minimal Prefer header"
             (let [context
                   (assoc context
                          :blaze.preference/return :blaze.preference.return/minimal)
-                  {:keys [body]}
+                  {:keys [headers body]}
                   @(build-response context nil nil resource-handle)]
+
+              (testing "Lists the return preference as applied"
+                (is (= "return=minimal" (get headers "Preference-Applied"))))
 
               (testing "Contains no body"
                 (is (nil? body)))))
@@ -69,8 +75,11 @@
             (let [context
                   (assoc context
                          :blaze.preference/return :blaze.preference.return/representation)
-                  {:keys [body]}
+                  {:keys [headers body]}
                   @(build-response context nil nil resource-handle)]
+
+              (testing "Lists the return preference as applied"
+                (is (= "return=representation" (get headers "Preference-Applied"))))
 
               (testing "Contains the resource as body"
                 (is (= resource body)))))
@@ -79,8 +88,11 @@
             (let [context
                   (assoc context
                          :blaze.preference/return :blaze.preference.return/OperationOutcome)
-                  {:keys [body]}
+                  {:keys [headers body]}
                   @(build-response context nil nil resource-handle)]
+
+              (testing "Lists the return preference as applied"
+                (is (= "return=OperationOutcome" (get headers "Preference-Applied"))))
 
               (testing "Contains the OperationOutcome as body"
                 (is (= :fhir/OperationOutcome (:fhir/type body)))))))
@@ -102,14 +114,20 @@
                 (is (= "W/\"1\"" (get headers "ETag"))))
 
               (testing "Contains the resource as body"
-                (is (= resource body)))))
+                (is (= resource body)))
+
+              (testing "Lists no applied preference"
+                (is (nil? (get headers "Preference-Applied"))))))
 
           (testing "with return=minimal Prefer header"
             (let [context
                   (assoc context
                          :blaze.preference/return :blaze.preference.return/minimal)
-                  {:keys [body]}
+                  {:keys [headers body]}
                   @(build-response context nil resource-handle resource-handle)]
+
+              (testing "Lists the return preference as applied"
+                (is (= "return=minimal" (get headers "Preference-Applied"))))
 
               (testing "Contains no body"
                 (is (nil? body)))))
@@ -118,8 +136,11 @@
             (let [context
                   (assoc context
                          :blaze.preference/return :blaze.preference.return/representation)
-                  {:keys [body]}
+                  {:keys [headers body]}
                   @(build-response context nil resource-handle resource-handle)]
+
+              (testing "Lists the return preference as applied"
+                (is (= "return=representation" (get headers "Preference-Applied"))))
 
               (testing "Contains the resource as body"
                 (is (= resource body))))))

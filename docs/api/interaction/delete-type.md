@@ -14,7 +14,7 @@ By default, delete is only performed if one resource matches. However, it's poss
 > [!NOTE]
 > Due to stability concerns, there is a fix limit of 10,000 resources that can be deleted by this interaction. In case more than 10,000 resources match, an OperationOutcome with code `too-costly` is returned.
 
-The successful response will have the status code `204 No Content` with no payload by default. However, it's possible to specify a return preference of `OperationOutcome` by setting the `Prefer` header to `return=OperationOutcome`. In this case a success OperationOutcome with a diagnostic of the number of deleted resources is returned.
+The successful response will have the status code `204 No Content` with no payload by default. However, it's possible to specify a return preference of `OperationOutcome` by setting the [`Prefer`](../prefer.md) header to `return=OperationOutcome`. In this case a success OperationOutcome with a diagnostic of the number of deleted resources is returned.
 
 ### Example
 

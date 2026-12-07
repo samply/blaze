@@ -3,8 +3,9 @@ set -euo pipefail
 
 # This script creates two versions of a Binary resource and verifies that the
 # read and vread interactions honor the _summary parameter: the summary omits
-# the content, the raw content isn't affected by _summary and an unsupported
-# _summary value results in a 422 with strict handling.
+# the content and lists the applied strict handling, the raw content isn't
+# affected by _summary and varies by Prefer and an unsupported _summary value
+# results in a 422 with strict handling, which lists no applied preference.
 
 script_dir="$(dirname "$(readlink -f "$0")")"
 . "$script_dir/util.sh"
@@ -41,16 +42,28 @@ fetch_json() {
   curl -sSfH 'Accept: application/fhir+json' "$1"
 }
 
+headers_file=$(mktemp)
+trap 'rm -f "$headers_file"' EXIT
+
+# Returns the value of the header with name $1 of the last response whose
+# headers were written to `headers_file`.
+header() {
+  header_value "$(cat "$headers_file")" "$1"
+}
+
 # Returns the SHA-256 hash of stdin, so that the large data isn't printed.
 sha256() {
   sha256sum | cut -d' ' -f1
 }
 
-# Checks the summary of the Binary resource at URL $2 with version $3. $1 is
-# the name of the interaction.
+# Checks the summary of the Binary resource at URL $2 with version $3, fetched
+# with strict handling, which is listed as applied. $1 is the name of the
+# interaction.
 check_summary() {
   local resource
-  resource="$(fetch_json "$2?_summary=true")"
+  resource="$(curl -sSfH 'Accept: application/fhir+json' -H 'Prefer: handling=strict' -D "$headers_file" "$2?_summary=true")"
+
+  test "$1 summary Preference-Applied header" "$(header "Preference-Applied")" "handling=strict"
 
   test "$1 summary version id" "$(echo "$resource" | jq -r '.meta.versionId')" "$3"
   test "$1 summary content type" "$(echo "$resource" | jq -r '.contentType')" "application/pdf"
@@ -70,21 +83,25 @@ check_complete() {
 }
 
 # Checks that the raw content of the Binary resource at URL $2 is complete even
-# with _summary=true and equals $3. $1 is the name of the interaction.
+# with _summary=true, equals $3 and varies by Prefer. $1 is the name of the
+# interaction.
 check_raw_content() {
   local content
-  content="$(curl -sSfH 'Accept: application/pdf' "$2?_summary=true" | base64 -w 0)"
+  content="$(curl -sSfH 'Accept: application/pdf' -D "$headers_file" "$2?_summary=true" | base64 -w 0)"
 
   test "$1 raw content hash with _summary=true" "$(echo "$content" | sha256)" "$(echo "$3" | sha256)"
+  test_regex "$1 raw content Vary header" "$(header "Vary")" "Prefer"
 }
 
 # Checks that the unsupported _summary value $3 results in a 422 at URL $2 with
-# strict handling. $1 is the name of the interaction.
+# strict handling, which lists no applied preference. $1 is the name of the
+# interaction.
 check_strict_unsupported() {
   local status_code
-  status_code=$(curl -s -o /dev/null -w '%{response_code}' -H 'Accept: application/fhir+json' -H 'Prefer: handling=strict' "$2?_summary=$3")
+  status_code=$(curl -s -o /dev/null -w '%{response_code}' -D "$headers_file" -H 'Accept: application/fhir+json' -H 'Prefer: handling=strict' "$2?_summary=$3")
 
   test "$1 status code with _summary=$3 and strict handling" "$status_code" "422"
+  test_empty "$1 Preference-Applied header with _summary=$3 and strict handling" "$(header "Preference-Applied")"
 }
 
 check_summary "read" "$read_url" "$version_id_v2"

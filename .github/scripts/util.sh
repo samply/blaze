@@ -55,6 +55,12 @@ test_non_empty() {
   fi
 }
 
+# Returns the value of the header with name $2 from the response headers $1 or
+# nothing if there is no such header.
+header_value() {
+  { echo "$1" | grep -i "^$2:" || true; } | tr -d '\r' | sed 's/^[^:]*: *//'
+}
+
 create() {
   curl -sSfH 'Accept: application/fhir+json' -H "Content-Type: application/fhir+json" -d @- "$1"
 }
@@ -75,6 +81,12 @@ transact_return_representation() {
 # search parameter handling.
 search_strict() {
   curl -sSfH 'Accept: application/fhir+json' -H 'Prefer: handling=strict' "$1"
+}
+
+# Returns the response headers of a successful GET request to the URL $1 using
+# strict search parameter handling.
+fetch_headers_strict() {
+  curl -sSf -o /dev/null -D - -H 'Accept: application/fhir+json' -H 'Prefer: handling=strict' "$1"
 }
 
 # Returns the history of the resource with type $2 and id $3 from the server $1.

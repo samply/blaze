@@ -72,6 +72,8 @@ For `reportType=subject-list` the `List` resources holding the subject ids are s
 
 A `Prefer: return=minimal` header is honored only on the persisting `POST` path, where it relies on the persisted resource and the `Location` header. With persistence disabled there is no persisted resource to reference, so the preference is ignored and the `MeasureReport` is always returned in the body.
 
+The operation also honors the preference `respond-async`, see [Asynchronous Requests](../../api.md#asynchronous-requests). See [Preferences](../prefer.md).
+
 ## Parameters Input <Badge type="warning" text="Since 1.10.0"/>
 
 The `parameters` input was added to the operation in FHIR R5. Although Blaze is an R4 server, it supports this [forward-compatible input][4]. It allows a client to pass values into the CQL evaluation, overriding the default values declared in the measure's library by name. This way a single measure can be evaluated with different inputs (e.g. thresholds, codes, date boundaries) without editing and re-publishing the library.
