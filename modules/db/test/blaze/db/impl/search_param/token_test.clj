@@ -3,6 +3,7 @@
    [blaze.anomaly :as ba]
    [blaze.byte-buffer :as bb]
    [blaze.coll.core :as coll]
+   [blaze.db.api :as d]
    [blaze.db.impl.codec :as codec]
    [blaze.db.impl.index.index-handle :as ih]
    [blaze.db.impl.index.resource-search-param-value-test-util :as r-sp-v-tu]
@@ -985,3 +986,47 @@
         (let [[search-param] (sr/parse search-param-registry "Observation" "performer")]
           (is (nil? (search-param/validate-modifier
                      search-param "Organization"))))))))
+
+(deftest type-modifier-test
+  (with-system-data [{:blaze.db/keys [node] search-param-registry ::dtu/search-param-registry} dtu/config]
+    [[[:put {:fhir/type :fhir/Practitioner :id "1"}]
+      [:put {:fhir/type :fhir/Organization :id "1"}]
+      [:put {:fhir/type :fhir/Patient :id "0"
+             :generalPractitioner
+             [#fhir/Reference{:reference #fhir/string "Practitioner/1"}]}]
+      [:put {:fhir/type :fhir/Patient :id "1"
+             :generalPractitioner
+             [#fhir/Reference{:reference #fhir/string "Organization/1"}]}]]]
+
+    (let [search-param (sr/get search-param-registry "general-practitioner" "Patient")
+          patient-tid (codec/tid "Patient")]
+      (with-db [db node]
+        (doseq [[modifier id] [["Practitioner" "0"] ["Organization" "1"]]]
+          (testing (str "with type modifier " modifier)
+            (let [compiled-values (search-param/compile-values search-param modifier ["1"])]
+              (testing "the compiled value contains the type of the modifier"
+                (is (= [(codec/tid-id (codec/tid modifier) "1")] compiled-values)))
+
+              (testing "the scan size is estimated"
+                (is (= 1 (search-param/estimated-scan-size search-param db patient-tid modifier compiled-values))))
+
+              (testing "the matcher finds only the patient referencing that type"
+                (is (= [id] (mapv :id (into [] (search-param/matcher search-param db modifier compiled-values) (d/type-list db "Patient")))))))))
+
+        (testing "a typed value with the type of the modifier"
+          (is (= [(codec/tid-id (codec/tid "Practitioner") "1")]
+                 (search-param/compile-values search-param "Practitioner" ["Practitioner/1"]))))
+
+        (testing "values that are neither an id nor a reference of the type of the modifier"
+          (doseq [value ["Organization/1" "a_b" "Practitioner/a_b"
+                         "Practitioner/1/_history/1"
+                         "http://localhost/fhir/Practitioner/1"
+                         "urn:uuid:5a8a9d3e-2c3b-4d4f-9b1a-7d6c3e2f1a0b"]]
+            (given (search-param/compile-values search-param "Practitioner" [value])
+              ::anom/category := ::anom/incorrect
+              ::anom/message := (format "Error in search parameter `general-practitioner:Practitioner`: The value `%s` is neither an id nor a reference of the type `Practitioner` of the modifier." value))))
+
+        (testing "without modifier"
+          (testing "a value that isn't a valid id compiles to its hash"
+            (is (= [(codec/v-hash "a_b")]
+                   (search-param/compile-values search-param nil ["a_b"])))))))))
