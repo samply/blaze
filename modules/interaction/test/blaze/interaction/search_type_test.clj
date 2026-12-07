@@ -2587,7 +2587,11 @@
 
         (testing "the entry has the right resource"
           (given (:resource first-entry)
-            [:code :coding 0 :code] := #fhir/code "C71.4"))))))
+            [:code :coding 0 :code] := #fhir/code "C71.4"))
+
+        (testing "the self link holds the value once"
+          (is (= (str base-url context-path "/Condition?code=C71.4&_count=50")
+                 (link-url body "self"))))))))
 
 (deftest handler-paging-works-with-or-search-parameters-test
   (with-handler [handler _ page-id-cipher]

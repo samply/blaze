@@ -14,14 +14,13 @@
 
 (defn- resolve-search-clause
   [registry type [param & values :as clause] lenient?]
-  (let [values (cond->> values (< 1 (count values)) (into [] (distinct)))]
-    (if (empty? values)
-      (ba/incorrect (format "Clause `%s` isn't valid." clause))
-      (if-ok [[search-param modifier] (sr/parse registry type param)
-              _ (search-param/validate-modifier search-param modifier)]
-        (when-ok [compiled-values (search-param/compile-values search-param modifier values)]
-          [search-param modifier values compiled-values])
-        #(when-not lenient? %)))))
+  (if (empty? values)
+    (ba/incorrect (format "Clause `%s` isn't valid." clause))
+    (if-ok [[search-param modifier] (sr/parse registry type param)
+            _ (search-param/validate-modifier search-param modifier)]
+      (when-ok [compiled-values (search-param/compile-values search-param modifier values)]
+        [search-param modifier values compiled-values])
+      #(when-not lenient? %))))
 
 (defn- resolve-sort-clause
   [registry type [_ param direction :as clause]]

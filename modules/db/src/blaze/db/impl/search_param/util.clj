@@ -1,5 +1,5 @@
 (ns blaze.db.impl.search-param.util
-  (:refer-clojure :exclude [str])
+  (:refer-clojure :exclude [distinct str])
   (:require
    [blaze.anomaly :as ba :refer [when-ok]]
    [blaze.byte-string :as bs]
@@ -200,10 +200,12 @@
   set, so that each reduction has to stay on one thread."
   (distinct-by :id))
 
-(def ^:private distinct-single-version-ids
-  "A stateful transducer which removes single version ids it has already seen.
+(def distinct
+  "A stateful transducer which removes inputs it has already seen, like
+  `clojure.core/distinct`, but faster.
 
-  Uses a mutable set, so that each reduction has to stay on one thread."
+  Compares the inputs by `equals` and `hashCode`, not by Clojure's `=`. Uses a
+  mutable set, so that each reduction has to stay on one thread."
   (distinct-by identity))
 
 (defn- distinct-version-index-handles
@@ -217,14 +219,14 @@
   ([index-handles]
    (coll/eduction
     (comp (mapcat ih/to-single-version-ids)
-          distinct-single-version-ids
+          distinct
           by-id-grouper)
     index-handles))
   ([db tid index-handles start-id]
    (if-let [start-handle (existing-resource-handle db tid start-id)]
      (coll/eduction
       (comp (mapcat ih/to-single-version-ids)
-            distinct-single-version-ids
+            distinct
             (drop-while (partial not= (svi/from-resource-handle start-handle)))
             by-id-grouper)
       index-handles)
