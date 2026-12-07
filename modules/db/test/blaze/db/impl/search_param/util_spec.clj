@@ -37,7 +37,7 @@
   :ret ifn?)
 
 (s/fdef u/distinct
-  :args (s/cat :rf ifn?)
+  :args (s/cat :expected-size (s/? nat-int?))
   :ret ifn?)
 
 (s/fdef u/per-value-index-handles
@@ -48,6 +48,10 @@
                                      :index-handles ifn?
                                      :compiled-values (s/coll-of some? :min-count 1)
                                      :start-id :blaze.resource/id))
+  :ret (cs/coll-of ::index/handle))
+
+(s/fdef u/present-values-union-index-handles
+  :args (s/cat :present-values ifn? :index-handles ifn?)
   :ret (cs/coll-of ::index/handle))
 
 (s/fdef u/reference-resource-handle-mapper

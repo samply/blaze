@@ -167,15 +167,21 @@
 
 (deftest distinct-test
   (testing "empty input"
-    (is (empty? (into [] u/distinct []))))
+    (is (empty? (into [] (u/distinct) [])))
+    (is (empty? (into [] (u/distinct 0) []))))
 
   (testing "only the first one of equal inputs is kept, in order"
-    (is (= [1 0 2] (into [] u/distinct [1 0 1 2 0]))))
+    (is (= [1 0 2] (into [] (u/distinct) [1 0 1 2 0])))
+    (is (= [1 0 2] (into [] (u/distinct 5) [1 0 1 2 0]))))
+
+  (testing "more distinct inputs than expected are kept"
+    (is (= [0 1 2 3] (into [] (u/distinct 1) [0 1 2 3]))))
 
   (testing "each reduction starts with no inputs seen"
-    (let [coll (coll/eduction u/distinct [0 0])]
-      (is (= [0] (into [] coll)))
-      (is (= [0] (into [] coll))))))
+    (doseq [xform [(u/distinct) (u/distinct 2)]]
+      (let [coll (coll/eduction xform [0 0])]
+        (is (= [0] (into [] coll)))
+        (is (= [0] (into [] coll)))))))
 
 (deftest distinct-by-id-test
   (testing "empty input"
@@ -210,3 +216,28 @@
             (completing (fn [_ x] (reduced x)))
             nil
             [{:id "0"} {:id "1"}])))))
+
+(deftest present-values-union-index-handles-test
+  (let [calls (atom 0)
+        present-values (fn [] (swap! calls inc) ["a" "b"])
+        index-handles {"a" [(index-handle (svi "1" hash))]
+                       "b" [(index-handle (svi "0" hash))]}
+        coll (u/present-values-union-index-handles present-values index-handles)]
+
+    (testing "the present values aren't determined before use"
+      (is (zero? @calls)))
+
+    (testing "reducing returns the union of the index handles"
+      (is (= [(index-handle (svi "0" hash)) (index-handle (svi "1" hash))]
+             (into [] coll))))
+
+    (testing "iterating returns the union of the index handles"
+      (is (= [(index-handle (svi "0" hash)) (index-handle (svi "1" hash))]
+             (seq coll))))
+
+    (testing "reducing again returns the same index handles"
+      (is (= [(index-handle (svi "0" hash)) (index-handle (svi "1" hash))]
+             (into [] coll))))
+
+    (testing "the present values are determined only once"
+      (is (= 1 @calls)))))

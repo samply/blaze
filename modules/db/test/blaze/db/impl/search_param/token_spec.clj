@@ -24,10 +24,12 @@
   :ret (cs/coll-of ::index/handle))
 
 (s/fdef spt/ordered-index-handles
-  :args (s/alt :without-start-id (s/cat :index-handles ifn?
+  :args (s/alt :without-start-id (s/cat :present-values ifn?
+                                        :index-handles ifn?
                                         :compiled-values (s/coll-of byte-string? :min-count 1))
                :with-start-id (s/cat :db :blaze.db.impl/db
                                      :tid :blaze.db/tid
+                                     :present-values ifn?
                                      :index-handles ifn?
                                      :compiled-values (s/coll-of byte-string? :min-count 1)
                                      :start-id :blaze.resource/id))

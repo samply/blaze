@@ -14,6 +14,7 @@
    [blaze.db.impl.search-param-spec]
    [blaze.db.impl.search-param.token :as spt]
    [blaze.db.impl.search-param.token-spec]
+   [blaze.db.kv-test-util :as kv-tu]
    [blaze.db.search-param-registry :as sr]
    [blaze.db.search-param-registry-spec]
    [blaze.db.test-util :as dtu :refer [with-db with-system-data]]
@@ -105,6 +106,59 @@
 
         (testing "starting at the second id"
           (is (= ["1"] (ids (search-param/index-handles search-param db observation-tid nil compiled-values "1")))))))))
+
+(defn- counting-db
+  "Returns `db` with a snapshot counting its iterators in the atom `counts`."
+  [db counts]
+  (assoc db :snapshot (kv-tu/counting-snapshot (:snapshot db) counts)))
+
+(deftest index-handles-many-values-test
+  (with-system-data [{:blaze.db/keys [node] search-param-registry ::dtu/search-param-registry} dtu/config]
+    [[[:put {:fhir/type :fhir/Patient :id "0"}]
+      [:put {:fhir/type :fhir/Observation :id "0"
+             :subject #fhir/Reference{:reference #fhir/string "Patient/0"}
+             :code #fhir/CodeableConcept{:coding [#fhir/Coding{:system #fhir/uri "system-151007" :code #fhir/code "code-b"}]}}]
+      [:put {:fhir/type :fhir/Observation :id "1"
+             :subject #fhir/Reference{:reference #fhir/string "Patient/0"}
+             :code #fhir/CodeableConcept{:coding [#fhir/Coding{:system #fhir/uri "system-151007" :code #fhir/code "code-a"}]}}]]]
+
+    (let [search-param (code-param search-param-registry)
+          ;; 1,000 values of which only code-a and code-b have entries
+          compiled-values (search-param/compile-values
+                           search-param nil
+                           (into ["system-151007|code-a" "system-151007|code-b"]
+                                 (map #(str "system-151007|code-" %))
+                                 (range 998)))
+          observation-tid (codec/tid "Observation")
+          compartment [(codec/c-hash "Patient") "0"]
+          ids #(mapv ih/id %)]
+      (with-db [db node]
+        (testing "opens one iterator per value with entries and one for the prescan"
+          (let [counts (atom {})]
+            (is (= ["0" "1"] (ids (search-param/index-handles search-param (counting-db db counts) observation-tid nil compiled-values))))
+            (is (= 3 (get-in @counts [:search-param-value-index :iterators])))))
+
+        (testing "with start id, opens no iterator for values without entries at or after the start resource"
+          (let [counts (atom {})]
+            (is (= ["1"] (ids (search-param/index-handles search-param (counting-db db counts) observation-tid nil compiled-values "1"))))
+            (is (= 2 (get-in @counts [:search-param-value-index :iterators])))))
+
+        (testing "in compartment"
+          (testing "opens one iterator per value with entries and one for the prescan"
+            (let [counts (atom {})]
+              (is (= ["0" "1"] (ids (search-param/ordered-compartment-index-handles search-param (counting-db db counts) compartment observation-tid nil compiled-values))))
+              (is (= 3 (get-in @counts [:compartment-search-param-value-index :iterators])))))
+
+          (testing "with start id, opens no iterator for values without entries at or after the start resource"
+            (let [counts (atom {})]
+              (is (= ["1"] (ids (search-param/ordered-compartment-index-handles search-param (counting-db db counts) compartment observation-tid nil compiled-values "1"))))
+              (is (= 2 (get-in @counts [:compartment-search-param-value-index :iterators]))))))
+
+        (testing "returns nothing if no value has entries"
+          (let [compiled-values (search-param/compile-values search-param nil ["system-151007|code-0" "system-151007|code-1"])]
+            (is (empty? (vec (search-param/index-handles search-param db observation-tid nil compiled-values))))
+            (is (empty? (vec (search-param/index-handles search-param db observation-tid nil compiled-values "0"))))
+            (is (empty? (vec (search-param/ordered-compartment-index-handles search-param db compartment observation-tid nil compiled-values))))))))))
 
 (defn- index-entries [search-param linked-compartments hash resource]
   (vec (search-param/index-entries search-param linked-compartments hash resource)))

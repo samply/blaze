@@ -16,6 +16,7 @@
    [clojure.string :as str])
   (:import
    [blaze.db.impl.index ByIdGrouper]
+   [clojure.lang IReduceInit Sequential]
    [java.util HashSet]
    [org.apache.commons.codec.language Soundex]))
 
@@ -159,6 +160,35 @@
   [index-handles]
   (apply coll/union ih/id-comp ih/union index-handles))
 
+(defn- values-union-index-handles
+  "Returns the union of the index handles `index-handles` returns for each of
+  `values`."
+  [index-handles values]
+  (condp = (count values)
+    0 []
+    1 (index-handles (first values))
+    (union-index-handles (mapv index-handles values))))
+
+(defn present-values-union-index-handles
+  "Returns a reducible and iterable collection of the union of the index handles
+  `index-handles` returns for each of the values the function `present-values`
+  returns.
+
+  Calls `present-values` only once, on the first reduction or iteration, so
+  that it runs only if the collection is used, and before any scan of
+  `index-handles` starts."
+  [present-values index-handles]
+  (let [present-values (delay (present-values))
+        union #(values-union-index-handles index-handles @present-values)]
+    (reify
+      Sequential
+      IReduceInit
+      (reduce [_ rf init]
+        (reduce rf init (union)))
+      Iterable
+      (iterator [_]
+        (.iterator ^Iterable (union))))))
+
 (defn unsupported-modifier-anom [code modifier]
   (ba/unsupported
    (format "Unsupported modifier `%s` on search parameter `%s`." modifier code)))
@@ -175,14 +205,20 @@
 (defn drop-while-not-start-id [start-id]
   (drop-while #(not= start-id (:id %))))
 
+(def ^:private ^:const ^long default-expected-size
+  "The number of distinct inputs a transducer of `distinct-by` holds without
+  growing its set, unless told otherwise."
+  16)
+
 (defn- distinct-by
   "Returns a stateful transducer which removes inputs for which `f` returns a
   value it has already seen.
 
-  Uses a mutable set, so that each reduction has to stay on one thread."
-  [f]
+  Records the values in a mutable set, which holds `expected-size` values
+  without growing, so that each reduction has to stay on one thread."
+  [f expected-size]
   (fn [rf]
-    (let [seen (HashSet.)]
+    (let [seen (HashSet/newHashSet (int expected-size))]
       (fn
         ([] (rf))
         ([result] (rf result))
@@ -198,15 +234,20 @@
   Removes the same resource handles as `distinct` for resource handles of a
   single type, because each id has only one current version. Uses a mutable
   set, so that each reduction has to stay on one thread."
-  (distinct-by :id))
+  (distinct-by :id default-expected-size))
 
-(def distinct
-  "A stateful transducer which removes inputs it has already seen, like
+(defn distinct
+  "Returns a stateful transducer which removes inputs it has already seen, like
   `clojure.core/distinct`, but faster.
 
-  Compares the inputs by `equals` and `hashCode`, not by Clojure's `=`. Uses a
-  mutable set, so that each reduction has to stay on one thread."
-  (distinct-by identity))
+  The transducer holds `expected-size` (default 16) distinct inputs without
+  growing its set. Compares the inputs by `equals` and `hashCode`, not by
+  Clojure's `=`. Uses a mutable set, so that each reduction has to stay on one
+  thread."
+  ([]
+   (distinct default-expected-size))
+  ([expected-size]
+   (distinct-by identity expected-size)))
 
 (defn- distinct-version-index-handles
   "Returns a reducible collection of index handles holding the versions of
@@ -219,14 +260,14 @@
   ([index-handles]
    (coll/eduction
     (comp (mapcat ih/to-single-version-ids)
-          distinct
+          (distinct)
           by-id-grouper)
     index-handles))
   ([db tid index-handles start-id]
    (if-let [start-handle (existing-resource-handle db tid start-id)]
      (coll/eduction
       (comp (mapcat ih/to-single-version-ids)
-            distinct
+            (distinct)
             (drop-while (partial not= (svi/from-resource-handle start-handle)))
             by-id-grouper)
       index-handles)

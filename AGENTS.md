@@ -113,7 +113,10 @@ Before finishing a task, ensure the following commands pass:
 3.  **Test:** Run tests only for the modules you changed: `make -C modules/<module> test` (e.g. `make -C modules/db test`). Use `make test` only when changes span multiple modules or the root.
     * To run a single test or a single namespace, use the `test-focus` target with a `FOCUS` variable holding a kaocha test id — either a whole namespace or a `namespace/var`: `make -C modules/<module> test-focus FOCUS=blaze.db.api-test` or `make -C modules/db test-focus FOCUS=blaze.db.api-test/pull-fn-test`.
     * **Changed Java classes:** Call `make -C modules/<module> clean test` (or `clean test-focus`) whenever Java classes of a module changed. The `prep` step compiles Java classes only once (guarded by `target/prep-done`), so without `clean` the tests silently run against the stale classes.
-4.  **Coverage:** `make test-coverage` (Checks for adequate test coverage — must be **≥ 95% forms**)
+4.  **Coverage:** Run `make -C modules/<module> test-coverage` for the modules you changed. Codecov checks two things on a pull request (see `codecov.yml`):
+    * **Patch:** The changed lines must be covered at least as well as the whole project on the base branch (Codecov's default target `auto`, currently about 97 %). So cover every changed line.
+    * **Project:** The coverage of the whole project may drop by at most 0.1 percentage points.
+    * Codecov counts lines, not forms. A line on which some forms are not covered counts as partial, which is not covered. Find the missed and partial lines of your changes in `modules/<module>/target/coverage/codecov.json` (`0` means missed, `true` partial) or in the HTML report next to it.
     * Reflection warnings printed during `make test-coverage` are **normal**: cloverage instruments the code in a way that disables type hints, so reflection warnings appear there even for correctly hinted code. Do not try to fix them based on the coverage run — only reflection warnings from `make lint`/normal compilation matter.
 
 When adding a **new module** under `modules/`, also add it to the `module` matrix in `.github/workflows/build.yml` (the `test` job, sorted alphabetically) so CI picks it up.

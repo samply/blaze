@@ -44,7 +44,7 @@
   (let [compiled-values (transduce
                          (comp (map #(p/-compile-value search-param modifier %))
                                (halt-when ba/anomaly?)
-                               u/distinct)
+                               (u/distinct (count values)))
                          conj values)]
     (cond-> compiled-values
       (::anom/message compiled-values)

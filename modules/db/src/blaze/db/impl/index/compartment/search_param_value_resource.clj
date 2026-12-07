@@ -6,6 +6,7 @@
    [blaze.coll.core :as coll]
    [blaze.db.impl.bytes :as bytes]
    [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.index.prescan :as prescan]
    [blaze.db.impl.index.search-param-value-resource :as sp-vr]
    [blaze.db.impl.iterators :as i]
    [blaze.fhir.hash :as hash]))
@@ -56,6 +57,28 @@
     prefix-length
     start-key
     other-start-key)))
+
+(defn- encode-prefix [co-c-hash co-res-id sp-c-hash tid]
+  (encode-seek-key co-c-hash co-res-id sp-c-hash tid bs/empty))
+
+(defn present-values
+  "Returns the sorted, distinct values of `values` having keys in `compartment`
+  of `c-hash` and `tid`, at or after the keys of the resource with `start-id`
+  (optional).
+
+  These are the values whose scans with `index-handles` return index handles.
+  Uses a single iterator."
+  {:arglists
+   '([snapshot compartment c-hash tid values]
+     [snapshot compartment c-hash tid values start-id])}
+  ([snapshot [co-c-hash co-res-id] c-hash tid values]
+   (prescan/present-values snapshot :compartment-search-param-value-index
+                           (encode-prefix co-c-hash co-res-id c-hash tid)
+                           values))
+  ([snapshot [co-c-hash co-res-id] c-hash tid values start-id]
+   (prescan/present-values snapshot :compartment-search-param-value-index
+                           (encode-prefix co-c-hash co-res-id c-hash tid)
+                           values start-id)))
 
 (defn index-handles
   "Returns a reducible collection of index handles from keys of `value`,

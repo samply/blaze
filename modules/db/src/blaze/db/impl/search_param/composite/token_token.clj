@@ -30,12 +30,17 @@
     true)
 
   (-ordered-index-handles [_ db tid _ compiled-values]
-    (spt/ordered-index-handles (partial spt/index-handles db c-hash tid)
-                               compiled-values))
+    (spt/ordered-index-handles
+     (partial sp-vr/present-values (:snapshot db) c-hash tid)
+     (partial spt/index-handles db c-hash tid)
+     compiled-values))
 
   (-ordered-index-handles [_ db tid _ compiled-values start-id]
-    (spt/ordered-index-handles db tid (partial spt/index-handles db c-hash tid)
-                               compiled-values start-id))
+    (spt/ordered-index-handles
+     db tid
+     (partial sp-vr/present-values (:snapshot db) c-hash tid)
+     (partial spt/index-handles db c-hash tid)
+     compiled-values start-id))
 
   (-index-handles [search-param db tid modifier compiled-values]
     (p/-ordered-index-handles search-param db tid modifier compiled-values))

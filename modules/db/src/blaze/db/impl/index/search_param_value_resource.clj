@@ -5,6 +5,7 @@
    [blaze.byte-string-builder :as bsb]
    [blaze.db.impl.bytes :as bytes]
    [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.index.prescan :as prescan]
    [blaze.db.impl.iterators :as i]
    [blaze.db.kv :as kv]
    [blaze.fhir.hash :as hash])
@@ -179,6 +180,19 @@
    (let [seek-key (encode-seek-key c-hash tid value start-id start-hash)]
      (index-handles* snapshot (inc (bs/size value)) seek-key
                      (without-hash-prefix seek-key)))))
+
+(defn present-values
+  "Returns the sorted, distinct values of `values` having keys of `c-hash` and
+  `tid`, at or after the keys of the resource with `start-id` (optional).
+
+  These are the values whose scans with `index-handles-full-value` return index
+  handles. Uses a single iterator."
+  ([snapshot c-hash tid values]
+   (prescan/present-values snapshot :search-param-value-index
+                           (encode-seek-key c-hash tid) values))
+  ([snapshot c-hash tid values start-id]
+   (prescan/present-values snapshot :search-param-value-index
+                           (encode-seek-key c-hash tid) values start-id)))
 
 (defn encode-key [c-hash tid value id hash]
   (bsb/to-bytes (key-builder c-hash tid value id hash)))
