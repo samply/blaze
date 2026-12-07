@@ -50,12 +50,12 @@ server.
 
 ## Loading
 
-All loading happens server side. There are `+page.server.ts` / `+layout.server.ts` load functions and form actions, and
-no `+server.ts` endpoints at all.
+All loading happens server side. There are `+page.server.ts` / `+layout.server.ts` load functions and form actions.
+The only `+server.ts` endpoints are the downloads of the content of a `Binary` (see [Binary Content](#binary-content)).
 
 * Apart from signing in and out, which go to the Better Auth endpoints under `/fhir/auth` and never reach a load, the
   browser never makes a plain `fetch` to this app. It only issues document loads, SvelteKit's own `__data.json` data
-  requests and `use:enhance`d form submissions.
+  requests, `use:enhance`d form submissions and the document loads of the `Binary` downloads.
 * Backend requests are made with the event's `fetch`. The access token stays on the server: `handleFetch` in
   `src/hooks.server.ts` adds it and rewrites the request URL from the origin of the page request to `BACKEND_BASE_URL`.
 * Every request that reaches the app is therefore one that the browser or SvelteKit's client runtime turns into a
@@ -120,5 +120,47 @@ serializes the rejection into the streamed chunk, where it surfaces as a generic
 `/metadata`, which Blaze protects with the same `wrap-auth-guard` as everything else
 (`modules/rest-api/src/blaze/rest_api/routes.clj`, applied at the root `""` level), so `handleFetch` sees the 401 while
 a redirect can still be acted upon.
+
+### Resource Type Customizations
+
+The pages of resources treat all resource types the same way, except for the types registered in
+`src/lib/resource/type-customizations/index.ts`. A `ResourceTypeCustomization` can load the resources of a type only
+as summary (`summaryOnly`) and add a component rendered in the header of the resource card. Each page looks the
+customization of its type up with `resourceTypeCustomization`, which is empty for all other types, and applies it, so
+the pages don't know any type themselves. Each customization lives in its own directory, like
+`src/lib/resource/type-customizations/binary/`.
+
+All pages apply the customization the same way: `customizedSummaryState` turns the requested summary state into the
+one the resources are loaded with, which is summary, fixed, for a type loaded only as summary. The pages reading a
+single resource — the page of a resource, of one of its versions and its `$graph` page — request nothing and send the
+`_summary` of the resulting state (`readSummaryQuery`). The search, type history and instance history request the mode
+of their URL and redirect with `redirectToSummaryState` to the URL of the resulting mode if it differs, so a fixed
+summary control and no link leads to full resources. The redirect, instead of just loading the summary, keeps the
+`_summary` of the browser URL the one sent to the backend. Results mixing types — the system history, searches with
+`_include` or `_revinclude` and the result of `$graph` — can still contain full resources of such a type.
+
+The registry is keyed by resource type. Handling that depends on a data type, like `Attachment`, belongs to the
+rendering of element values in `src/lib/resource/property.svelte` instead, because a data type occurs in many resource
+types.
+
+### Binary Content
+
+The content of a `Binary` can be many megabytes. Loading it into a page would hold it several times in the memory of
+this app — as parsed JSON, in the rendered HTML and in the serialized data for hydration — so a few large `Binary`
+resources could exhaust it. A `Binary` is therefore only loaded with `_summary=true`, which leaves out `Binary.data`,
+also by its search and histories (see the [customization](#resource-type-customizations) in
+`src/lib/resource/type-customizations/binary/`).
+
+The content is downloaded via the link in the header of the resource card, which points to the endpoints
+`/fhir/Binary/{id}/__content` and `/fhir/Binary/{id}/_history/{vid}/__content`. They request the raw content from the
+backend and stream its body to the browser without buffering it, so the memory used doesn't grow with the size of the
+content (see `binaryContent` in `src/lib/binary.ts`). The download can't go to the backend directly: browser requests
+are routed to this app, and with auth, only this app holds the access token.
+
+Like a page, a download is a document load, so a rejected access token still reaches the sign-in page and an error is
+shown as page. That's why the download link has no `download` attribute: with it, the browser would save the sign-in
+page or the error page as file. The `Content-Disposition` header `attachment` makes the browser save the content and
+stay on the page instead, and `data-sveltekit-reload` keeps the client-side router out of it, because the URL is no
+page.
 
 [1]: <https://www.better-auth.com>
