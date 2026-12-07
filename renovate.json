@@ -87,6 +87,24 @@
       "groupName": "frontend non-major dependencies"
     },
     {
+      "description": [
+        "The customManagers:githubActionsVersions preset also matches the github-release-attachments dependencies, but it ignores their checksums. If the checksum lookup fails, this preset still proposes the version update, and that PR can't pass. Disable these duplicates, so that only the custom manager that updates the checksums handles these dependencies."
+      ],
+      "matchDatasources": [
+        "github-release-attachments"
+      ],
+      "enabled": false
+    },
+    {
+      "matchDatasources": [
+        "github-release-attachments"
+      ],
+      "matchDepTypes": [
+        "checksum-pinned"
+      ],
+      "enabled": true
+    },
+    {
       "groupName": "jackson",
       "matchPackageNames": [
         "/com.fasterxml.jackson/"
@@ -146,6 +164,7 @@
         "/(^|/)action\\.ya?ml$/"
       ],
       "datasourceTemplate": "github-release-attachments",
+      "depTypeTemplate": "checksum-pinned",
       "matchStrings": [
         "# renovate: datasource=github-release-attachments depName=(?<depName>\\S+?)(?: (?:lookupName|packageName)=(?<packageName>\\S+?))?(?: versioning=(?<versioning>\\S+?))?(?: extractVersion=(?<extractVersion>\\S+?))?\\s+\\w+?_VERSION\\s*:\\s*[\"']?(?<currentValue>.+?)[\"']?\\s+(\\w+?_CHECKSUM\\s*:\\s*[\"']?(?<currentDigest>\\w+)[\"']?)?"
       ]
