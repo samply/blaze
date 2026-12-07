@@ -7810,6 +7810,142 @@
               count := 1
               [0 :id] := "id-143814")))))))
 
+(deftest type-query-reference-type-modifier-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [[[:put {:fhir/type :fhir/Practitioner :id "1"}]
+      [:put {:fhir/type :fhir/Organization :id "1"}]
+      [:put {:fhir/type :fhir/Patient :id "0"
+             :generalPractitioner
+             [#fhir/Reference{:reference #fhir/string "Practitioner/1"}]}]
+      [:put {:fhir/type :fhir/Patient :id "1"
+             :generalPractitioner
+             [#fhir/Reference{:reference #fhir/string "Organization/1"}]}]
+      [:put {:fhir/type :fhir/Patient :id "2"
+             :generalPractitioner
+             [#fhir/Reference{:reference #fhir/string "Organization/1"}
+              #fhir/Reference{:reference #fhir/string "Practitioner/1"}]}]
+      [:put {:fhir/type :fhir/Observation :id "0"
+             :subject #fhir/Reference{:reference #fhir/string "Patient/0"}
+             :performer
+             [#fhir/Reference{:reference #fhir/string "Practitioner/1"}]}]
+      [:put {:fhir/type :fhir/Observation :id "1"
+             :subject #fhir/Reference{:reference #fhir/string "Patient/1"}}]
+      [:put {:fhir/type :fhir/Observation :id "2"
+             :subject #fhir/Reference{:reference #fhir/string "Patient/0"}
+             :performer
+             [#fhir/Reference{:reference #fhir/string "Organization/1"}]}]
+      [:put {:fhir/type :fhir/Observation :id "3"
+             :subject #fhir/Reference{:reference #fhir/string "Patient/2"}}]]]
+
+    (with-db [db node]
+      (testing "a bare id without modifier matches references of every type"
+        (given-type-query db "Patient" [["general-practitioner" "1"]]
+          count := 3
+          [0 :id] := "0"
+          [1 :id] := "1"
+          [2 :id] := "2"))
+
+      (testing "scan"
+        (testing "a bare id matches only references of the type of the modifier"
+          (given-type-query db "Patient" [["general-practitioner:Practitioner" "1"]]
+            count := 2
+            [0 :id] := "0"
+            [1 :id] := "2")
+
+          (given-type-query db "Patient" [["general-practitioner:Organization" "1"]]
+            count := 2
+            [0 :id] := "1"
+            [1 :id] := "2"))
+
+        (testing "paging with a start id"
+          (is (= ["0" "2"] (check-start-ids db "Patient" [["general-practitioner:Practitioner" "1"]]))))
+
+        (testing "a typed value of the type of the modifier"
+          (given-type-query db "Patient" [["general-practitioner:Practitioner" "Practitioner/1"]]
+            count := 2
+            [0 :id] := "0"
+            [1 :id] := "2"))
+
+        (testing "a typed value of a type other than the type of the modifier"
+          (given (pull-type-query db "Patient" [["general-practitioner:Practitioner" "Organization/1"]])
+            ::anom/category := ::anom/incorrect
+            ::anom/message := "Error in search parameter `general-practitioner:Practitioner`: The value `Organization/1` is neither an id nor a reference of the type `Practitioner` of the modifier.")))
+
+      (testing "single target search param"
+        (given-type-query db "Observation" [["patient:Patient" "0"]]
+          count := 2
+          [0 :id] := "0"
+          [1 :id] := "2"))
+
+      (testing "chained search param with type modifier at its last segment"
+        (given-type-query db "Observation" [["subject:Patient.general-practitioner:Practitioner" "1"]]
+          count := 3
+          [0 :id] := "0"
+          [1 :id] := "2"
+          [2 :id] := "3")
+
+        (given-type-query db "Observation" [["subject:Patient.general-practitioner:Organization" "1"]]
+          count := 2
+          [0 :id] := "1"
+          [1 :id] := "3")
+
+        (testing "paging with a start id"
+          (is (= ["0" "2" "3"] (check-start-ids db "Observation" [["subject:Patient.general-practitioner:Practitioner" "1"]])))
+          (is (= ["1" "3"] (check-start-ids db "Observation" [["subject:Patient.general-practitioner:Organization" "1"]]))))
+
+        (testing "a typed value of a type other than the type of the modifier"
+          (given (pull-type-query db "Observation" [["subject:Patient.general-practitioner:Practitioner" "Organization/1"]])
+            ::anom/category := ::anom/incorrect
+            ::anom/message := "Error in search parameter `subject:Patient.general-practitioner:Practitioner`: The value `Organization/1` is neither an id nor a reference of the type `Practitioner` of the modifier.")))
+
+      (testing "compartment query"
+        (given (pull-compartment-query db "Patient" "0" "Observation" [["performer:Practitioner" "1"]])
+          count := 1
+          [0 :id] := "0")
+
+        (given (pull-compartment-query db "Patient" "0" "Observation" [["performer:Organization" "1"]])
+          count := 1
+          [0 :id] := "2")))))
+
+(defn- patient-with-general-practitioner [id reference]
+  [:put {:fhir/type :fhir/Patient :id id
+         :generalPractitioner [(type/reference {:reference (type/string reference)})]}])
+
+(deftest type-query-reference-type-modifier-match-test
+  (with-system-data [{:blaze.db/keys [node]} config]
+    [(into
+      [[:put {:fhir/type :fhir/Practitioner :id "1"}]
+       [:put {:fhir/type :fhir/Organization :id "1"}]
+       (patient-with-general-practitioner "o" "Organization/1")]
+      (map #(patient-with-general-practitioner (format "%02d" %) "Practitioner/1"))
+      (range 20))]
+
+    (testing "the type modifier clause is matched, because its 20 references to Practitioner/1 make its scan large compared to the scan of two ids"
+      (with-db [db node]
+        (let [clauses [["_id" "01" "02"] ["general-practitioner:Practitioner" "1"]]]
+          (given-type-query db "Patient" clauses
+            count := 2
+            [0 :id] := "01"
+            [1 :id] := "02")
+
+          (given (explain-type-query db "Patient" clauses)
+            [:scan-clauses count] := 1
+            [:scan-clauses 0 :code] := "_id"
+            [:seek-clauses count] := 1
+            [:seek-clauses 0 :code] := "general-practitioner")
+
+          (testing "paging with a start id"
+            (is (= ["01" "02"] (check-start-ids db "Patient" clauses)))))
+
+        (testing "a reference of another type doesn't match"
+          (let [clauses [["_id" "01" "o"] ["general-practitioner:Practitioner" "1"]]]
+            (given-type-query db "Patient" clauses
+              count := 1
+              [0 :id] := "01")
+
+            (given (explain-type-query db "Patient" clauses)
+              [:seek-clauses 0 :code] := "general-practitioner")))))))
+
 (deftest type-query-encounter-test
   (testing "duplicates are removed"
     (with-system-data [{:blaze.db/keys [node]} config]

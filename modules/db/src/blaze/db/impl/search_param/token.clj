@@ -139,25 +139,35 @@
   [url value]
   (log/warn (u/format-skip-indexing-msg value url "token")))
 
-(defn- canonical-url-modifier
-  "Maps the `below` modifier to `nil` for `:canonical-url` search params
-  (e.g. `ValueSet.url`), since those below-queries probe the plain unversioned
-  index and never had dedicated below index entries. Leaves the modifier
-  unchanged for any other `expression-type`, in particular `:canonical`
-  (combined `url|version` string params like `depends-on`), whose below index
-  entries do exist and still use the `below` c-hash."
-  [expression-type modifier]
-  (if (and (= :canonical-url expression-type) (= "below" modifier))
-    nil
+(defn- type-modifier?
+  "Returns true if `modifier` is a type modifier, which is one of the `target`
+  types of a reference search param."
+  [target modifier]
+  (boolean (some #{modifier} target)))
+
+(defn- index-modifier
+  "Returns the modifier of the index entries that a clause with `modifier`
+  looks up on a search param with `expression-type` and `target` types, or nil
+  if it looks up the index entries without modifier.
+
+  Type modifiers have no index entries of their own, because their type is part
+  of the compiled value. The `below` modifier of `:canonical-url` search params (e.g.
+  `ValueSet.url`) probes the plain unversioned index entries. Other modifiers,
+  like `identifier` or the `below` modifier of `:canonical` search params
+  (combined `url|version` string params like `depends-on`), have index entries
+  of their own."
+  [expression-type target modifier]
+  (when-not (or (type-modifier? target modifier)
+                (and (= :canonical-url expression-type) (= "below" modifier)))
     modifier))
 
 (defn- modifier-c-hash-fn
   "Returns a function of a modifier returning the c-hash of the index entries
-  with that modifier of the search param with `code`, `c-hash` and
-  `expression-type`."
-  [code c-hash expression-type]
+  that a clause with that modifier looks up on the search param with `code`,
+  `c-hash`, `expression-type` and `target` types."
+  [code c-hash expression-type target]
   (fn [modifier]
-    (if-let [modifier (canonical-url-modifier expression-type modifier)]
+    (if-let [modifier (index-modifier expression-type target modifier)]
       (codec/c-hash (str code ":" modifier))
       c-hash)))
 
@@ -269,6 +279,52 @@
                 (some #(version-matches? modifier wanted-version %) @stored-versions))))
      wanted)))
 
+(defn- type-modifier-value-anom [value type]
+  (ba/incorrect
+   (format "The value `%s` is neither an id nor a reference of the type `%s` of the modifier."
+           value type)))
+
+(defn- type-modifier-id
+  "Returns the id of the reference `value` of a clause with the type modifier
+  `type`, or nil if `value` is neither a bare id nor a literal reference of
+  `type`."
+  [type value]
+  (if-let [[ref-type id] (fsr/split-literal-ref value)]
+    (when (= type ref-type)
+      id)
+    (when (codec/valid-id? value)
+      value)))
+
+(defn- compile-type-modifier-value
+  "Compiles the reference `value` of a clause with the type modifier `type` to
+  `type` and its id.
+
+  Returns an anomaly if `value` is neither a bare id nor a literal reference of
+  `type`. In particular, absolute and versioned references aren't supported."
+  [type value]
+  (if-let [id (type-modifier-id type value)]
+    (codec/tid-id (codec/tid type) id)
+    (type-modifier-value-anom value type)))
+
+(defn- compile-reference-value
+  "Compiles the reference `value` of a clause with `modifier` on a reference
+  search param with `target` types.
+
+  With a type modifier, see `compile-type-modifier-value`. Otherwise, a literal
+  reference compiles to its type and id, and a bare id on a search param with a
+  single target type compiles to that type and the id. Any other value, like a
+  bare id on a search param with several target types or an absolute
+  reference, compiles to the value alone, which for a bare id matches
+  references to resources of any type."
+  [target modifier value]
+  (if (type-modifier? target modifier)
+    (compile-type-modifier-value modifier value)
+    (if-let [[type id] (fsr/split-literal-ref value)]
+      (codec/tid-id (codec/tid type) id)
+      (if (and (= 1 (count target)) (codec/valid-id? value))
+        (codec/tid-id (codec/tid (first target)) value)
+        (codec/v-hash value)))))
+
 (defrecord SearchParamToken [name url type base code target c-hash expression
                              expression-type version-expression
                              single-value-tids modifier-c-hash]
@@ -282,17 +338,13 @@
       (when-not (#{"in"} modifier)
         (some->> modifier (u/modifier-anom fhir-token-modifier code)))
       ; else / "reference"
-      (when-not ((into #{"identifier"} target) modifier)
-        (some->> modifier (u/modifier-anom (into fhir-reference-modifier target) code)))))
+      (when-not (or (= "identifier" modifier) (type-modifier? target modifier))
+        (some->> modifier (u/modifier-anom fhir-reference-modifier code)))))
 
   (-compile-value [_ modifier value]
     (cond
       (= "reference" type)
-      (if-let [[type id] (fsr/split-literal-ref value)]
-        (codec/tid-id (codec/tid type) id)
-        (if (and (= 1 (count target)) (codec/valid-id? value))
-          (codec/tid-id (codec/tid (first target)) value)
-          (codec/v-hash value)))
+      (compile-reference-value target modifier value)
       (= "in" modifier)
       (in-modifier-anom code)
       (= :canonical-url expression-type)
@@ -555,12 +607,14 @@
           (if (= "identifier" code)
             (->SearchParamTokenIdentifier name url type base code target c-hash
                                           expression
-                                          (modifier-c-hash-fn code c-hash nil))
+                                          (modifier-c-hash-fn code c-hash nil
+                                                              target))
             (let [expression-type (expression-type form)]
               (->SearchParamToken name url type base code target c-hash
                                   expression expression-type nil #{}
                                   (modifier-c-hash-fn code c-hash
-                                                      expression-type))))))
+                                                      expression-type
+                                                      target))))))
       (ba/unsupported (u/missing-expression-msg url)))))
 
 (defmethod sc/search-param "reference"
@@ -571,7 +625,7 @@
       (let [c-hash (codec/c-hash code)]
         (->SearchParamToken name url type base code target c-hash expression
                             nil nil (single-value-tids form)
-                            (modifier-c-hash-fn code c-hash nil))))
+                            (modifier-c-hash-fn code c-hash nil target))))
     (ba/unsupported (u/missing-expression-msg url))))
 
 (defn- url->version-expression
@@ -595,5 +649,6 @@
                                        (url->version-expression form))]
           (->SearchParamToken name url type base code target c-hash
                               compiled-expression expr-type version-expression
-                              #{} (modifier-c-hash-fn code c-hash expr-type)))))
+                              #{} (modifier-c-hash-fn code c-hash expr-type
+                                                      target)))))
     (ba/unsupported (u/missing-expression-msg url))))
