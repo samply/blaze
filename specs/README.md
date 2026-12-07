@@ -35,9 +35,25 @@ Every design document has a status in its header:
 
 * **Proposed:** the design is under review. A document is only proposed on a branch, never on `main`.
 * **Accepted:** the design was approved. It's set before the change is merged.
-* **Superseded:** a later design replaces this one, as a whole or in parts. A `Superseded By` line in the header links the later design and names the replaced sections, if it's only some of them.
+* **Superseded:** a later design replaces this one as a whole. A `Superseded By` line in the header links the later design.
 
-An accepted design document is a record of the decision, not a description of the current code, so it isn't updated when the code changes later. Only its header changes, when it gets superseded. A change that alters an accepted design gets a design document of its own, which says what it replaces. Errors, like a wrong name or a broken link, may still be fixed.
+A later design that replaces only some sections of an accepted one updates it. The status of the updated design stays `Accepted`, because its other sections remain in force, and an `Updated By` line in its header links the later design and names the replaced sections. A design updated by several later designs gets one `Updated By` line for each.
+
+The later design names the relationship in its own header with a `Supersedes` or an `Updates` line, the latter naming the replaced sections, so the link exists in both directions:
+
+```markdown
+- Status: Accepted
+- Updated By: [CI Checks of the OpenVEX Statements per Release](2026-12-02-openvex-ci-checks-design.md) in "Rules for Adding a Statement" and "CI Check"
+```
+
+```markdown
+- Status: Accepted
+- Updates: [OpenVEX Statements for Blaze Images](2026-11-19-openvex-design.md) in "Rules for Adding a Statement" and "CI Check"
+```
+
+The later design restates the sections it replaces in full, so they read on their own, instead of describing only the changes.
+
+An accepted design document is a record of the decision, not a description of the current code, so it isn't updated when the code changes later. Only its header changes, when it gets superseded or updated. A change that alters an accepted design gets a design document of its own, which says what it replaces. Errors, like a wrong name or a broken link, may still be fixed.
 
 ## Issues
 
