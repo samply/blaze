@@ -2601,8 +2601,11 @@ jobs:
     - name: Download All Diabetes mellitus Condition Resources
       run: .github/scripts/download-resources-query.sh Condition "code:in=http://fhir.org/VCL?v1=(http://snomed.info/sct)concept<<73211009" 96
 
-    - name: Download All Disease Condition Resources
-      run: .github/scripts/download-resources-query.sh Condition "code:in=http://fhir.org/VCL?v1=(http://snomed.info/sct)concept<<64572001" 8247
+    # Quarantined, because a search with a value set of about 100,000 codes
+    # gets the data server killed by the OOM killer in about 5 % of the runs.
+    # Enable again with https://github.com/samply/blaze/issues/4857
+    # - name: Download All Disease Condition Resources
+    #   run: .github/scripts/download-resources-query.sh Condition "code:in=http://fhir.org/VCL?v1=(http://snomed.info/sct)concept<<64572001" 8247
 
     - name: Docker Stats
       run: docker stats --no-stream
