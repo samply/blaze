@@ -25,12 +25,12 @@ download-resources() {
 
 restart "$compose_file"
 name="10-observation-codes"
-codes="$(add_system "http://loinc.org" "$(cat "$script_dir/observation-codes-10.txt")")"
+codes="$(add_system "http://loinc.org" "$(cat "$script_dir/observation-codes-small-10.txt")")"
 profile "$compose_file" "count-$name" count-resources "$name" "$codes"
 profile "$compose_file" "download-$name" download-resources "$name" "$codes"
 
 restart "$compose_file"
 name="100-observation-codes"
-codes="$(add_system "http://loinc.org" "$(cat "$script_dir/observation-codes-100.txt")")"
+codes="$(add_system "http://loinc.org" "$(cat "$script_dir/observation-codes-small-100.txt")")"
 profile "$compose_file" "count-$name" count-resources "$name" "$codes"
 profile "$compose_file" "download-$name" download-resources "$name" "$codes"
