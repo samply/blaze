@@ -25,12 +25,12 @@ download-resources() {
 
 restart "$compose_file"
 name="10-observation-codes"
-vcl_expr="(http://loinc.org)($(paste -sd';' "$script_dir/observation-codes-10.txt"))"
+vcl_expr="(http://loinc.org)($(paste -sd';' "$script_dir/observation-codes-small-10.txt"))"
 profile "$compose_file" "count-$name" count-resources "$name" "$vcl_expr"
 profile "$compose_file" "download-$name" download-resources "$name" "$vcl_expr"
 
 restart "$compose_file"
 name="100-observation-codes"
-vcl_expr="(http://loinc.org)($(paste -sd';' "$script_dir/observation-codes-100.txt"))"
+vcl_expr="(http://loinc.org)($(paste -sd';' "$script_dir/observation-codes-small-100.txt"))"
 profile "$compose_file" "count-$name" count-resources "$name" "$vcl_expr"
 profile "$compose_file" "download-$name" download-resources "$name" "$vcl_expr"

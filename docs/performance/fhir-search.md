@@ -142,8 +142,8 @@ This section evaluates the performance of FHIR Search for selecting Observation 
 
 The following codes were used:
 
-* 10 LOINC codes from `observation-codes-10.txt`
-* 100 LOINC codes from `observation-codes-100.txt`
+* 10 LOINC codes from `observation-codes-small-10.txt`
+* 100 LOINC codes from `observation-codes-small-100.txt`, the least frequent ones in the dataset
 
 ### Script
 
@@ -153,12 +153,10 @@ The script `multiple-codes-search.sh` is used.
 
 | System | Dataset | Codes | # Hits | Time (s) | StdDev | Res/s ¹ |
 |--------|---------|-------|-------:|---------:|-------:|--------:|
-| LEA47  | 1M      | 10    | 29.1 M |    12.69 |  0.147 |   2.3 M |
-| LEA47  | 1M      | 100   | 36.3 M |    19.32 |  0.067 |   1.9 M |
-| LEA79  | 1M      | 10    | 29.1 M |     5.65 |  0.048 |   5.1 M |
-| LEA79  | 1M      | 100   | 36.3 M |     8.63 |  0.635 |   4.2 M |
-| A5N46  | 1M      | 10    | 29.1 M |     6.14 |  0.016 |   4.7 M |
-| A5N46  | 1M      | 100   | 36.3 M |     8.66 |  0.057 |   4.2 M |
+| LEA79  | 1M      | 10    |  2.8 M |     0.59 |  0.002 |   4.8 M |
+| LEA79  | 1M      | 100   |  2.7 M |     0.74 |  0.002 |   3.7 M |
+| A5N46  | 1M      | 10    |  2.8 M |     0.52 |  0.005 |   5.5 M |
+| A5N46  | 1M      | 100   |  2.7 M |     0.64 |  0.012 |   4.3 M |
 
 ¹ resources per second
 
@@ -172,12 +170,10 @@ The script `multiple-codes-search.sh` is used.
 
 | System | Dataset | Codes | # Hits | Time (s) | StdDev | Res/s ¹ |
 |--------|---------|-------|-------:|---------:|-------:|--------:|
-| LEA47  | 1M      | 10    | 29.1 M |   680.86 |  9.238 |  42.7 k |
-| LEA47  | 1M      | 100   | 36.3 M |  1663.36 |  1.855 |  21.8 k |
-| LEA79  | 1M      | 10    | 29.1 M |   110.36 |  0.213 | 263.4 k |
-| LEA79  | 1M      | 100   | 36.3 M |   271.43 |  0.378 | 133.8 k |
-| A5N46  | 1M      | 10    | 29.1 M |   119.96 |  0.032 | 242.3 k |
-| A5N46  | 1M      | 100   | 36.3 M |   262.76 |  0.466 | 138.3 k |
+| LEA79  | 1M      | 10    |  2.8 M |    11.01 |  0.178 | 258.0 k |
+| LEA79  | 1M      | 100   |  2.7 M |    11.56 |  0.271 | 237.2 k |
+| A5N46  | 1M      | 10    |  2.8 M |    11.93 |  0.107 | 238.2 k |
+| A5N46  | 1M      | 100   |  2.7 M |    13.59 |  0.229 | 201.7 k |
 
 ¹ resources per second
 
@@ -187,8 +183,8 @@ This section evaluates the performance of FHIR Search for selecting Observation 
 
 The following codes were used:
 
-* 10 LOINC codes from `observation-codes-10.txt`
-* 100 LOINC codes from `observation-codes-100.txt`
+* 10 LOINC codes from `observation-codes-small-10.txt`
+* 100 LOINC codes from `observation-codes-small-100.txt`, the least frequent ones in the dataset
 
 ### Script
 
@@ -198,10 +194,10 @@ The script `multiple-codes-search-vs.sh` is used.
 
 | System | Dataset | Codes | # Hits | Time (s) | StdDev | Res/s ¹ |
 |--------|---------|-------|-------:|---------:|-------:|--------:|
-| LEA79  | 1M      | 10    | 29.1 M |     5.05 |  0.188 |   5.8 M |
-| LEA79  | 1M      | 100   | 36.3 M |     7.88 |  0.329 |   4.6 M |
-| A5N46  | 1M      | 10    | 29.1 M |     7.68 |  0.102 |   3.8 M |
-| A5N46  | 1M      | 100   | 36.3 M |    11.07 |  0.206 |   3.3 M |
+| LEA79  | 1M      | 10    |  2.8 M |     0.60 |  0.002 |   4.8 M |
+| LEA79  | 1M      | 100   |  2.7 M |     0.78 |  0.004 |   3.5 M |
+| A5N46  | 1M      | 10    |  2.8 M |     0.50 |  0.006 |   5.7 M |
+| A5N46  | 1M      | 100   |  2.7 M |     0.62 |  0.010 |   4.4 M |
 
 ¹ resources per second
 
@@ -215,10 +211,10 @@ The script `multiple-codes-search-vs.sh` is used.
 
 | System | Dataset | Codes | # Hits | Time (s) | StdDev | Res/s ¹ |
 |--------|---------|-------|-------:|---------:|-------:|--------:|
-| LEA79  | 1M      | 10    | 29.1 M |   111.11 |  0.243 | 261.6 k |
-| LEA79  | 1M      | 100   | 36.3 M |   268.04 |  0.123 | 135.5 k |
-| A5N46  | 1M      | 10    | 29.1 M |   181.58 |  0.086 | 160.1 k |
-| A5N46  | 1M      | 100   | 36.3 M |   289.41 |  0.964 | 125.5 k |
+| LEA79  | 1M      | 10    |  2.8 M |    11.11 |  0.182 | 255.6 k |
+| LEA79  | 1M      | 100   |  2.7 M |    11.13 |  0.331 | 245.3 k |
+| A5N46  | 1M      | 10    |  2.8 M |    11.96 |  0.153 | 237.5 k |
+| A5N46  | 1M      | 100   |  2.7 M |    13.08 |  0.240 | 208.8 k |
 
 ¹ resources per second
 
