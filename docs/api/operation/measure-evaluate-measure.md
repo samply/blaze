@@ -36,12 +36,12 @@ Blaze doesn't support the `practitioner` and `lastReceivedOn` input parameters d
 
 ## Extensions
 
-The `MeasureReport` carries two extensions about its evaluation, defined in the [Blaze Implementation Guide](/fhir/index.html){target="_self"}:
+The `MeasureReport` carries two extensions about its evaluation, defined in the [Blaze Implementation Guide](/fhir/en/index.html){target="_self"}:
 
 | Extension                                                                               | Type     | Documentation                                                                                                 |
 |-----------------------------------------------------------------------------------------|----------|---------------------------------------------------------------------------------------------------------------|
-| [Evaluation Duration](/fhir/StructureDefinition-eval-duration.html){target="_self"}     | Quantity | The duration the evaluation took, in seconds.                                                                 |
-| [Bloom Filter Ratio](/fhir/StructureDefinition-bloom-filter-ratio.html){target="_self"} | Ratio    | The number of Bloom filters available over the number requested. Both are 0 without the CQL expression cache. |
+| [Evaluation Duration](/fhir/en/StructureDefinition-eval-duration.html){target="_self"}     | Quantity | The duration the evaluation took, in seconds.                                                                 |
+| [Bloom Filter Ratio](/fhir/en/StructureDefinition-bloom-filter-ratio.html){target="_self"} | Ratio    | The number of Bloom filters available over the number requested. Both are 0 without the CQL expression cache. |
 
 To stay backward compatible with existing clients, Blaze emits both extensions under the current `https://blaze-server.org/fhir` canonical and the legacy `https://samply.github.io/blaze/fhir` canonical; the legacy canonical will be removed in the next major version (v2).
 

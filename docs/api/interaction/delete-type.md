@@ -41,4 +41,4 @@ Because the condition is stored together with the codes of its value sets, the v
 
 Like the [delete](delete.md) interaction, the conditional delete can't delete [read-only](delete.md#read-only-resources) resources. If one of the matching resources is read-only, Blaze returns a `409 Conflict` with an `OperationOutcome` and deletes no resource at all.
 
-Since version 1.14.0, the same applies to resources carrying the security label `internal` with the system [`https://blaze-server.org/fhir/CodeSystem/AccessControl`](/fhir/CodeSystem-AccessControl.html){target="_self"} in `meta.security`.
+Since version 1.14.0, the same applies to resources carrying the security label `internal` with the system [`https://blaze-server.org/fhir/CodeSystem/AccessControl`](/fhir/en/CodeSystem-AccessControl.html){target="_self"} in `meta.security`.

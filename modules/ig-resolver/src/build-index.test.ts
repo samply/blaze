@@ -20,7 +20,7 @@ describe("buildIndex", () => {
 
     assert.deepEqual(index.resources, {
       "StructureDefinition/Job": {
-        html: "StructureDefinition-Job.html",
+        html: "en/StructureDefinition-Job.html",
         json: "StructureDefinition-Job.json",
         xml: "StructureDefinition-Job.xml",
       },
@@ -33,7 +33,7 @@ describe("buildIndex", () => {
     ]);
 
     assert.deepEqual(index.resources["Task/CompactJobExample"], {
-      html: "Task-CompactJobExample.html",
+      html: "en/Task-CompactJobExample.html",
       json: "Task-CompactJobExample.json",
       xml: "Task-CompactJobExample.xml",
     });
@@ -49,7 +49,7 @@ describe("buildIndex", () => {
     ]);
 
     assert.deepEqual(index.resources["ImplementationGuide/blaze"], {
-      html: "index.html",
+      html: "en/index.html",
       json: "ImplementationGuide-blaze.json",
       xml: "ImplementationGuide-blaze.xml",
     });
@@ -63,7 +63,7 @@ describe("buildIndex", () => {
     });
 
     const files = {
-      html: "NamingSystem-JobNumberNamingSystem.html",
+      html: "en/NamingSystem-JobNumberNamingSystem.html",
       json: "NamingSystem-JobNumberNamingSystem.json",
       xml: "NamingSystem-JobNumberNamingSystem.xml",
     };
@@ -155,10 +155,10 @@ describe("missingFiles", () => {
 
   it("lists the files that don't exist", () => {
     const existing = new Set([
-      "Task-A.html",
+      "en/Task-A.html",
       "Task-A.json",
       "Task-A.xml",
-      "Task-B.html",
+      "en/Task-B.html",
     ]);
 
     assert.deepEqual(

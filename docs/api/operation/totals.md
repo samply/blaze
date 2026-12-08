@@ -9,7 +9,7 @@ The system level \$totals operation retrieves the total number of resources by r
 GET [base]/$totals
 ```
 
-The operation is formally described by the [OperationDefinition](/fhir/OperationDefinition-totals.html){target="_self"} with the canonical URL `https://blaze-server.org/fhir/OperationDefinition/totals`, defined in the [Blaze Implementation Guide](/fhir/index.html){target="_self"}.
+The operation is formally described by the [OperationDefinition](/fhir/en/OperationDefinition-totals.html){target="_self"} with the canonical URL `https://blaze-server.org/fhir/OperationDefinition/totals`, defined in the [Blaze Implementation Guide](/fhir/en/index.html){target="_self"}.
 
 ## In Parameters
 
