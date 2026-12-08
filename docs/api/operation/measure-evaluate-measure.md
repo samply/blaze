@@ -74,6 +74,14 @@ A `Prefer: return=minimal` header is honored only on the persisting `POST` path,
 
 The operation also honors the preference `respond-async`, see [Asynchronous Requests](../../api.md#asynchronous-requests). See [Preferences](../prefer.md).
 
+## Concurrent Evaluations
+
+Blaze splits the evaluation of each population of a measure (e.g. the initial population) into tasks of 1000 subjects each. These tasks go into one queue shared by all evaluations, synchronous and asynchronous alike. A thread pool with as many threads as there are CPU cores works through it in parallel. The number of threads can be set with [`FHIR_OPERATION_EVALUATE_MEASURE_THREADS`](../../deployment/environment-variables.md).
+
+If a request arrives while another evaluation is running, its tasks go to the back of the queue. For a measure with a single group, the usual case for feasibility queries, the running evaluation finishes before the new one gets started. The groups of a measure with more than one group are evaluated one after another, so the tasks of a request that arrived later can be queued between the groups of the earlier one.
+
+Cancelling an [asynchronous request](../../api.md#cancelling-an-async-request) frees the threads almost immediately. Running tasks check for cancellation before each subject and stop there. Tasks still in the queue stay there, but each one stops at its first subject when a thread picks it up, so the tasks of other requests behind them start almost at once. Synchronous requests can't be cancelled. If a client drops one, its evaluation keeps using the threads until it finishes or `FHIR_OPERATION_EVALUATE_MEASURE_TIMEOUT` elapses. Use asynchronous requests for long-running evaluations.
+
 ## Parameters Input <Badge type="warning" text="Since 1.10.0"/>
 
 The `parameters` input was added to the operation in FHIR R5. Although Blaze is an R4 server, it supports this [forward-compatible input][4]. It allows a client to pass values into the CQL evaluation, overriding the default values declared in the measure's library by name. This way a single measure can be evaluated with different inputs (e.g. thresholds, codes, date boundaries) without editing and re-publishing the library.
