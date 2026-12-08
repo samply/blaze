@@ -911,7 +911,7 @@ jobs:
       fail-fast: false
     env:
       # renovate: datasource=github-releases depName=aquasecurity/trivy
-      TRIVY_VERSION: v0.76.2
+      TRIVY_VERSION: v0.77.0
 
     steps:
     - name: Login to GHCR
@@ -1046,7 +1046,7 @@ jobs:
     - name: Install Trivy
       env:
         # renovate: datasource=github-releases depName=aquasecurity/trivy
-        TRIVY_VERSION: v0.76.2
+        TRIVY_VERSION: v0.77.0
       run: .github/scripts/install-trivy.sh
 
     - name: Install Grype
