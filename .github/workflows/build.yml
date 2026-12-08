@@ -1035,7 +1035,7 @@ jobs:
         OPENVEX_SPEC_COMMIT: 93139bd
         OPENVEX_SCHEMA_CHECKSUM: 9373597734ed1d3ea5161a8b46d3866c4a8cfe76fd632fdd16aef01fb34b3238
         # renovate: datasource=pypi depName=check-jsonschema
-        CHECK_JSONSCHEMA_VERSION: 0.39.0
+        CHECK_JSONSCHEMA_VERSION: 0.40.0
       run: .github/scripts/check-vex-document.sh "$VEX_DOCUMENT"
 
     - name: Install Cosign
