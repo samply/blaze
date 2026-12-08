@@ -35,7 +35,7 @@ As with the [read](read.md) interaction, every version of a `Binary` resource ca
 curl -H 'Accept: application/pdf' "http://localhost:8080/fhir/Binary/AT4S2E5FQTPTIQPP/_history/2"
 ```
 
-The `Content-Type` header of such a binary response is taken from `Binary.contentType` of that version, defaulting to `application/octet-stream` if that property is missing. Blaze doesn't match it against the media types requested in the `Accept` header.
+The `Content-Type` header of such a binary response is taken from `Binary.contentType` of that version, defaulting to `application/octet-stream` if that property is missing. Blaze doesn't match it against the media types requested in the `Accept` header. Because both kinds of response depend on the `Accept` header, they carry the header `Vary: Accept`, see [Content Negotiation](../../api.md#vary). <Badge type="warning" text="Since 1.15.0"/>
 
 The [`_summary`](#summary) parameter doesn't apply to the raw content and is ignored in that case. <Badge type="warning" text="Since 1.15.0"/>
 

@@ -28,6 +28,15 @@ test_regex() {
   fi
 }
 
+test_not_regex() {
+  if [[ ! "$2" =~ $3 ]]; then
+    echo "✅ the $1 doesn't match $3"
+  else
+    echo "🆘 the $1 is $2, expected not matching $3"
+    exit 1
+  fi
+}
+
 test_le() {
   if [ "$2" -le "$3" ]; then
     echo "✅ the $1 of $2 is <= $3"

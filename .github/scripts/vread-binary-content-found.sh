@@ -41,6 +41,7 @@ version_id_v2=$(header_value "$headers" "ETag" | sed 's/^W\/"\(.*\)"$/\1/')
 test "update raw content hash" "$(echo "$raw_content_v2" | sha256sum | cut -d' ' -f1)" "$(echo "$data_v2" | sha256sum | cut -d' ' -f1)"
 test "update Preference-Applied header" "$(header_value "$headers" "Preference-Applied")" "return=representation"
 test_regex "update Vary header" "$(header_value "$headers" "Vary")" "Prefer"
+test_regex "update Vary header" "$(header_value "$headers" "Vary")" "Accept"
 
 echo "Created Binary resource with ID $id in versions $version_id_v1 and $version_id_v2"
 

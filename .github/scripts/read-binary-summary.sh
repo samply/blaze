@@ -83,14 +83,15 @@ check_complete() {
 }
 
 # Checks that the raw content of the Binary resource at URL $2 is complete even
-# with _summary=true, equals $3 and varies by Prefer. $1 is the name of the
-# interaction.
+# with _summary=true, equals $3 and varies by Prefer and Accept. $1 is the name
+# of the interaction.
 check_raw_content() {
   local content
   content="$(curl -sSfH 'Accept: application/pdf' -D "$headers_file" "$2?_summary=true" | base64 -w 0)"
 
   test "$1 raw content hash with _summary=true" "$(echo "$content" | sha256)" "$(echo "$3" | sha256)"
   test_regex "$1 raw content Vary header" "$(header "Vary")" "Prefer"
+  test_regex "$1 raw content Vary header" "$(header "Vary")" "Accept"
 }
 
 # Checks that the unsupported _summary value $3 results in a 422 at URL $2 with

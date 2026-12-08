@@ -208,6 +208,14 @@ Blaze returns FHIR resources as JSON or XML. The format is chosen as follows:
 
 The `Accept` header is parsed according to [RFC 9110][10]: media types and parameter names are case-insensitive and quoted parameter values may contain commas and semicolons.
 
+### Vary <Badge type="warning" text="Since 1.15.0"/>
+
+If Blaze chooses the format of a response by the `Accept` header, the response carries the header `Vary: Accept`, according to [RFC 9110][12]. Thus a cache between client and Blaze stores a separate response for each `Accept` header. This also applies if the request has no `Accept` header, to responses without body, like a `304 Not Modified`, to a `406 Not Acceptable` and to the raw content of a `Binary` resource.
+
+If a supported `_format` query parameter selects the format, the response doesn't depend on the `Accept` header. Then the response doesn't carry `Vary: Accept`.
+
+Responses also vary by the `Prefer` header. See [Preferences](api/prefer.md#vary).
+
 ## Absolute URLs
 
 Blaze has to generate absolute URLs of its own in links and Location headers. By default Blaze assumes to be accessible under `http://localhost:8080`. The [environment variable](deployment/environment-variables.md) `BASE_URL` can be used to change this.
@@ -225,3 +233,4 @@ Besides the static `BASE_URL` setting, Blaze also respects the reverse proxy hea
 [9]: <https://r4.blaze-server.org/fhir/>
 [10]: <https://www.rfc-editor.org/rfc/rfc9110#name-accept>
 [11]: <https://www.rfc-editor.org/rfc/rfc8288>
+[12]: <https://www.rfc-editor.org/rfc/rfc9110#name-vary>

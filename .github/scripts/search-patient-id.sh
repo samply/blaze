@@ -3,7 +3,8 @@ set -euo pipefail
 
 #
 # This script creates a Patient and verifies that the type-level search with
-# _id finds exactly this Patient and lists the applied strict handling.
+# _id finds exactly this Patient and lists the applied strict handling. It also
+# verifies that the response varies by Accept only without _format.
 #
 
 script_dir="$(dirname "$(readlink -f "$0")")"
@@ -23,3 +24,9 @@ headers="$(fetch_headers_strict "$base/Patient?_id=$patient_id")"
 
 test "Preference-Applied header" "$(header_value "$headers" "Preference-Applied")" "handling=strict"
 test_regex "Vary header" "$(header_value "$headers" "Vary")" "Prefer"
+test_regex "Vary header" "$(header_value "$headers" "Vary")" "Accept"
+
+headers="$(fetch_headers_strict "$base/Patient?_id=$patient_id&_format=json")"
+
+test_regex "Vary header with _format" "$(header_value "$headers" "Vary")" "Prefer"
+test_not_regex "Vary header with _format" "$(header_value "$headers" "Vary")" "Accept"
