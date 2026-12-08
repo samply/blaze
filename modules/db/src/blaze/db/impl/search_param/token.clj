@@ -187,17 +187,24 @@
   at the current version of the resource of type `tid` with `start-id`
   (optional).
 
+  With several `compiled-values`, scans only the ones the function
+  `present-values` returns, because a RocksDB iterator is opened for each scan
+  and large value sets have mostly values without index entries. The function
+  `present-values` gets the compiled values and, with a start id, the start id.
+
   The function `index-handles` gets a compiled value and, with a start id, the
   start id and the hash of the current version of the start resource. The start
   resource is looked up once for all `compiled-values`. Returns nothing if it
   doesn't exist."
-  ([index-handles compiled-values]
+  ([present-values index-handles compiled-values]
    (if (= 1 (count compiled-values))
      (index-handles (first compiled-values))
-     (u/union-index-handles (map index-handles compiled-values))))
-  ([db tid index-handles compiled-values start-id]
+     (u/present-values-union-index-handles #(present-values compiled-values)
+                                           index-handles)))
+  ([db tid present-values index-handles compiled-values start-id]
    (if-let [{:keys [hash]} (u/existing-resource-handle db tid start-id)]
-     (ordered-index-handles #(index-handles % start-id hash) compiled-values)
+     (ordered-index-handles #(present-values % start-id)
+                            #(index-handles % start-id hash) compiled-values)
      [])))
 
 (defn- has-system? [value]
@@ -361,12 +368,14 @@
 
   (-ordered-index-handles [_ db tid modifier compiled-values]
     (ordered-index-handles
+     (partial sp-vr/present-values (:snapshot db) (modifier-c-hash modifier) tid)
      (partial index-handles db (modifier-c-hash modifier) tid)
      compiled-values))
 
   (-ordered-index-handles [_ db tid modifier compiled-values start-id]
     (ordered-index-handles
      db tid
+     (partial sp-vr/present-values (:snapshot db) (modifier-c-hash modifier) tid)
      (partial index-handles db (modifier-c-hash modifier) tid)
      compiled-values start-id))
 
@@ -384,12 +393,15 @@
 
   (-ordered-compartment-index-handles [_ db compartment tid _ compiled-values]
     (ordered-index-handles
+     (partial c-sp-vr/present-values (:snapshot db) compartment c-hash tid)
      (partial c-sp-vr/index-handles (:snapshot db) compartment c-hash tid)
      compiled-values))
 
   (-ordered-compartment-index-handles [_ db compartment tid _ compiled-values start-id]
     (ordered-index-handles
-     db tid (partial c-sp-vr/index-handles (:snapshot db) compartment c-hash tid)
+     db tid
+     (partial c-sp-vr/present-values (:snapshot db) compartment c-hash tid)
+     (partial c-sp-vr/index-handles (:snapshot db) compartment c-hash tid)
      compiled-values start-id))
 
   (-matcher [_ db modifier compiled-values]
@@ -461,12 +473,15 @@
 
   (-ordered-index-handles [_ db tid modifier compiled-values]
     (ordered-index-handles
+     (partial sp-vr/present-values (:snapshot db) (modifier-c-hash modifier) tid)
      (partial index-handles db (modifier-c-hash modifier) tid)
      compiled-values))
 
   (-ordered-index-handles [_ db tid modifier compiled-values start-id]
     (ordered-index-handles
-     db tid (partial index-handles db (modifier-c-hash modifier) tid)
+     db tid
+     (partial sp-vr/present-values (:snapshot db) (modifier-c-hash modifier) tid)
+     (partial index-handles db (modifier-c-hash modifier) tid)
      compiled-values start-id))
 
   (-index-handles [search-param db tid modifier compiled-values]

@@ -179,16 +179,20 @@ The script `multiple-codes-search.sh` is used.
 
 ## Multiple Codes Search – ValueSet
 
-This section evaluates the performance of FHIR Search for selecting Observation resources with multiple codes using the in-modifier with a VCL value set URL.
+This section evaluates the performance of FHIR Search for selecting Observation and Condition resources with multiple codes using the in-modifier with a VCL value set URL.
 
 The following codes were used:
 
-* 10 LOINC codes from `observation-codes-small-10.txt`
-* 100 LOINC codes from `observation-codes-small-100.txt`, the least frequent ones in the dataset
+* 10 LOINC codes from `observation-codes-small-10.txt` for Observations
+* 100 LOINC codes from `observation-codes-small-100.txt`, the least frequent ones in the dataset, for Observations
+* about 10k SNOMED CT codes of inflammatory disorders, given by the VCL expression `(http://snomed.info/sct)concept<<128139000`, for Conditions
+* about 100k SNOMED CT codes of the disease hierarchy, given by the VCL expression `(http://snomed.info/sct)concept<<64572001`, for Conditions
+
+Only a small part of the 10k and 100k SNOMED CT codes is used by the Conditions of the dataset. So these tests show the cost of the codes of a value set without matching resources.
 
 ### Script
 
-The script `multiple-codes-search-vs.sh` is used.
+The script `multiple-codes-search-vs.sh` is used. The tests with the SNOMED CT codes need SNOMED CT enabled in the terminology service (see [`ENABLE_TERMINOLOGY_SNOMED_CT`](../deployment/environment-variables.md#enable-terminology-snomed-ct)).
 
 ### Counting
 
@@ -196,8 +200,12 @@ The script `multiple-codes-search-vs.sh` is used.
 |--------|---------|-------|-------:|---------:|-------:|--------:|
 | LEA79  | 1M      | 10    |  2.8 M |     0.60 |  0.002 |   4.8 M |
 | LEA79  | 1M      | 100   |  2.7 M |     0.78 |  0.004 |   3.5 M |
+| LEA79  | 1M      | 10k   |  3.2 M |     0.82 |  0.004 |   3.8 M |
+| LEA79  | 1M      | 100k  |  8.1 M |     2.64 |  0.001 |   3.1 M |
 | A5N46  | 1M      | 10    |  2.8 M |     0.50 |  0.006 |   5.7 M |
 | A5N46  | 1M      | 100   |  2.7 M |     0.62 |  0.010 |   4.4 M |
+| A5N46  | 1M      | 10k   |  3.2 M |     0.64 |  0.003 |   4.9 M |
+| A5N46  | 1M      | 100k  |  8.1 M |     2.19 |  0.019 |   3.7 M |
 
 ¹ resources per second
 
@@ -213,8 +221,12 @@ The script `multiple-codes-search-vs.sh` is used.
 |--------|---------|-------|-------:|---------:|-------:|--------:|
 | LEA79  | 1M      | 10    |  2.8 M |    11.11 |  0.182 | 255.6 k |
 | LEA79  | 1M      | 100   |  2.7 M |    11.13 |  0.331 | 245.3 k |
+| LEA79  | 1M      | 10k   |  3.2 M |    21.92 |  1.144 | 144.2 k |
+| LEA79  | 1M      | 100k  |  8.1 M |   324.66 |  0.457 |  24.8 k |
 | A5N46  | 1M      | 10    |  2.8 M |    11.96 |  0.153 | 237.5 k |
 | A5N46  | 1M      | 100   |  2.7 M |    13.08 |  0.240 | 208.8 k |
+| A5N46  | 1M      | 10k   |  3.2 M |    23.07 |  0.701 | 137.0 k |
+| A5N46  | 1M      | 100k  |  8.1 M |   248.12 |  0.704 |  32.5 k |
 
 ¹ resources per second
 

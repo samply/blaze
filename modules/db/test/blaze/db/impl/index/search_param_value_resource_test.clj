@@ -2,6 +2,7 @@
   (:require
    [blaze.byte-buffer :as bb]
    [blaze.byte-string :as bs]
+   [blaze.coll.core :as coll]
    [blaze.db.impl.codec :as codec]
    [blaze.db.impl.index.index-handle :as ih]
    [blaze.db.impl.index.index-handle-spec]
@@ -12,6 +13,7 @@
    [blaze.db.impl.search-param.util :as u]
    [blaze.db.impl.search-param.util-spec]
    [blaze.db.kv :as kv]
+   [blaze.db.kv-test-util :as kv-tu]
    [blaze.db.kv.mem]
    [blaze.db.kv.mem-spec]
    [blaze.fhir.hash :as hash]
@@ -161,3 +163,115 @@
 
       (testing "counts all resources with the given value"
         (is (= 2 (sp-vr/estimated-scan-size kv-store c-hash tid (patient-ref "xa"))))))))
+
+(def ^:private long-id
+  "An id of 50 characters. Its size byte is the character 2."
+  (str (apply str (repeat 49 \b)) "1"))
+
+(def ^:private prescan-id-gen
+  "Generates ids from a small set, including ids continuing `long-id` with the
+  character of its size byte, and random ids."
+  (gen/one-of [(gen/elements ["0" "1" "a" long-id (str long-id "2")
+                              (str long-id "2a")])
+               (s/gen :blaze.resource/id)]))
+
+(def ^:private prescan-value-gen
+  "Generates values from a small set of hashes and literal references."
+  (gen/one-of [(gen/fmap #(codec/v-hash (str %)) (gen/choose 0 15))
+               (gen/fmap patient-ref (gen/elements ["0" "1" "a" "00"]))]))
+
+(def ^:private prescan-entries-gen
+  (gen/vector (gen/tuple prescan-value-gen prescan-id-gen
+                         (s/gen :blaze.resource/hash))))
+
+(defn- put-entries! [kv-store c-hash tid entries]
+  (when (seq entries)
+    (kv/put! kv-store (mapv (fn [[value id hash]]
+                              (sp-vr/index-entry c-hash tid value id hash))
+                            entries))))
+
+(defn- sorted-distinct [values]
+  (vec (sort (distinct values))))
+
+(defn- scanned-values
+  "Returns the sorted distinct `values` whose scans with `scan` return index
+  handles."
+  [scan values]
+  (filterv (comp not coll/empty? scan) (sorted-distinct values)))
+
+(defn- seek-bound
+  "Returns the maximum number of seeks of a prescan of `values` over the
+  `entries`: two per requested value with entries, one per other value with
+  entries and one more."
+  [entries values]
+  (let [entry-values (set (map first entries))
+        requested (set values)]
+    (+ (* 2 (count (filter entry-values requested)))
+       (count (remove requested entry-values))
+       1)))
+
+(deftest present-values-test
+  (let [c-hash (codec/c-hash "code")
+        tid (codec/tid "Observation")]
+    (testing "returns the sorted distinct values whose scans return index handles"
+      (satisfies-prop 100
+        (prop/for-all [entries prescan-entries-gen
+                       other-entries prescan-entries-gen
+                       values (gen/vector-distinct prescan-value-gen {:min-elements 1 :max-elements 20})
+                       start-id prescan-id-gen
+                       start-hash (s/gen :blaze.resource/hash)]
+          (with-system [{kv-store ::kv/mem} config]
+            (put-entries! kv-store c-hash tid entries)
+            ;; entries of the types before and after the scanned one
+            (put-entries! kv-store c-hash (dec tid) other-entries)
+            (put-entries! kv-store c-hash (inc tid) other-entries)
+            (with-open [snapshot (kv/new-snapshot kv-store)]
+              (and (= (scanned-values
+                       #(sp-vr/index-handles-full-value snapshot c-hash tid %)
+                       values)
+                      (sp-vr/present-values snapshot c-hash tid values))
+                   (= (scanned-values
+                       #(sp-vr/index-handles-full-value snapshot c-hash tid %
+                                                        start-id start-hash)
+                       values)
+                      (sp-vr/present-values snapshot c-hash tid values
+                                            start-id))))))))
+
+    (testing "uses one iterator and a number of seeks bounded by the values with entries"
+      (satisfies-prop 100
+        (prop/for-all [entries prescan-entries-gen
+                       values (gen/vector-distinct prescan-value-gen {:min-elements 1 :max-elements 20})
+                       start-id prescan-id-gen]
+          (with-system [{kv-store ::kv/mem} config]
+            (put-entries! kv-store c-hash tid entries)
+            (with-open [snapshot (kv/new-snapshot kv-store)]
+              (let [counts-1 (atom {})
+                    counts-2 (atom {})
+                    bound (seek-bound entries values)]
+                (sp-vr/present-values (kv-tu/counting-snapshot snapshot counts-1)
+                                      c-hash tid values)
+                (sp-vr/present-values (kv-tu/counting-snapshot snapshot counts-2)
+                                      c-hash tid values start-id)
+                (and (= 1 (get-in @counts-1 [:search-param-value-index :iterators]))
+                     (<= (get-in @counts-1 [:search-param-value-index :seeks]) bound)
+                     (= 1 (get-in @counts-2 [:search-param-value-index :iterators]))
+                     (<= (get-in @counts-2 [:search-param-value-index :seeks]) bound))))))))
+
+    (testing "skips many values without entries"
+      (with-system [{kv-store ::kv/mem} config]
+        (let [hash #blaze/hash"C9ADE22457D5AD750735B6B166E3CE8D6878D09B64C2C2868DCB6DE4C9EFBD4F"
+              values (mapv #(codec/v-hash (str "code-" %)) (range 10000))]
+          (put-entries! kv-store c-hash tid [[(values 4711) "0" hash]
+                                             [(values 815) "1" hash]])
+          (with-open [snapshot (kv/new-snapshot kv-store)]
+            (let [counts (atom {})]
+              (is (= (sorted-distinct [(values 4711) (values 815)])
+                     (sp-vr/present-values
+                      (kv-tu/counting-snapshot snapshot counts) c-hash tid
+                      values)))
+              (is (= 1 (get-in @counts [:search-param-value-index :iterators])))
+              (is (<= (get-in @counts [:search-param-value-index :seeks]) 5)))
+
+            (testing "with start id"
+              (is (= [(values 815)]
+                     (sp-vr/present-values snapshot c-hash tid values "1"))))))))))

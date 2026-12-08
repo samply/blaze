@@ -299,6 +299,30 @@ calc-print-stats() {
   }'
 }
 
+# Prints the total of the search bundle read from stdin. Prints the response to
+# stderr and fails if it has no total, like the OperationOutcome of a failed
+# search, so that a test doesn't continue with a wrong count.
+search-total() {
+  local response total
+  response="$(cat)"
+  total="$(jq -r '.total // empty' <<< "$response" 2>/dev/null || true)"
+  if [[ ! "$total" =~ ^[0-9]+$ ]]; then
+    echo "🆘 the search returned no total but:" >&2
+    echo "${response:0:4000}" >&2
+    exit 1
+  fi
+  echo "$total"
+}
+
+# Prints the error output of blazectl in the file given as first argument and
+# fails, because blazectl failed.
+blazectl-failed() {
+  echo "🆘 blazectl failed:"
+  cat "$1"
+  rm "$1"
+  exit 1
+}
+
 count-resources-raw() {
   local base="$1"
   local resource_type="$2"
@@ -307,13 +331,13 @@ count-resources-raw() {
   times_file="$(mktemp)"
 
   local count
-  count=$(curl -s "$base/$resource_type?$search_params&_summary=count" | jq .total)
+  count=$(curl -sS "$base/$resource_type?$search_params&_summary=count" | search-total)
 
   # the first run is the warmup which isn't taken for the statistics
   local i repeats
   repeats="$(repeats 3)"
   for ((i = 0; i <= repeats; i++)); do
-    curl -s "$base/$resource_type?$search_params&_summary=count" -o /dev/null -w '%{time_total}\n' >> "$times_file"
+    curl -sSf "$base/$resource_type?$search_params&_summary=count" -o /dev/null -w '%{time_total}\n' >> "$times_file"
     start-profiling-after-warmup "$i"
   done
 
@@ -330,13 +354,13 @@ count-resources-raw-post() {
   local url="$base/$resource_type/_search?_summary=count"
 
   local count
-  count=$(curl -s -d @<(echo -n "$search_params") "$url" | jq .total)
+  count=$(curl -sS -d @<(echo -n "$search_params") "$url" | search-total)
 
   # the first run is the warmup which isn't taken for the statistics
   local i repeats
   repeats="$(repeats 3)"
   for ((i = 0; i <= repeats; i++)); do
-    curl -s -d @<(echo -n "$search_params") "$url" -o /dev/null -w '%{time_total}\n' >> "$times_file"
+    curl -sSf -d @<(echo -n "$search_params") "$url" -o /dev/null -w '%{time_total}\n' >> "$times_file"
     start-profiling-after-warmup "$i"
   done
 
@@ -354,7 +378,7 @@ download-resources-raw() {
   require-blazectl
 
   local count
-  count=$(curl -s "$base/$resource_type?$search_params&_summary=count" | jq .total)
+  count=$(curl -sS "$base/$resource_type?$search_params&_summary=count" | search-total)
 
   # the time keyword of bash appends the elapsed seconds to the times file, so
   # that no external time command is needed
@@ -364,8 +388,12 @@ download-resources-raw() {
   local i repeats
   repeats="$(repeats 3)"
   for ((i = 0; i <= repeats; i++)); do
-    local download_count
-    download_count=$({ time blazectl download --server "$base" "$resource_type" -q "$search_params&_count=1000" 2>/dev/null | wc -l | xargs; } 2>> "$times_file")
+    local download_count error_file
+    error_file="$(mktemp)"
+    if ! download_count=$({ time blazectl download --server "$base" "$resource_type" -q "$search_params&_count=1000" 2> "$error_file" | wc -l | xargs; } 2>> "$times_file"); then
+      blazectl-failed "$error_file"
+    fi
+    rm "$error_file"
 
     if [ "$count" != "$download_count" ]; then
       echo "🆘 the number of downloaded resources ($download_count) doesn't match the count of $count"
@@ -388,7 +416,7 @@ download-resources-raw-post() {
   require-blazectl
 
   local count
-  count=$(curl -s -d @<(echo -n "$search_params") "$base/$resource_type/_search?_summary=count" | jq .total)
+  count=$(curl -sS -d @<(echo -n "$search_params") "$base/$resource_type/_search?_summary=count" | search-total)
 
   # the time keyword of bash appends the elapsed seconds to the times file, so
   # that no external time command is needed
@@ -398,8 +426,12 @@ download-resources-raw-post() {
   local i repeats
   repeats="$(repeats 3)"
   for ((i = 0; i <= repeats; i++)); do
-    local download_count
-    download_count=$({ time blazectl download --server "$base" "$resource_type" -p -q @<(echo -n "$search_params&_count=1000") 2>/dev/null | wc -l | xargs; } 2>> "$times_file")
+    local download_count error_file
+    error_file="$(mktemp)"
+    if ! download_count=$({ time blazectl download --server "$base" "$resource_type" -p -q @<(echo -n "$search_params&_count=1000") 2> "$error_file" | wc -l | xargs; } 2>> "$times_file"); then
+      blazectl-failed "$error_file"
+    fi
+    rm "$error_file"
 
     if [ "$count" != "$download_count" ]; then
       echo "🆘 the number of downloaded resources ($download_count) doesn't match the count of $count"
