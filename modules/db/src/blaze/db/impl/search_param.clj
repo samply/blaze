@@ -17,6 +17,7 @@
    [blaze.db.impl.search-param.quantity]
    [blaze.db.impl.search-param.string]
    [blaze.db.impl.search-param.token]
+   [blaze.db.impl.search-param.util :as u]
    [blaze.fhir-path :as fhir-path]
    [blaze.fhir.spec.references :as fsr]
    [blaze.util :refer [str]]
@@ -35,13 +36,15 @@
 (defn compile-values
   "Compiles `values` according to `search-param`.
 
-  Returns a vector of compiled values or an anomaly. The message of the
-  anomaly names the search param as sent by the client, including its
-  modifier."
+  Returns a vector of compiled values without duplicates, in the order of
+  their first occurrence, or an anomaly. Different values can compile to the
+  same value. The message of the anomaly names the search param as sent by the
+  client, including its modifier."
   [search-param modifier values]
   (let [compiled-values (transduce
                          (comp (map #(p/-compile-value search-param modifier %))
-                               (halt-when ba/anomaly?))
+                               (halt-when ba/anomaly?)
+                               u/distinct)
                          conj values)]
     (cond-> compiled-values
       (::anom/message compiled-values)

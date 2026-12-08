@@ -5880,7 +5880,11 @@
         (testing "duplicate values have no effect (#293)"
           (given-type-query db "Condition" [["code" "C71.4" "C71.4"]]
             count := 1
-            [0 :id] := "id-0")))
+            [0 :id] := "id-0"))
+
+        (testing "the query clauses keep duplicate values"
+          (let [clauses [["code" "C71.4" "C71.4"]]]
+            (is (= clauses (d/query-clauses (d/compile-type-query node "Condition" clauses)))))))
 
       (testing "onset-age"
         (given-type-query db "Condition" [["onset-age" "63"]]

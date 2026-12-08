@@ -36,6 +36,10 @@
   :args (s/cat :rf ifn?)
   :ret ifn?)
 
+(s/fdef u/distinct
+  :args (s/cat :rf ifn?)
+  :ret ifn?)
+
 (s/fdef u/per-value-index-handles
   :args (s/alt :without-start-id (s/cat :index-handles ifn?
                                         :compiled-values (s/coll-of some? :min-count 1))

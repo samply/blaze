@@ -165,6 +165,18 @@
                  (svi/single-version-id id-1 hash)])
                id-0))))))
 
+(deftest distinct-test
+  (testing "empty input"
+    (is (empty? (into [] u/distinct []))))
+
+  (testing "only the first one of equal inputs is kept, in order"
+    (is (= [1 0 2] (into [] u/distinct [1 0 1 2 0]))))
+
+  (testing "each reduction starts with no inputs seen"
+    (let [coll (coll/eduction u/distinct [0 0])]
+      (is (= [0] (into [] coll)))
+      (is (= [0] (into [] coll))))))
+
 (deftest distinct-by-id-test
   (testing "empty input"
     (is (empty? (into [] u/distinct-by-id []))))

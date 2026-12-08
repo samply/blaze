@@ -120,6 +120,17 @@
         :lower-bound := (codec-date/encode-lower-bound #system/date-time"2020-10-30")
         :upper-bound := (codec-date/encode-upper-bound #system/date-time"2020-10-30")))
 
+    (testing "duplicates are removed, keeping the order"
+      (let [search-param (sr/get search-param-registry "code" "Observation")]
+        (is (= [(codec/v-hash "a") (codec/v-hash "b")]
+               (search-param/compile-values search-param nil ["a" "b" "a" "b"])))))
+
+    (testing "different values compiling to the same value are removed"
+      (given (search-param/compile-values
+              (sr/get search-param-registry "url" "ValueSet") nil
+              ["url-151610|1" "url-151610|2"])
+        count := 1))
+
     (testing "error message names the search param"
       (given (search-param/compile-values
               (birthdate search-param-registry) nil ["a"])
