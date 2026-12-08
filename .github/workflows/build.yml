@@ -1038,11 +1038,15 @@ jobs:
         CHECK_JSONSCHEMA_VERSION: 0.39.0
       run: .github/scripts/check-vex-document.sh "$VEX_DOCUMENT"
 
+    - name: Install Cosign
+      uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+    # The IP allow list of the aquasecurity org blocks the checksum lookup of
+    # Renovate, so the archive is verified by its Sigstore signature instead.
     - name: Install Trivy
       env:
-        # renovate: datasource=github-release-attachments depName=aquasecurity/trivy
+        # renovate: datasource=github-releases depName=aquasecurity/trivy
         TRIVY_VERSION: v0.76.2
-        TRIVY_CHECKSUM: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
       run: .github/scripts/install-trivy.sh
 
     - name: Install Grype

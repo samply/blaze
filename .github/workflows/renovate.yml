@@ -51,11 +51,13 @@ jobs:
         RENOVATE_REPOSITORIES: ${{ github.repository }}
         RENOVATE_BASE_BRANCHES: ${{ github.head_ref || github.ref_name }}
         RENOVATE_USE_BASE_BRANCH_CONFIG: merge
-        # The aquasecurity org enforces a GitHub IP allow list that blocks
-        # API lookups authenticated with the Actions GITHUB_TOKEN, so the
+        # The aquasecurity org enforces a GitHub IP allow list. GitHub applies
+        # it to API requests of GitHub Apps installed on other orgs, so the
         # trivy and trivy-action lookups always fail here with no-result. The
-        # hosted Renovate app is unaffected and keeps updating them; skip them
-        # in the dry run to avoid spurious package lookup failure warnings.
+        # hosted Renovate app gets the same 403 for some requests, e.g. the
+        # checksum lookup of release attachments, but still finds new
+        # versions. Skip both in the dry run to avoid spurious package lookup
+        # failure warnings.
         RENOVATE_IGNORE_DEPS: "[\"aquasecurity/trivy\",\"aquasecurity/trivy-action\"]"
         # info (the default) logs the updates Renovate would create; debug floods
         # the log with per-dependency lookup detail.
