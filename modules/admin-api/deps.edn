@@ -38,7 +38,7 @@
   {:local/root "../spec"}
 
   ca.uhn.hapi.fhir/hapi-fhir-base
-  {:mvn/version "8.12.1"
+  {:mvn/version "9.0.0"
    :exclusions
    [com.google.code.findbugs/jsr305
     io.opentelemetry.instrumentation/opentelemetry-instrumentation-annotations]}
