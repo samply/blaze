@@ -127,16 +127,6 @@ public final class DateDate implements Date, Comparable<DateDate> {
         return new DateDate(year, month, dom);
     }
 
-    static DateDate parse(String text) {
-        try {
-            return of(Integer.parseInt(text.substring(0, 4)),
-                    Integer.parseInt(text.substring(5, 7)),
-                    Integer.parseInt(text.substring(8, 10)));
-        } catch (NumberFormatException e) {
-            throw new DateTimeException("Invalid date component: " + e.getMessage());
-        }
-    }
-
     public static DateDate fromLocalDate(LocalDate date) {
         return of(date.getYear(), date.getMonthValue(), date.getDayOfMonth());
     }
