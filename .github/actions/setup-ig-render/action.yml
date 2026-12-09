@@ -43,6 +43,6 @@ runs:
       shell: bash
       env:
         # renovate: datasource=github-release-attachments depName=HL7/fhir-ig-publisher
-        IG_PUBLISHER_VERSION: 3.0.9
-        IG_PUBLISHER_CHECKSUM: 4f111b071ae3045c041b01f2da0444df80d7784285c3848584db5acf04e7abb0
+        IG_PUBLISHER_VERSION: 3.0.10
+        IG_PUBLISHER_CHECKSUM: 885db645b8826a2598c8992712ed6b0763abf346a34567b8678dee8fc74c631e
       run: .github/scripts/install-ig-publisher.sh
