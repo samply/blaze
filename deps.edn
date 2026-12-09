@@ -134,7 +134,7 @@
     {:mvn/version "0.64.1"}
 
     refactor-nrepl/refactor-nrepl
-    {:mvn/version "3.14.0"}
+    {:mvn/version "3.16.0"}
 
     mx.cider/sayid
     {:mvn/version "0.8.0"}}
