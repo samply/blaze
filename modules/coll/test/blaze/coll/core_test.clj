@@ -3,14 +3,13 @@
    [blaze.coll.core :as coll :refer [with-open-coll]]
    [blaze.coll.core-spec]
    [blaze.test-util :as tu :refer [satisfies-prop]]
-   [clojure.set :as set]
    [clojure.spec.test.alpha :as st]
    [clojure.test :as test :refer [are deftest is testing]]
    [clojure.test.check.generators :as gen]
    [clojure.test.check.properties :as prop])
   (:import
    [java.lang AutoCloseable]
-   [java.util Collection Iterator NoSuchElementException]))
+   [java.util Collection]))
 
 (set! *warn-on-reflection* true)
 (st/instrument)
@@ -77,14 +76,6 @@
       ([result input]
        (rf result input)))))
 
-(defn- throwing-completion []
-  (fn [rf]
-    (fn
-      ([_]
-       (throw (Exception. "completion failed")))
-      ([result input]
-       (rf result input)))))
-
 (deftest eduction-test
   (testing "eductions are sequential"
     (is (sequential? (coll/eduction identity [1]))))
@@ -98,86 +89,20 @@
   (testing "eductions can be counted by reducing them"
     (is (= 2 (coll/count-reducible (coll/eduction identity [1 2])))))
 
-  (testing "eductions can be converted into a sequence"
-    (is (= nil (seq (coll/eduction (map inc) []))))
-    (is (= [2] (seq (coll/eduction (map inc) [1]))))
-    (is (= [2 3] (seq (coll/eduction (map inc) [1 2])))))
+  (testing "eductions with transducers can be reduced"
+    (is (= [1 3] (into [] (coll/eduction (filter odd?) [1 2 3 4]))))
+    (is (= [0 0 1] (into [] (coll/eduction (mapcat range) [1 2]))))
+    (is (= [1] (into [] (coll/eduction (take-while odd?) [1 2])))))
 
-  (testing "filter works with sequence"
-    (is (= [1] (seq (coll/eduction (filter odd?) [1]))))
-    (is (= nil (seq (coll/eduction (filter odd?) [2]))))
-    (is (= [1 3] (seq (coll/eduction (filter odd?) [1 2 3 4]))))
-    (is (= [2 4] (seq (coll/eduction (filter even?) [1 2 3 4])))))
-
-  (testing "mapcat works with sequence"
-    (is (= [0 0 1] (seq (coll/eduction (mapcat range) [1 2])))))
-
-  (testing "halt-when works with sequence"
-    (is (= nil (seq (coll/eduction (halt-when odd?) [1 2]))))
-    (is (= [1] (seq (coll/eduction (halt-when even?) [1 2])))))
-
-  (testing "iterators can be closed"
-    (let [closed (volatile! false)]
-      (->> (reify Iterable
-             (iterator [_]
-               (reify Iterator AutoCloseable
-                 (close [_] (vreset! closed true)))))
-           ^Iterable (coll/eduction identity)
-           ^AutoCloseable (.iterator)
-           (.close))
-      (is @closed)))
-
-  (testing "closing an unfinished iterator completes the transducer"
-    (let [completions (volatile! 0)
-          iter (.iterator ^Iterable (coll/eduction (counting-completions completions) [1 2]))]
-      (is (= 1 (.next ^Iterator iter)))
-      (.close ^AutoCloseable iter)
-      (is (= 1 @completions))))
-
-  (testing "closing an unconsumed iterator completes the transducer"
+  (testing "reducing an eduction completes the transducer once"
     (let [completions (volatile! 0)]
-      (.close ^AutoCloseable (.iterator ^Iterable (coll/eduction (counting-completions completions) [1 2])))
+      (is (= [1] (into [] (coll/eduction (comp (counting-completions completions)
+                                               (take 1))
+                                         [1 2]))))
       (is (= 1 @completions))))
 
-  (testing "closing a finished iterator doesn't complete the transducer again"
-    (let [completions (volatile! 0)
-          iter (.iterator ^Iterable (coll/eduction (counting-completions completions) [1]))]
-      (is (= 1 (.next ^Iterator iter)))
-      (is (false? (.hasNext ^Iterator iter)))
-      (.close ^AutoCloseable iter)
-      (is (= 1 @completions))))
-
-  (testing "closing an iterator doesn't complete the transducer again if the completion threw on exhaustion"
-    (let [completions (volatile! 0)
-          iter (.iterator ^Iterable (coll/eduction (comp (counting-completions completions)
-                                                         (throwing-completion))
-                                                   []))]
-      (is (thrown? Exception (.hasNext ^Iterator iter)))
-      (.close ^AutoCloseable iter)
-      (is (= 1 @completions))))
-
-  (testing "closing an iterator doesn't complete the transducer again if the completion threw on reduced"
-    (let [completions (volatile! 0)
-          iter (.iterator ^Iterable (coll/eduction (comp (counting-completions completions)
-                                                         (take 1)
-                                                         (throwing-completion))
-                                                   [1 2]))]
-      (is (thrown? Exception (.hasNext ^Iterator iter)))
-      (.close ^AutoCloseable iter)
-      (is (= 1 @completions))))
-
-  (testing "closing an iterator closes the source iterator even if the completion throws"
-    (let [closed (volatile! false)]
-      (is (thrown? Exception
-                   (->> (reify Iterable
-                          (iterator [_]
-                            (reify Iterator AutoCloseable
-                              (hasNext [_] false)
-                              (close [_] (vreset! closed true)))))
-                        ^Iterable (coll/eduction (throwing-completion))
-                        ^AutoCloseable (.iterator)
-                        (.close))))
-      (is @closed))))
+  (testing "eductions aren't iterable"
+    (is (not (instance? Iterable (coll/eduction identity [1]))))))
 
 (defn- chunks
   "Returns the chunks of `xs` with size `n` converted into vectors."
@@ -230,22 +155,11 @@
     (is (= 2 (count (chunk-of [1 2]))))
     (is (= 2 (coll/count (chunk-of [1 2])))))
 
-  (testing "chunks can be converted into a sequence"
-    (is (= [1 2] (seq (chunk-of [1 2])))))
-
   (testing "chunks can't be mutated"
-    (is (not (instance? Collection (chunk-of [1]))))
+    (is (not (instance? Collection (chunk-of [1])))))
 
-    (testing "through their iterator"
-      (let [iter (.iterator ^Iterable (chunk-of [1]))]
-        (.next iter)
-        (is (thrown? UnsupportedOperationException (.remove iter))))))
-
-  (testing "iterating past the end throws"
-    (let [iter (.iterator ^Iterable (chunk-of [1]))]
-      (.next iter)
-      (is (false? (.hasNext iter)))
-      (is (thrown? NoSuchElementException (.next iter))))))
+  (testing "chunks aren't iterable"
+    (is (not (instance? Iterable (chunk-of [1]))))))
 
 (defn- counting-filter
   "Returns a filter transducer that counts its instantiations and completions."
@@ -341,139 +255,3 @@
     (is (= 10 (coll/count-reducible coll)))
     (is (= (range 1 11) (vec coll)))
     (is (true? @state))))
-
-(def ^:private merge-first
-  (fn [x _] x))
-
-(def ^:private merge-second
-  (fn [_ x] x))
-
-(def ^:private merge-generator
-  (gen/one-of [(gen/return merge-first) (gen/return merge-second)]))
-
-(deftest intersection-test
-  (testing "two collections"
-    (are [c1 c2 r] (= r (vec (coll/intersection compare merge-first (sort c1) (sort c2))))
-      [] [] []
-      [1] [] []
-      [] [1] []
-      [1] [1] [1]
-      [1 2] [1 2] [1 2]
-      [1] [1 2] [1]
-      [1 2] [1] [1]
-      [1 2 3] [2 4 5] [2])
-
-    (testing "isn't counted, because counting isn't constant-time"
-      (is (not (counted? (coll/intersection compare merge-first [1 2] [2 3])))))
-
-    (testing "counting by reducing"
-      (is (= 1 (coll/count-reducible (coll/intersection compare merge-first [1 2] [2 3])))))
-
-    (testing "stopping early completes the transducers of eductions"
-      (let [completions (volatile! 0)
-            xf (counting-completions completions)]
-        (is (= 1 (coll/first (coll/intersection compare merge-first
-                                                (coll/eduction xf [1 2])
-                                                (coll/eduction xf [1 2])))))
-        (is (= 2 @completions))))
-
-    (testing "mergeable items"
-      (are [c1 c2 r] (= r (coll/intersection
-                           (fn [[n1] [n2]] (compare n1 n2))
-                           (fn [[n ks1] [_ ks2]] [n (into ks1 ks2)])
-                           c1 c2))
-        [[1 [:a]]] [[1 [:b]]] [[1 [:a :b]]]
-        [[1 [:a]]] [[2 [:b]]] []
-        [[1 [:a]] [2 [:b]]] [[1 [:c]] [2 [:d]]] [[1 [:a :c]] [2 [:b :d]]]
-        [[1 [:a]] [2 [:b]]] [[1 [:c]]] [[1 [:a :c]]]))
-
-    (satisfies-prop 1000
-      (prop/for-all [c1 (gen/vector gen/small-integer)
-                     c2 (gen/vector gen/small-integer)
-                     merge merge-generator]
-        (let [res (vec (coll/intersection compare merge (sort c1) (sort c2)))]
-          (and (= res (sort res))
-               (every? (set c1) res)
-               (every? (set c2) res))))))
-
-  (testing "three collections"
-    (satisfies-prop 1000
-      (prop/for-all [c1 (gen/vector gen/small-integer)
-                     c2 (gen/vector gen/small-integer)
-                     c3 (gen/vector gen/small-integer)
-                     merge merge-generator]
-        (let [res (vec (coll/intersection compare merge (sort c1) (sort c2) (sort c3)))]
-          (and (= res (sort res))
-               (every? (set c1) res)
-               (every? (set c2) res)
-               (every? (set c3) res))))))
-
-  (testing "many collections"
-    (satisfies-prop 1000
-      (prop/for-all [colls (gen/vector (gen/vector gen/small-integer) 2 100)
-                     merge merge-generator]
-        (let [res (vec (apply coll/intersection compare merge (map sort colls)))]
-          (and (= res (sort res))
-               (= (set res) (apply set/intersection (map set colls)))))))))
-
-(deftest union-test
-  (testing "two collections"
-    (are [c1 c2 r] (= r (vec (coll/union compare merge-first (sort c1) (sort c2))))
-      [] [] []
-      [1] [] [1]
-      [] [1] [1]
-      [1] [1] [1]
-      [1 2] [1 2] [1 2]
-      [1] [1 2] [1 2]
-      [1 2] [1] [1 2]
-      [1 2 3] [2 4 5] [1 2 3 4 5])
-
-    (testing "isn't counted, because counting isn't constant-time"
-      (is (not (counted? (coll/union compare merge-first [1 2] [2 3])))))
-
-    (testing "counting by reducing"
-      (is (= 3 (coll/count-reducible (coll/union compare merge-first [1 2] [2 3])))))
-
-    (testing "stopping early completes the transducers of eductions"
-      (let [completions (volatile! 0)
-            xf (counting-completions completions)]
-        (is (= 1 (coll/first (coll/union compare merge-first
-                                         (coll/eduction xf [1 2])
-                                         (coll/eduction xf [1 2])))))
-        (is (= 2 @completions))))
-
-    (testing "mergeable items"
-      (are [c1 c2 r] (= r (coll/union
-                           (fn [[n1] [n2]] (compare n1 n2))
-                           (fn [[n ks1] [_ ks2]] [n (into ks1 ks2)])
-                           c1 c2))
-        [[1 [:a]]] [[1 [:b]]] [[1 [:a :b]]]
-        [[1 [:a]]] [[2 [:b]]] [[1 [:a]] [2 [:b]]]
-        [[1 [:a]] [2 [:b]]] [[1 [:c]] [2 [:d]]] [[1 [:a :c]] [2 [:b :d]]]
-        [[1 [:a]] [2 [:b]]] [[1 [:c]]] [[1 [:a :c]] [2 [:b]]]))
-
-    (satisfies-prop 1000
-      (prop/for-all [c1 (gen/vector gen/small-integer)
-                     c2 (gen/vector gen/small-integer)
-                     merge merge-generator]
-        (let [res (vec (coll/union compare merge (sort c1) (sort c2)))]
-          (and (= res (sort res))
-               (= (set res) (set/union (set c1) (set c2))))))))
-
-  (testing "three collections"
-    (satisfies-prop 1000
-      (prop/for-all [c1 (gen/vector gen/small-integer)
-                     c2 (gen/vector gen/small-integer)
-                     c3 (gen/vector gen/small-integer)
-                     merge merge-generator]
-        (let [res (vec (coll/union compare merge (sort c1) (sort c2) (sort c3)))]
-          (and (= res (sort res))
-               (= (set res) (set/union (set c1) (set c2) (set c3))))))))
-
-  (testing "many collections"
-    (satisfies-prop 1000
-      (prop/for-all [colls (gen/vector (gen/vector gen/small-integer) 2 100)
-                     merge merge-generator]
-        (let [res (vec (apply coll/union compare merge (map sort colls)))]
-          (and (= res (sort res))
-               (= (set res) (apply set/union (map set colls)))))))))

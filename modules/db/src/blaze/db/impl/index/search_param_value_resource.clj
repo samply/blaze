@@ -5,6 +5,7 @@
    [blaze.byte-string-builder :as bsb]
    [blaze.db.impl.bytes :as bytes]
    [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.cursor :as cursor]
    [blaze.db.impl.index.prescan :as prescan]
    [blaze.db.impl.iterators :as i]
    [blaze.db.kv :as kv]
@@ -55,12 +56,14 @@
   ([c-hash tid value id hash]
    (bsb/build (key-builder c-hash tid value id hash))))
 
-(defn- encode-seek-key-full-value [c-hash tid value]
+(defn- encode-seek-key-full-value-builder [c-hash tid value]
   (-> (bsb/allocate (inc (key-size value)))
       (bsb/put-int! c-hash)
       (bsb/put-int! tid)
-      (bsb/put-null-terminated-byte-string! value)
-      bsb/build))
+      (bsb/put-null-terminated-byte-string! value)))
+
+(defn- encode-seek-key-full-value [c-hash tid value]
+  (bsb/build (encode-seek-key-full-value-builder c-hash tid value)))
 
 (def ^:private max-hash-prefix
   #blaze/byte-string"FFFFFFFF")
@@ -134,59 +137,40 @@
   the SearchParamValueResource index."
   (fn [rf] (ByIdGrouper/ofSearchParamValueResourceKeys rf)))
 
-(defn- index-handles*
-  ([snapshot prefix-length seek-key]
-   (i/prefix-keys-xf
-    snapshot
-    :search-param-value-index
-    by-id-grouper
-    (+ base-key-size (long prefix-length))
-    seek-key))
-  ([snapshot prefix-length seek-key other-seek-key]
-   (i/prefix-keys-xf
-    snapshot
-    :search-param-value-index
-    by-id-grouper
-    (+ base-key-size (long prefix-length))
-    seek-key
-    other-seek-key)))
-
-(defn without-hash-prefix
-  "Returns `key` without the hash prefix it ends with."
-  [key]
-  (bs/subs key 0 (- (bs/size key) hash/prefix-size)))
-
 (defn index-handles
   "Returns a reducible collection of index handles from keys starting at
   `start-value` and ending when `prefix-length` bytes of `start-value` is no
   longer a prefix of the values processed."
   [snapshot c-hash tid prefix-length start-value]
-  (let [seek-key (encode-seek-key c-hash tid start-value)]
-    (index-handles* snapshot prefix-length seek-key)))
+  (i/prefix-keys-xf
+   snapshot
+   :search-param-value-index
+   by-id-grouper
+   (+ base-key-size (long prefix-length))
+   (encode-seek-key c-hash tid start-value)))
 
 (defn index-handles-full-value
-  "Returns a reducible collection of index handles from keys with `value`,
-  starting at the version with `start-id` and `start-hash` (optional), and
-  ending when `value` is no longer present.
+  "Returns a cursor collection of the index handles of the resources of type
+  `tid` with `value`, ordered by id, starting at `start-id` (optional).
 
-  Starts at the key of the version if it exists and at the first key of
-  `start-id` otherwise. The keys of an id that continues `start-id` with the
-  character of its size byte can sort between that size byte and the hash
-  prefix. Without the key of the version, they come after it in id order."
-  ([snapshot c-hash tid value]
-   (let [seek-key (encode-seek-key-full-value c-hash tid value)]
-     (index-handles* snapshot (inc (bs/size value)) seek-key)))
-  ([snapshot c-hash tid value start-id start-hash]
-   (let [seek-key (encode-seek-key c-hash tid value start-id start-hash)]
-     (index-handles* snapshot (inc (bs/size value)) seek-key
-                     (without-hash-prefix seek-key)))))
+  Returns the ids in id order also where their keys aren't (#4791). Looks up
+  resource handles in `db` for that (see `blaze.db.impl.cursor/value-range-coll`)."
+  ([db c-hash tid value]
+   (cursor/value-range-coll
+    db tid :search-param-value-index
+    (bsb/to-bytes (encode-seek-key-full-value-builder c-hash tid value))))
+  ([db c-hash tid value start-id]
+   (cursor/value-range-coll
+    db tid :search-param-value-index
+    (bsb/to-bytes (encode-seek-key-full-value-builder c-hash tid value))
+    start-id)))
 
 (defn present-values
   "Returns the sorted, distinct values of `values` having keys of `c-hash` and
-  `tid`, at or after the keys of the resource with `start-id` (optional).
+  `tid`, at or after the keys of `start-id` (optional).
 
-  These are the values whose scans with `index-handles-full-value` return index
-  handles. Uses a single iterator."
+  These are the values whose leaves of `index-handles-full-value` can return
+  index handles. Uses a single iterator."
   ([snapshot c-hash tid values]
    (prescan/present-values snapshot :search-param-value-index
                            (encode-seek-key c-hash tid) values))

@@ -187,10 +187,10 @@
   `deletes` can also hold resources already deleted before, which they do if
   their deletes check references."
   {:arglists '([db reference [source-type source-tid c-hash] deletes])}
-  [{:keys [snapshot] :as db} reference [source-type source-tid c-hash]
+  [db reference [source-type source-tid c-hash]
    deletes]
   (let [shards (get deletes source-type)]
     (coll/eduction
      (cond->> (comp (u/resource-handle-xf db source-tid) (remove rh/deleted?))
        shards (comp (deleted-xf shards)))
-     (sp-vr/index-handles-full-value snapshot c-hash source-tid reference))))
+     (sp-vr/index-handles-full-value db c-hash source-tid reference))))

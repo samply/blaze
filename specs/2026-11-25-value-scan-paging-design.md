@@ -2,6 +2,7 @@
 
 - Start Date: 2026-11-25
 - Status: Accepted
+- Updated By: [Cursors Inside the Collections of Ordered Index Handles](2026-12-09-index-handle-cursors-design.md) in "Interface"
 - Issues: #4778, #4491, #4495, #4782, #4784, #4792, #4803
 
 ## Summary

@@ -3,6 +3,7 @@
    [blaze.anomaly :as ba :refer [when-ok]]
    [blaze.coll.core :as coll]
    [blaze.db.api :as d]
+   [blaze.db.impl.cursor :as cursor]
    [blaze.db.impl.index.index-handle :as ih]
    [blaze.db.impl.index.resource-as-of :as rao]
    [blaze.db.impl.protocols :as p]
@@ -145,16 +146,12 @@
     true)
 
   (-ordered-index-handles [search-param db tid modifier compiled-values]
-    (if (= 1 (count compiled-values))
-      (p/-index-handles search-param db tid modifier compiled-values)
-      (let [index-handles #(p/-index-handles search-param db tid modifier [%])]
-        (u/union-index-handles (map index-handles compiled-values)))))
+    (cursor/type-list-coll
+     db tid (p/-matcher search-param db modifier compiled-values)))
 
   (-ordered-index-handles [search-param db tid modifier compiled-values start-id]
-    (if (= 1 (count compiled-values))
-      (p/-index-handles search-param db tid modifier compiled-values start-id)
-      (let [index-handles #(p/-index-handles search-param db tid modifier [%] start-id)]
-        (u/union-index-handles (map index-handles compiled-values)))))
+    (cursor/type-list-coll
+     db tid (p/-matcher search-param db modifier compiled-values) start-id))
 
   (-index-handles [search-param db tid modifier compiled-values]
     (u/per-value-index-handles

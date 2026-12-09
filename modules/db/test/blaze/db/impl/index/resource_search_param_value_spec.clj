@@ -72,3 +72,11 @@
                                                :value byte-string?)))
                (fn [{{:keys [prefix-length value] :as start-value} :start-value}]
                  (or (nil? start-value) (<= prefix-length (bs/size value))))))
+
+(s/fdef r-sp-v/key-prefix
+  :args (s/cat :tid :blaze.db/tid
+               :id :blaze.resource/id
+               :hash-prefix int?
+               :c-hash :blaze.db/c-hash
+               :value byte-string?)
+  :ret bytes?)

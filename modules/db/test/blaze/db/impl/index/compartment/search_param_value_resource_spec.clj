@@ -4,27 +4,25 @@
    [blaze.byte-string :refer [byte-string?]]
    [blaze.byte-string-spec]
    [blaze.coll.core-spec]
-   [blaze.coll.spec :as cs]
    [blaze.db.impl.codec-spec]
-   [blaze.db.impl.index :as-alias index]
+   [blaze.db.impl.cursor :as-alias cursor]
+   [blaze.db.impl.cursor-spec]
+   [blaze.db.impl.db.spec]
    [blaze.db.impl.index.compartment.search-param-value-resource :as c-sp-vr]
-   [blaze.db.impl.index.index-handle.spec]
    [blaze.db.impl.index.prescan-spec]
-   [blaze.db.impl.iterators-spec]
    [blaze.db.impl.search-param.spec]
    [blaze.db.kv.spec]
    [blaze.fhir.hash.spec]
    [clojure.spec.alpha :as s]))
 
 (s/fdef c-sp-vr/index-handles
-  :args (s/cat :snapshot :blaze.db.kv/snapshot
+  :args (s/cat :db :blaze.db.impl/db
                :compartment :blaze.db/compartment
                :c-hash :blaze.db/c-hash
                :tid :blaze.db/tid
                :value byte-string?
-               :start (s/? (s/cat :start-id :blaze.resource/id
-                                  :start-hash :blaze.resource/hash)))
-  :ret (cs/coll-of ::index/handle))
+               :start-id (s/? :blaze.resource/id))
+  :ret ::cursor/coll)
 
 (s/fdef c-sp-vr/present-values
   :args (s/cat :snapshot :blaze.db.kv/snapshot

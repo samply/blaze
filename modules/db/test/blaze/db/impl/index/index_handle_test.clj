@@ -66,22 +66,14 @@
   [& hps]
   (reduce #(ih/conj %1 (svi %2)) (ih (first hps)) (rest hps)))
 
-(def ^:private empty-ih
-  (ih/intersection (ih 1) (ih 2)))
-
 (deftest matches-hash-single-test
   (is (true? (ih/matches-hash? (ih 1) (resource-handle "Patient" "0" 1 (hash 1)))))
-  (is (false? (ih/matches-hash? (ih 1) (resource-handle "Patient" "0" 1 (hash 2)))))
-  (is (false? (ih/matches-hash? empty-ih (resource-handle "Patient" "0" 1 (hash 1))))))
+  (is (false? (ih/matches-hash? (ih 1) (resource-handle "Patient" "0" 1 (hash 2))))))
 
 (deftest conj-test
   (testing "conj of an existing hash prefix"
     (is (= (ih 1) (ih/conj (ih 1) (svi 1))))
-    (is (= (ihs 1 2) (ih/conj (ihs 1 2) (svi 2)))))
-
-  (testing "conj onto an empty index handle"
-    (is (= (ih 3) (ih/conj empty-ih (svi 3))))
-    (is (= [3] (ih/hash-prefixes (ih/conj empty-ih (svi 3)))))))
+    (is (= (ihs 1 2) (ih/conj (ihs 1 2) (svi 2))))))
 
 (deftest equals-test
   (testing "index handles with one hash prefix are equal regardless of how they were created"
@@ -90,10 +82,7 @@
       (ih/conj (ih 1) (svi 1))
       (ih/intersection (ihs 1 2) (ih 1))
       (ih/intersection (ih 1) (ihs 1 2))
-      (ih/intersection (ihs 1 2) (ihs 1 3))
-      (ih/union empty-ih (ih 1))
-      (ih/union (ih 1) empty-ih)
-      (ih/conj empty-ih (svi 1))))
+      (ih/intersection (ihs 1 2) (ihs 1 3))))
 
   (testing "index handles with multiple hash prefixes are equal regardless of how they were created"
     (are [x] (and (= (ihs 1 2) x) (= x (ihs 1 2)) (= (clojure.core/hash (ihs 1 2)) (clojure.core/hash x)))
@@ -103,13 +92,6 @@
       (ih/union (ihs 1 2) (ih 1))
       (ih/intersection (ihs 1 2 3) (ihs 1 2 4))))
 
-  (testing "empty index handles are equal regardless of how they were created"
-    (are [x] (and (= empty-ih x) (= x empty-ih) (= (clojure.core/hash empty-ih) (clojure.core/hash x)))
-      (ih/intersection (ih 1) (ihs 2 3))
-      (ih/intersection (ihs 2 3) (ih 1))
-      (ih/intersection (ihs 1 2) (ihs 3 4))
-      (ih/union empty-ih empty-ih)))
-
   (testing "not equal"
     (are [x y] (not= x y)
       (ih 1) (ih 2)
@@ -117,38 +99,33 @@
       (ih 1) (ihs 1 2)
       (ihs 1 2) (ihs 1 3)
       (ih 0 1) "foo"
-      (ihs 1 2) "foo"
-      (ih 1) empty-ih
-      empty-ih (ih 1))))
+      (ihs 1 2) "foo")))
 
 (deftest to-single-version-ids-test
   (are [x svis] (= svis (ih/to-single-version-ids x))
     (ih 1) [(svi 1)]
-    (ihs 1 2) [(svi 1) (svi 2)]
-    empty-ih []))
+    (ihs 1 2) [(svi 1) (svi 2)]))
 
 (deftest to-string-test
   (are [x s] (= s (str x))
     (ih 1) "IndexHandle{id=0, hashPrefixes=[0x1]}"
-    (ihs 1 2) "IndexHandle{id=0, hashPrefixes=[0x1,0x2]}"
-    empty-ih "IndexHandle{id=0, hashPrefixes=[]}"))
+    (ihs 1 2) "IndexHandle{id=0, hashPrefixes=[0x1,0x2]}"))
 
 (deftest intersection-test
   (are [ih-1 ih-2 hps] (= hps (ih/hash-prefixes (ih/intersection ih-1 ih-2)))
     (ih 1) (ih 1) [1]
-    (ih 1) (ih 2) []
-    (ih 1) (ih 3) []
     (ih 1) (ihs 1 2) [1]
-    (ih 3) (ihs 1 2) []
     (ihs 1 2) (ih 2) [2]
-    (ihs 1 2) (ih 3) []
     (ihs 1 2) (ihs 1 2) [1 2]
-    (ihs 1 2 3) (ihs 2 3 4) [2 3]
-    (ihs 1 2) (ihs 3 4) []
-    empty-ih (ih 1) []
-    (ih 1) empty-ih []
-    empty-ih (ihs 1 2) []
-    (ihs 1 2) empty-ih [])
+    (ihs 1 2 3) (ihs 2 3 4) [2 3])
+
+  (testing "returns nil if the index handles share no hash prefix"
+    (are [ih-1 ih-2] (nil? (ih/intersection ih-1 ih-2))
+      (ih 1) (ih 2)
+      (ih 1) (ih 3)
+      (ih 3) (ihs 1 2)
+      (ihs 1 2) (ih 3)
+      (ihs 1 2) (ihs 3 4)))
 
   (testing "fails on unequal ids"
     (given-thrown (ih/intersection (ih 0 0) (ih 1 0))
@@ -170,12 +147,7 @@
     (ihs 2 3) (ih 1) [1 2 3]
     (ihs 1 3) (ihs 2 3) [1 2 3]
     (ihs 1 2) (ihs 3 4) [1 2 3 4]
-    (ihs 3 4) (ihs 1 2) [1 2 3 4]
-    empty-ih (ih 1) [1]
-    (ih 1) empty-ih [1]
-    empty-ih (ihs 1 2) [1 2]
-    (ihs 1 2) empty-ih [1 2]
-    empty-ih empty-ih [])
+    (ihs 3 4) (ihs 1 2) [1 2 3 4])
 
   (testing "fails on unequal ids"
     (given-thrown (ih/union (ih 0 0) (ih 1 0))

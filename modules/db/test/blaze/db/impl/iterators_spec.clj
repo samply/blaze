@@ -1,5 +1,6 @@
 (ns blaze.db.impl.iterators-spec
   (:require
+   [blaze.byte-buffer :as bb]
    [blaze.byte-buffer-spec]
    [blaze.byte-string :as bs :refer [byte-string?]]
    [blaze.byte-string-spec]
@@ -64,8 +65,7 @@
 (s/fdef i/prefix-keys-xf
   :args (s/and (s/cat :snapshot :blaze.db.kv/snapshot
                       :column-family simple-keyword? :xform fn?
-                      :prefix-length nat-int? :start-key byte-string?
-                      :other-start-key (s/? byte-string?))
+                      :prefix-length nat-int? :start-key byte-string?)
                (fn [{:keys [prefix-length start-key]}]
                  (<= prefix-length (bs/size start-key))))
   :ret (cs/coll-of some?))
@@ -106,3 +106,7 @@
   :args (s/cat :snapshot :blaze.db.kv/snapshot :column-family simple-keyword?
                :xform fn? :prefix-length nat-int? :start-key byte-string?)
   :ret (cs/coll-of some?))
+
+(s/fdef i/read-key!
+  :args (s/cat :buf bb/byte-buffer? :iter :blaze.db.kv/iterator)
+  :ret bb/byte-buffer?)

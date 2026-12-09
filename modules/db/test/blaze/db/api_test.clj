@@ -6,9 +6,12 @@
    [blaze.async.comp :as ac]
    [blaze.async.comp-spec]
    [blaze.async.flow :as flow]
+   [blaze.byte-string :as bs]
+   [blaze.byte-string-builder :as bsb]
    [blaze.coll.core :as coll]
    [blaze.db.api :as d]
    [blaze.db.api-spec]
+   [blaze.db.impl.bytes :as bytes]
    [blaze.db.impl.codec :as codec]
    [blaze.db.impl.codec.date :as codec-date]
    [blaze.db.impl.db-spec]
@@ -5187,9 +5190,11 @@
                 [0 :id] := "4"))
 
             (testing "using a non-matching ID doesn't fail"
-              (testing "in the middle"
+              (testing "in the middle starts at the next ID"
                 (given (pull-type-query db "Patient" clauses "2")
-                  count := 0))
+                  count := 2
+                  [0 :id] := "3"
+                  [1 :id] := "4"))
 
               (testing "at the end"
                 (given (pull-type-query db "Patient" clauses "5")
@@ -14469,7 +14474,7 @@
 
       (with-db [db node]
         (testing "doesn't find resources were the ID of the patient is a prefix of the reference"
-          (is (empty? (d/rev-include db (d/resource-handle db "Patient" "x") "Observation" "subject"))))
+          (is (coll/empty? (d/rev-include db (d/resource-handle db "Patient" "x") "Observation" "subject"))))
 
         (given (vec (d/rev-include db (d/resource-handle db "Patient" "xa") "Observation" "subject"))
           count := 1
@@ -15007,3 +15012,68 @@
                                   "Observation" "09999")
                 :num-resources := 1
                 :next := nil))))))))
+
+(deftest sequential-test
+  (testing "the collections of the database are sequential and not iterable"
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [[[:put {:fhir/type :fhir/Patient :id "0" :gender #fhir/code "male"}]]]
+
+      (with-db [db node]
+        (doseq [coll [(d/type-list db "Patient")
+                      (d/system-list db)
+                      (d/type-query db "Patient" [["gender" "male"]])
+                      (d/type-query db "Patient" [["gender" "male"] ["_id" "0"]])
+                      (d/instance-history db "Patient" "0")
+                      (d/type-history db "Patient")
+                      (d/system-history db)]]
+          (is (sequential? coll))
+          (is (not (instance? Iterable coll))))))))
+
+(defn- malformed-key
+  "Returns a key of the SearchParamValueResource index in the range of `c-hash`,
+  `tid` and `value` whose size byte reads the id `a` although the key has the
+  id characters `da`."
+  [c-hash tid value]
+  (-> (bsb/allocate (+ 9 (bs/size value) 7))
+      (bsb/put-int! c-hash)
+      (bsb/put-int! tid)
+      (bsb/put-null-terminated-byte-string! value)
+      (bsb/put-iso-8859-1-string! "da")
+      (bsb/put-byte! 1)
+      (bsb/put-int! 1)
+      bsb/to-bytes))
+
+(deftest index-entries-in-unreadable-order-test
+  (testing "a search fails with a fault"
+    (with-system-data [{:blaze.db/keys [node] kv-store [::kv/mem :blaze.db/index-kv-store]} config]
+      [[[:put {:fhir/type :fhir/Patient :id "c" :gender #fhir/code "male"}]]]
+
+      (kv/put! kv-store [[:search-param-value-index
+                          (malformed-key (codec/c-hash "gender") (codec/tid "Patient")
+                                         (codec/v-hash "male"))
+                          bytes/empty]])
+
+      (with-db [db node]
+        (given (ba/try-anomaly (into [] (d/type-query db "Patient" [["gender" "male"]])))
+          ::anom/category := ::anom/fault
+          ::anom/message := "The index entries of the resource ids `c` and `a` are in an order this search can't read (#4791)."))))
+
+  (testing "a transaction reading the range fails with a fault"
+    (with-system-data [{:blaze.db/keys [node] kv-store [::kv/mem :blaze.db/index-kv-store]} config]
+      [[[:put {:fhir/type :fhir/Patient :id "c"}]
+        [:put {:fhir/type :fhir/Patient :id "z"}]
+        [:put {:fhir/type :fhir/Observation :id "c"
+               :subject #fhir/Reference{:reference #fhir/string "Patient/c"}}]
+        ;; so that the delete check doesn't skip the type Observation
+        [:put {:fhir/type :fhir/Observation :id "z"
+               :subject #fhir/Reference{:reference #fhir/string "Patient/z"}}]]
+       [[:delete "Observation" "c"]]]
+
+      (kv/put! kv-store [[:search-param-value-index
+                          (malformed-key (codec/c-hash "subject") (codec/tid "Observation")
+                                         (codec/tid-id (codec/tid "Patient") "c"))
+                          bytes/empty]])
+
+      (given-failed-future (d/transact node [[:delete "Patient" "c"]])
+        ::anom/category := ::anom/fault
+        ::anom/message := "The index entries of the resource ids `c` and `a` are in an order this search can't read (#4791)."))))

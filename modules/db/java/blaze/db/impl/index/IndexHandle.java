@@ -10,24 +10,18 @@ import static java.util.Objects.requireNonNull;
 /**
  * An id together with a sorted set of hash prefixes.
  * <p>
- * Index handles with exactly one hash prefix, which are by far the most
- * common, are represented by {@link Single}, which needs no separate array.
- * All other index handles, including empty ones, are represented by
- * {@link Multi}. The factory methods ensure that representation, so equal
- * index handles always have the same class.
+ * Every index handle holds at least one hash prefix. Index handles with
+ * exactly one hash prefix, which are by far the most common, are represented
+ * by {@link Single}, which needs no separate array. All other index handles
+ * are represented by {@link Multi}. The factory methods ensure that
+ * representation, so equal index handles always have the same class.
  */
 public sealed abstract class IndexHandle {
-
-    private static final int[] EMPTY = new int[0];
 
     private final String id;
 
     private IndexHandle(String id) {
         this.id = requireNonNull(id);
-    }
-
-    private static IndexHandle empty(String id) {
-        return new Multi(id, EMPTY);
     }
 
     static IndexHandle of(String id, int hashPrefix) {
@@ -36,11 +30,12 @@ public sealed abstract class IndexHandle {
 
     /**
      * Creates an index handle with the first {@code length} hash prefixes of
-     * {@code hashPrefixes} which have to be sorted.
+     * {@code hashPrefixes} which have to be sorted, or {@code null} if
+     * {@code length} is zero.
      */
     private static IndexHandle ofSorted(String id, int[] hashPrefixes, int length) {
         return switch (length) {
-            case 0 -> empty(id);
+            case 0 -> null;
             case 1 -> new Single(id, hashPrefixes[0]);
             default -> new Multi(id, length == hashPrefixes.length ? hashPrefixes : Arrays.copyOf(hashPrefixes, length));
         };
@@ -78,13 +73,20 @@ public sealed abstract class IndexHandle {
 
     abstract IntStream hashPrefixStream();
 
+    /**
+     * Returns an index handle with the hash prefixes both this and
+     * {@code other} hold, or {@code null} if they share no hash prefix.
+     * <p>
+     * Returns {@code null} instead of an empty {@code Optional}, so that a
+     * miss allocates nothing.
+     */
     public final IndexHandle intersection(IndexHandle other) {
         checkIds(other);
         if (this instanceof Single single) {
-            return other.contains(single.hashPrefix) ? this : empty(id);
+            return other.contains(single.hashPrefix) ? this : null;
         }
         if (other instanceof Single single) {
-            return contains(single.hashPrefix) ? other : empty(id);
+            return contains(single.hashPrefix) ? other : null;
         }
         return ((Multi) this).intersection((Multi) other);
     }
@@ -162,7 +164,7 @@ public sealed abstract class IndexHandle {
     }
 
     /**
-     * Holds no or at least two hash prefixes.
+     * Holds at least two hash prefixes.
      */
     private static final class Multi extends IndexHandle {
 

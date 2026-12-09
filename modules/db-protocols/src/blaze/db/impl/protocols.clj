@@ -136,7 +136,8 @@
   (-ordered-index-handles
     [search-param db tid modifier compiled-values]
     [search-param db tid modifier compiled-values start-id]
-    "Returns a reducible collection of index handles ordered by ID.")
+    "Returns a cursor collection (see `blaze.db.impl.cursor`) of index handles
+    ordered by id.")
   (-sorted-index-handles
     [search-param db tid direction]
     [search-param db tid direction start-id]
@@ -149,7 +150,8 @@
   (-ordered-compartment-index-handles
     [search-param db compartment tid modifier compiled-values]
     [search-param db compartment tid modifier compiled-values start-id]
-    "Returns a reducible collection.")
+    "Returns a cursor collection (see `blaze.db.impl.cursor`) of index handles
+    ordered by id.")
   (-matcher [_ db modifier compiled-values])
   (-single-version-id-matcher [_ db tid modifier compiled-values])
   (-postprocess-matches

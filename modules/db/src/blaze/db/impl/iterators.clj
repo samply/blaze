@@ -10,12 +10,10 @@
   (:require
    [blaze.byte-buffer :as bb]
    [blaze.byte-string :as bs]
-   [blaze.coll.core :as coll]
    [blaze.db.kv :as kv])
   (:import
-   [clojure.lang IReduceInit]
-   [java.lang AutoCloseable]
-   [java.util Arrays Iterator]))
+   [clojure.lang IReduceInit Sequential]
+   [java.lang AutoCloseable]))
 
 (set! *warn-on-reflection* true)
 (set! *unchecked-math* :warn-on-boxed)
@@ -85,7 +83,10 @@
         buf)
       buf)))
 
-(defn- read-key! [buf iter]
+(defn read-key!
+  "Reads the key of `iter` into `buf` and returns the byte buffer read into,
+  which is a new one if `buf` is too small."
+  [buf iter]
   (read! kv/key! buf iter))
 
 (defn- buf-state ^objects []
@@ -288,66 +289,29 @@
           (do (advance-fn iter) (recur ret))))
       (rf ret))))
 
-(deftype KvEntryIterator [iter ^:unsynchronized-mutable advance]
-  Iterator
-  (hasNext [_]
-    ;; advances only on the next call, because the transducer reads the
-    ;; current entry from `iter` after `next` returned it
-    (when advance
-      (set! advance false)
-      (kv/next! iter))
-    (kv/valid? iter))
-  (next [_]
-    (set! advance true)
-    iter)
-  AutoCloseable
-  (close [_]
-    (.close ^AutoCloseable iter)))
-
 (defn- seek-fn
   "Returns a function seeking a kv iterator to `start-key`."
   [start-key]
   (let [start-key (bs/to-byte-array start-key)]
     #(kv/seek! % start-key)))
 
-(defn- seek-exact-or-fn
-  "Returns a function seeking a kv iterator to `start-key` if it exists and to
-  `other-start-key` otherwise."
-  [start-key other-start-key]
-  (let [start-key (bs/to-byte-array start-key)
-        other-start-key (bs/to-byte-array other-start-key)]
-    (fn [iter]
-      (kv/seek! iter start-key)
-      (when-not (and (kv/valid? iter) (Arrays/equals ^bytes (kv/key iter) start-key))
-        (kv/seek! iter other-start-key)))))
-
-(defn- kv-iterable
-  "Returns an iterable whose iterators return the kv iterator itself, positioned
-  at successive entries starting where the function `seek!` positions it."
-  [snapshot column-family seek!]
-  (reify Iterable
-    (iterator [_]
-      (let [iter (kv/new-iterator snapshot column-family)]
-        (seek! iter)
-        (->KvEntryIterator iter false)))))
-
 (defn- coll
-  "Returns a reducible and iterable collection of the values `xform` creates
-  from the entries of `column-family`, starting where the function `seek!`
-  positions the kv iterator."
+  "Returns a reducible collection of the values `xform` creates from the
+  entries of `column-family`, starting where the function `seek!` positions
+  the kv iterator."
   [snapshot column-family xform seek!]
   (reify
+    Sequential
     IReduceInit
     (reduce [_ rf init]
       (with-open [iter (kv/new-iterator snapshot column-family)]
         (seek! iter)
-        (reduce-iter! iter kv/next! (xform (completing rf)) init)))
-    Iterable
-    (iterator [_]
-      (.iterator ^Iterable (coll/eduction xform (kv-iterable snapshot column-family seek!))))))
+        (reduce-iter! iter kv/next! (xform (completing rf)) init)))))
 
 (defn- coll-prev [snapshot column-family xform start-key]
-  (reify IReduceInit
+  (reify
+    Sequential
+    IReduceInit
     (reduce [_ rf init]
       (with-open [iter (kv/new-iterator snapshot column-family)]
         (kv/seek-for-prev! iter (bs/to-byte-array start-key))
@@ -401,17 +365,11 @@
   from keys of `column-family` starting with `start-key` and ending when
   `prefix-length` bytes of `start-key` no longer match.
 
-  With `other-start-key`, starts with `start-key` only if it exists and with
-  `other-start-key` otherwise. Both start keys have to share the prefix.
-
   The transducer `xform` will receive the key byte buffer and has to emit
   immutable values. The key byte buffer is reused for the next key."
-  ([snapshot column-family xform prefix-length start-key]
-   (coll snapshot column-family (prefix-xf start-key prefix-length xform)
-         (seek-fn start-key)))
-  ([snapshot column-family xform prefix-length start-key other-start-key]
-   (coll snapshot column-family (prefix-xf start-key prefix-length xform)
-         (seek-exact-or-fn start-key other-start-key))))
+  [snapshot column-family xform prefix-length start-key]
+  (coll snapshot column-family (prefix-xf start-key prefix-length xform)
+        (seek-fn start-key)))
 
 (defn prefix-keys-prev-xf
   "Like `prefix-keys-xf` but iterates in reverse, starting with `start-key` and

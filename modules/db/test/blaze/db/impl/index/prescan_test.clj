@@ -44,3 +44,16 @@
                (prescan/present-values snapshot :default #blaze/byte-string"0101"
                                        [#blaze/byte-string"0606"
                                         #blaze/byte-string"0505"])))))))
+
+(deftest present-values-start-id-test
+  (testing "a value whose only key at or after the start id belongs to an id continuing the start id with a character below its size byte is present"
+    (with-system [{kv-store ::kv/mem} config]
+      ;; prefix 0x01, value 0x06, start id of 50 characters (size byte 0x32)
+      ;; continued by the character 0x30
+      (let [start-id (apply str (repeat 50 "S"))
+            key (byte-array (concat [1 6 0] (map int start-id) [0x30 51 0 0 0 1]))]
+        (kv/put! kv-store [[:default key (byte-array 0)]])
+        (with-open [snapshot (kv/new-snapshot kv-store)]
+          (is (= [#blaze/byte-string"06"]
+                 (prescan/present-values snapshot :default #blaze/byte-string"01"
+                                         [#blaze/byte-string"06"] start-id))))))))

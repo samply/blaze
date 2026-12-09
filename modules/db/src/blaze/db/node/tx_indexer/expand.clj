@@ -251,14 +251,14 @@
   type. Each part is resolved with a transducer of its own, which holds an
   iterator."
   {:arglists '([db pool reference rev-link])}
-  [{:keys [snapshot] :as db} pool reference [type code]]
+  [db pool reference [type code]]
   (let [tid (codec/tid type)]
     (f/fold
      pool
      resolve-part-size
      (partial resolve-part db tid)
      into
-     (sp-vr/index-handles-full-value snapshot (codec/c-hash code) tid
+     (sp-vr/index-handles-full-value db (codec/c-hash code) tid
                                      reference))))
 
 (defn- single-link-resource-handles

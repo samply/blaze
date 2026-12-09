@@ -7,16 +7,13 @@ import clojure.lang.IReduceInit;
 import clojure.lang.RT;
 import clojure.lang.Sequential;
 
-import java.util.Iterator;
-import java.util.NoSuchElementException;
-
 /**
  * An immutable chunk of items emitted by {@link PartitionAll}.
  * <p>
  * The chunk owns its array. It is only created by {@link PartitionAll}, which
  * never touches the array again after creating the chunk.
  */
-public final class Chunk implements IReduceInit, Counted, Sequential, Iterable<Object> {
+public final class Chunk implements IReduceInit, Counted, Sequential {
 
     private final Object[] items;
     private final int count;
@@ -41,26 +38,5 @@ public final class Chunk implements IReduceInit, Counted, Sequential, Iterable<O
     @Override
     public int count() {
         return count;
-    }
-
-    @Override
-    public Iterator<Object> iterator() {
-        return new Iterator<>() {
-            private int i;
-
-            @Override
-            public boolean hasNext() {
-                return i < count;
-            }
-
-            @Override
-            public Object next() {
-                if (i < count) {
-                    return items[i++];
-                } else {
-                    throw new NoSuchElementException();
-                }
-            }
-        };
     }
 }

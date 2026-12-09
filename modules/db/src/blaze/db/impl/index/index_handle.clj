@@ -47,7 +47,7 @@
 
 (defn intersection
   "Returns a new index-handle with the intersection of the hashes found in both
-  `index-handle-1` and `index-handle-2`.
+  `index-handle-1` and `index-handle-2` or nil if they share no hash.
 
   Throws an exception if the IDs of both index handles aren't equal."
   [index-handle-1 index-handle-2]

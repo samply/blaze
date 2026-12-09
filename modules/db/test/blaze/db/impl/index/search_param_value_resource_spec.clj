@@ -6,6 +6,9 @@
    [blaze.coll.core-spec]
    [blaze.coll.spec :as cs]
    [blaze.db.impl.codec-spec]
+   [blaze.db.impl.cursor :as-alias cursor]
+   [blaze.db.impl.cursor-spec]
+   [blaze.db.impl.db.spec]
    [blaze.db.impl.index :as-alias index]
    [blaze.db.impl.index.index-handle.spec]
    [blaze.db.impl.index.prescan-spec]
@@ -36,13 +39,12 @@
   :ret (cs/coll-of ::index/handle))
 
 (s/fdef sp-vr/index-handles-full-value
-  :args (s/cat :snapshot :blaze.db.kv/snapshot
+  :args (s/cat :db :blaze.db.impl/db
                :c-hash :blaze.db/c-hash
                :tid :blaze.db/tid
                :value byte-string?
-               :start (s/? (s/cat :start-id :blaze.resource/id
-                                  :start-hash :blaze.resource/hash)))
-  :ret (cs/coll-of ::index/handle))
+               :start-id (s/? :blaze.resource/id))
+  :ret ::cursor/coll)
 
 (s/fdef sp-vr/present-values
   :args (s/cat :snapshot :blaze.db.kv/snapshot
@@ -51,10 +53,6 @@
                :values (s/coll-of byte-string? :distinct true)
                :start-id (s/? :blaze.resource/id))
   :ret (s/coll-of byte-string? :kind vector?))
-
-(s/fdef sp-vr/without-hash-prefix
-  :args (s/cat :key byte-string?)
-  :ret byte-string?)
 
 (s/fdef sp-vr/all-keys
   :args (s/cat :snapshot :blaze.db.kv/snapshot

@@ -5,6 +5,8 @@
    [blaze.coll.core :as coll]
    [blaze.db.api :as d]
    [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.cursor :as cursor]
+   [blaze.db.impl.cursor-test-util :as ctu]
    [blaze.db.impl.index.index-handle :as ih]
    [blaze.db.impl.index.resource-search-param-value-test-util :as r-sp-v-tu]
    [blaze.db.impl.index.search-param-value-resource-spec]
@@ -23,9 +25,12 @@
    [blaze.fhir.hash-spec]
    [blaze.fhir.spec.type :as type]
    [blaze.module.test-util :refer [with-system]]
-   [blaze.test-util :as tu]
+   [blaze.test-util :as tu :refer [satisfies-prop]]
+   [clojure.set :as set]
    [clojure.spec.test.alpha :as st]
-   [clojure.test :as test :refer [deftest is testing]]
+   [clojure.test :as test :refer [are deftest is testing]]
+   [clojure.test.check.generators :as gen]
+   [clojure.test.check.properties :as prop]
    [cognitect.anomalies :as anom]
    [juxt.iota :refer [given]]
    [taoensso.timbre :as log]))
@@ -1084,3 +1089,136 @@
           (testing "a value that isn't a valid id compiles to its hash"
             (is (= [(codec/v-hash "a_b")]
                    (search-param/compile-values search-param nil ["a_b"])))))))))
+
+(def ^:private critical-id
+  "An id of 50 characters. Its size byte is the character 2."
+  (str (apply str (repeat 49 "b")) "1"))
+
+(def ^:private continuing-id
+  "An id continuing `critical-id` with the character of its size byte."
+  (str critical-id "2"))
+
+(defn- identifier [value]
+  (type/identifier {:value (type/string value)}))
+
+(defn- patients-txs
+  "Returns the transactions of the patients of #4791. The `variant` changes
+  the hash of the critical patient."
+  [variant]
+  [[[:put {:fhir/type :fhir/Patient :id critical-id
+           :gender #fhir/code "male"
+           :identifier [(identifier "a1") (identifier "c1")
+                        (identifier (str "variant-" variant))]}]
+    [:put {:fhir/type :fhir/Patient :id continuing-id
+           :gender #fhir/code "female"
+           :identifier [(identifier "a1")]}]]])
+
+(defn- concept [code]
+  (type/codeable-concept
+   {:coding [(type/coding {:system (type/uri "system-174512")
+                           :code (type/code code)})]}))
+
+(defn- observations-txs
+  "Returns the transactions of the observations of #4791 in the compartment of
+  Patient/0. The `variant` changes the hash of the critical observation."
+  [variant]
+  [[[:put {:fhir/type :fhir/Patient :id "0"}]
+    [:put {:fhir/type :fhir/Observation :id critical-id
+           :subject #fhir/Reference{:reference #fhir/string "Patient/0"}
+           :category [(concept "male")]
+           :code (type/codeable-concept
+                  {:coding [(type/coding {:system (type/uri "system-174512")
+                                          :code #fhir/code "a1"})
+                            (type/coding {:system (type/uri "system-174512")
+                                          :code #fhir/code "c1"})
+                            (type/coding {:system (type/uri "system-174512")
+                                          :code (type/code (str "variant-" variant))})]})}]
+    [:put {:fhir/type :fhir/Observation :id continuing-id
+           :subject #fhir/Reference{:reference #fhir/string "Patient/0"}
+           :category [(concept "female")]
+           :code (concept "a1")}]]])
+
+(defn- query-ids
+  ([db type clauses]
+   (into [] (map :id) (d/type-query db type clauses)))
+  ([db type clauses start-id]
+   (into [] (map :id) (d/type-query db type clauses start-id))))
+
+(defn- compartment-query-ids
+  ([db type clauses]
+   (into [] (map :id) (d/compartment-query db "Patient" "0" type clauses)))
+  ([db type clauses start-id]
+   (into [] (map :id) (d/compartment-query db "Patient" "0" type clauses
+                                           start-id))))
+
+(deftest critical-ids-test
+  (doseq [variant (range 8)]
+    (testing (str "variant " variant)
+      (testing "type queries"
+        (with-system-data [{:blaze.db/keys [node]} dtu/config]
+          (patients-txs variant)
+
+          (with-db [db node]
+            (are [clauses ids] (= ids (query-ids db "Patient" clauses))
+              [["identifier" "a1"]] [critical-id continuing-id]
+              [["identifier" "a1"] ["gender" "male"]] [critical-id]
+              [["gender" "male"] ["identifier" "a1"]] [critical-id]
+              [["identifier" "a1" "c1"]] [critical-id continuing-id])
+
+            (testing "every page starting at a result returns the rest"
+              (are [clauses start-id ids] (= ids (query-ids db "Patient" clauses start-id))
+                [["identifier" "a1"]] critical-id [critical-id continuing-id]
+                [["identifier" "a1"]] continuing-id [continuing-id]
+                [["identifier" "a1" "c1"]] critical-id [critical-id continuing-id]
+                [["identifier" "a1" "c1"]] continuing-id [continuing-id])))))
+
+      (testing "compartment queries"
+        (with-system-data [{:blaze.db/keys [node]} dtu/config]
+          (observations-txs variant)
+
+          (with-db [db node]
+            (are [clauses ids] (= ids (compartment-query-ids db "Observation" clauses))
+              [["code" "system-174512|a1"]] [critical-id continuing-id]
+              [["code" "system-174512|a1"] ["category" "system-174512|male"]] [critical-id]
+              [["category" "system-174512|male"] ["code" "system-174512|a1"]] [critical-id]
+              [["code" "system-174512|a1" "system-174512|c1"]] [critical-id continuing-id])
+
+            (testing "every page starting at a result returns the rest"
+              (are [clauses start-id ids] (= ids (compartment-query-ids db "Observation" clauses start-id))
+                [["code" "system-174512|a1"]] critical-id [critical-id continuing-id]
+                [["code" "system-174512|a1"]] continuing-id [continuing-id]
+                [["code" "system-174512|a1" "system-174512|c1"]] critical-id [critical-id continuing-id]
+                [["code" "system-174512|a1" "system-174512|c1"]] continuing-id [continuing-id]))))))))
+
+(def ^:private small-id-gen
+  (gen/elements ["0" "1" "2" "3" "a" "b" "ab"]))
+
+(deftest id-ordered-index-handles-test
+  (testing "returns the existing resources of the ids in id order"
+    (satisfies-prop 20
+      (prop/for-all [existing (gen/set small-id-gen)
+                     deleted (gen/set small-id-gen)
+                     ids (gen/vector-distinct small-id-gen {:min-elements 1 :max-elements 5})
+                     start-id small-id-gen
+                     ops (ctu/ops-gen small-id-gen)]
+        (with-system-data [{:blaze.db/keys [node] search-param-registry ::dtu/search-param-registry} dtu/config]
+          (cond-> [(into [[:put {:fhir/type :fhir/Patient :id "z"}]]
+                         (map #(vector :put {:fhir/type :fhir/Patient :id %}))
+                         (into existing deleted))]
+            (seq deleted)
+            (conj (mapv #(vector :delete "Patient" %) deleted)))
+
+          (let [search-param (id-param search-param-registry)
+                tid (codec/tid "Patient")
+                expected (sort (filter (set/difference existing deleted) ids))
+                result (volatile! false)]
+            (with-db [db node]
+              (let [coll (p/-ordered-index-handles search-param db tid nil ids)]
+                (vreset! result
+                         (and (cursor/cursor-coll? coll)
+                              (= expected (mapv ih/id (into [] coll)))
+                              (= (filter #(<= 0 (compare % start-id)) expected)
+                                 (mapv ih/id (into [] (p/-ordered-index-handles search-param db tid nil ids start-id))))
+                              (= (ctu/expected-positions expected ops)
+                                 (ctu/actual-positions coll ops))))))
+            @result))))))

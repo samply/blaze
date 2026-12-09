@@ -5,6 +5,7 @@
    [blaze.byte-string :as bs]
    [blaze.coll.core :as coll]
    [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.cursor :as cursor]
    [blaze.db.impl.index.index-handle :as ih]
    [blaze.db.impl.index.resource-as-of :as rao]
    [blaze.db.impl.index.resource-handle :as rh]
@@ -16,7 +17,6 @@
    [clojure.string :as str])
   (:import
    [blaze.db.impl.index ByIdGrouper]
-   [clojure.lang IReduceInit Sequential]
    [java.util HashSet]
    [org.apache.commons.codec.language Soundex]))
 
@@ -151,43 +151,32 @@
     [url (some-> version version-parts)]))
 
 (defn intersection-index-handles
-  "Returns a reducible and iterable collection of the intersection of `index-handles`."
+  "Returns a cursor collection of the intersection of the cursor collections
+  `index-handles`.
+
+  The first of `index-handles` leads, so it should be the smallest one."
   [index-handles]
-  (apply coll/intersection ih/id-comp ih/intersection index-handles))
+  (cursor/intersection index-handles))
 
 (defn union-index-handles
-  "Returns a reducible and iterable collection of the union of `index-handles`."
+  "Returns a cursor collection of the union of the cursor collections
+  `index-handles`."
   [index-handles]
-  (apply coll/union ih/id-comp ih/union index-handles))
-
-(defn- values-union-index-handles
-  "Returns the union of the index handles `index-handles` returns for each of
-  `values`."
-  [index-handles values]
-  (condp = (count values)
-    0 []
-    1 (index-handles (first values))
-    (union-index-handles (mapv index-handles values))))
+  (cursor/union index-handles))
 
 (defn present-values-union-index-handles
-  "Returns a reducible and iterable collection of the union of the index handles
+  "Returns a cursor collection of the union of the cursor collections
   `index-handles` returns for each of the values the function `present-values`
   returns.
 
-  Calls `present-values` only once, on the first reduction or iteration, so
-  that it runs only if the collection is used, and before any scan of
-  `index-handles` starts."
+  Calls `present-values` only once, when the cursor of the collection is
+  opened first, so that it runs only if the collection is used, and before any
+  leaf of `index-handles` is opened."
   [present-values index-handles]
-  (let [present-values (delay (present-values))
-        union #(values-union-index-handles index-handles @present-values)]
-    (reify
-      Sequential
-      IReduceInit
-      (reduce [_ rf init]
-        (reduce rf init (union)))
-      Iterable
-      (iterator [_]
-        (.iterator ^Iterable (union))))))
+  (let [present-values (delay (present-values))]
+    (cursor/coll
+     #((cursor/-cursor-factory
+        (union-index-handles (mapv index-handles @present-values)))))))
 
 (defn unsupported-modifier-anom [code modifier]
   (ba/unsupported

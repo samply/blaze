@@ -1,7 +1,6 @@
 (ns blaze.coll.core-spec
   (:require
    [blaze.coll.core :as coll]
-   [blaze.coll.core.spec]
    [clojure.spec.alpha :as s])
   (:import
    [clojure.lang IReduceInit]))
@@ -23,7 +22,8 @@
   :ret nat-int?)
 
 (s/fdef coll/eduction
-  :args (s/cat :xform ifn? :coll any?))
+  :args (s/cat :xform ifn? :coll any?)
+  :ret #(instance? IReduceInit %))
 
 (s/fdef coll/partition-all
   :args (s/cat :n pos-int?)
@@ -40,13 +40,3 @@
 (s/fdef coll/nth
   :args (s/cat :coll #(instance? IReduceInit %) :i nat-int? :not-found (s/? any?))
   :ret nat-int?)
-
-(s/fdef coll/intersection
-  :args (s/cat :comparator :blaze/comparator :merge :blaze.coll/merge
-               :colls (s/+ :blaze/sorted-iterable))
-  :ret :blaze/sorted-iterable)
-
-(s/fdef coll/union
-  :args (s/cat :comparator :blaze/comparator :merge :blaze.coll/merge
-               :colls (s/+ :blaze/sorted-iterable))
-  :ret :blaze/sorted-iterable)
