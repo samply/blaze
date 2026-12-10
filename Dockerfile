@@ -12,6 +12,11 @@ RUN set -eux; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libjemalloc2 wget; \
     rm -rf /var/lib/apt/lists/
 
+# Blaze needs none of the setuid and setgid binaries of the base image (su,
+# passwd, mount, ...). Without them, code running in the container can't use
+# them to escalate privileges.
+RUN find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod a-s {} +
+
 RUN mkdir -p /app/data && chown 1001:1001 /app/data
 COPY target/blaze-standalone.jar /app/
 

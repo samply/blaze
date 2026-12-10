@@ -1193,6 +1193,11 @@ jobs:
         if [ "$GITHUB_REF_TYPE" = "tag" ]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="$META_VERSION"; fi
         .github/scripts/check-image-labels.sh "$IMAGE" "$TITLE" "$DESCRIPTION" "$VERSION" "$GITHUB_SHA"
 
+    - name: Check No Setuid Files
+      env:
+        IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.image.name }}@${{ matrix.image.digest }}
+      run: .github/scripts/check-no-setuid-files.sh "$IMAGE"
+
   cql-expr-cache-test:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
