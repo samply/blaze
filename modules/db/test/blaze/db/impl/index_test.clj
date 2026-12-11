@@ -2,11 +2,15 @@
   (:require
    [blaze.anomaly :as ba]
    [blaze.byte-string :as bs]
+   [blaze.coll.core :as coll]
+   [blaze.db.impl.codec :as codec]
    [blaze.db.impl.index :as index]
    [blaze.db.impl.index-spec]
+   [blaze.db.kv-test-util :as kv-tu]
    [blaze.db.kv.mem]
    [blaze.db.kv.mem-spec]
-   [blaze.db.test-util :as dtu]
+   [blaze.db.test-util :as dtu :refer [with-db with-system-data]]
+   [blaze.fhir.spec.type :as type]
    [blaze.module.test-util :refer [with-system]]
    [blaze.test-util :as tu]
    [clojure.spec.test.alpha :as st]
@@ -136,3 +140,55 @@
         [:search-clauses 0 0 0 :code] := "status"
         [:search-clauses 0 1 count] := 4
         [:search-clauses 0 1 0 :code] := "code"))))
+
+(defn- condition [patient-idx code-idx]
+  [:put {:fhir/type :fhir/Condition
+         :id (format "%02d-%02d" patient-idx code-idx)
+         :code (type/codeable-concept
+                {:coding [(type/coding {:system (type/uri "system")
+                                        :code (type/code (str "code-" code-idx))})]})
+         :subject (type/reference {:reference (type/string (str "Patient/" patient-idx))})}])
+
+(defn- counted-db [db counts]
+  (assoc db :snapshot (kv-tu/counting-snapshot (:snapshot db) counts)))
+
+(defn- num-seeks [counts]
+  (transduce (keep :seeks) + (vals counts)))
+
+(defn- seeks-and-count
+  "Returns the number of seeks and the count of the resource handles of
+  `query-fn` called with a db counting its seeks."
+  [db query-fn]
+  (let [counts (atom {})
+        num (coll/count-reducible (query-fn (counted-db db counts)))]
+    [(num-seeks @counts) num]))
+
+(deftest type-query-large-clause-test
+  (with-system-data [{:blaze.db/keys [node]} dtu/config]
+    [(into [] (map #(vector :put {:fhir/type :fhir/Patient :id (str %)})) (range 20))
+     (into [] (for [p (range 20) c (range 20)] (condition p c)))]
+
+    (with-db [db node]
+      (let [tid (codec/tid "Condition")
+            {[patient-clause code-clause :as search-clauses] :search-clauses}
+            (index/resolve-search-params
+             (:blaze.db/search-param-registry dtu/root-system) "Condition"
+             [["patient" "0"]
+              (into ["code"] (map #(str "system|code-" %)) (range 99 -1 -1))]
+             false)
+            [intersect-seeks intersect-count]
+            (seeks-and-count db #(index/type-query % tid {:search-clauses search-clauses}))
+            [match-seeks match-count]
+            (seeks-and-count db #(index/ordered-resource-handles % tid [patient-clause] [code-clause]))]
+
+        (testing "the large code clause is intersected after the patient clause"
+          (given (index/type-query-plan db tid {:search-clauses search-clauses})
+            [:scan-clauses 0 :code] := "patient"
+            [:scan-clauses 1 :code] := "code"
+            :seek-clauses :? empty?))
+
+        (testing "intersecting and matching the code clause find the same resources"
+          (is (= 20 intersect-count match-count)))
+
+        (testing "intersecting the code clause seeks less than matching it"
+          (is (< (* 2 intersect-seeks) match-seeks)))))))

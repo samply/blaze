@@ -2,6 +2,7 @@
 
 - Start Date: 2026-12-09
 - Status: Accepted
+- Updated By: [Intersecting Large Clauses](2026-12-11-intersect-large-clauses-design.md) in "Step 2" and "Open Questions"
 - Updates: [Paging of Value Scans](2026-11-25-value-scan-paging-design.md) in "Interface"
 - Updates: [Prescan of the Values of Token Search Params](2026-12-07-token-value-prescan-design.md) in "Terms", "Goals", "Prescan", "Union" and "Laziness"
 - Issues: #4898, #4791

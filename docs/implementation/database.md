@@ -729,7 +729,7 @@ The query planner tries to find the clause with the highest selectivity for the 
 
 Generally, search parameters of type `token` are good candidates for `SCANS` because they often have a high selectivity. Other types like `date` or `quantity` are usually placed in the `SEEKS` group.
 
-If a query contains multiple `token` search parameters, the query planner estimates the size of the index segment that needs to be scanned for each of them. The clause with the smallest estimated scan size is chosen for the `SCANS` group. Other `token` clauses might be added to the `SCANS` group if their estimated scan size is not much larger than the smallest one.
+If a query contains multiple `token` search parameters, all of them go into the `SCANS` group. The query planner estimates the size of the index segment that needs to be scanned for each of them and orders the scans by ascending estimated scan size, with clauses that can't estimate it, like `_list`, last. The intersection of the scans leads with the smallest one, and advances every larger scan only to the ids all smaller scans share, so that a large scan isn't read as a whole.
 
 #### Query Execution
 
@@ -753,7 +753,7 @@ The scans, unions and intersections are **cursors**, which step through index ha
 
 For each **index handle** from the index scan, the query execution will then check if it also matches the clauses in the `SEEKS` group. This is also done using index seeks, but instead of looking up values in the `SearchParamValue-Resource` index, it uses the `ResourceSearchParamValue` index to efficiently verify if a given resource (represented by its index handle) has the required values for the `SEEKS` clauses.
 
-A scan is more performant than many individual seeks. Therefore, the query planner tries to minimize the number of seeks by selecting the most specific clause for the scan, which will produce the smallest number of index handles that need to be checked in the second phase.
+A seek checks every value of a clause for each index handle, while the intersection of scans skips over the index handles of a clause to the ones the other scans found. Therefore, the query planner scans every clause it can and seeks only the clauses that can't be scanned in id order.
 
 Finally, the index handles that survive the filtering process are converted into full **resource handles**. A resource handle is a more detailed pointer to a resource version, containing not only the resource ID and hash, but also the logical timestamp `t` of that version. This conversion requires an additional seek into the `ResourceAsOf` index for each index handle. This final seek is crucial because it guarantees that the returned resources are consistent with the state of the database at the specific point in time (`t`) of the query.
 

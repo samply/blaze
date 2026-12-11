@@ -130,14 +130,14 @@ Here's what each part means:
 *   **ordering**: Specifies if the scans are `ordered` (the default) or `unordered`. Unordered scans are a fallback.
 *   **SEEKS**: A list of search parameters that will be resolved by index seeking.
 
-Blaze's query optimizer generally places `token` type search parameters in `SCANS` and all other types in `SEEKS`. If a query has multiple `token` parameters, the optimizer uses internal statistics to pick the most specific one (with the smallest index segment) for the `SCANS` part to ensure the best performance. The query engine will first perform the scan and then filter the results using the seeks.
+Blaze's query optimizer generally places `token` type search parameters in `SCANS` and all other types in `SEEKS`. The query engine scans the index of every search parameter in `SCANS` and intersects the results, before it filters them using the seeks. See [Order of the Scans](#order-of-the-scans) for how the scans are ordered.
 
 **Example 1**
 
 A `GET` request to `/Observation?status=final&date=2025&__explain=true` will result in the following `diagnostics` string in the `OperationOutcome`:
 
 ```
-SCANS: status(ordered); SEEKS: date
+SCANS(ordered): status; SEEKS: date
 ```
 
 The `status` search parameter is of type `token`, while the `date` search parameter is of type `date`. Therefore, `status` is used for scanning the index. The query execution will scan the `status` index for all Observation resources with a status of `final` and then check if the `effectiveDateTime` is in `2025` for each of those resources. This allows for efficient pagination, as subsequent pages can be retrieved quickly by seeking to the correct starting point in the `status` index.
@@ -147,11 +147,16 @@ The `status` search parameter is of type `token`, while the `date` search parame
 A `GET` request to `/Observation?status=final&code=http://loinc.org|9843-4&__explain=true` will result in the following `diagnostics` string in the `OperationOutcome`:
 
 ```
-SCANS: code(ordered); SEEKS: status
+SCANS(ordered): code, status; SEEKS: NONE
 ```
 
-Both the `status` and `code` search parameters are of type `token`. However, the index segment for the LOINC code `9843-4` is much smaller than for the status `final`, because fewer Observation resources contain that LOINC code. The query execution will scan the `code` index for all Observation resources with the code `http://loinc.org|9843-4` and then check for each of those resources if the `status` is `final`. This allows for efficient pagination, as subsequent pages can be retrieved quickly by seeking to the correct starting point in the `code` index.   
+Both the `status` and `code` search parameters are of type `token`, so both are scanned. The index segment for the LOINC code `9843-4` is much smaller than for the status `final`, because fewer Observation resources contain that LOINC code. So the query execution scans the `code` index for all Observation resources with the code `http://loinc.org|9843-4` and skips forward in the `status` index to each of those resources, checking whether its status is `final`, without reading the index entries of the other Observation resources with status `final`. This allows for efficient pagination, as subsequent pages can be retrieved quickly by seeking to the correct starting point in both indices.
 
+### Order of the Scans <Badge type="warning" text="Since 1.15.0"/>
+
+The scans are listed in the order the query engine intersects them. The optimizer uses internal statistics to order them by the estimated size of their index segments, the smallest one first. The first scan reads its index segment, and every other scan only skips forward to the resources that all scans before it have found. Search parameters without statistics, like `_list`, come last.
+
+Before version 1.15.0, scans whose estimated index segment was at least 10 times larger than the smallest one were listed under `SEEKS` instead, and the scans were listed in the order of the query.
 
 [1]: <https://semver.org>
 [2]: <https://en.wikipedia.org/wiki/Coordinated_Universal_Time>

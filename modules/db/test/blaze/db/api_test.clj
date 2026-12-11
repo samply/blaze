@@ -5233,7 +5233,7 @@
             ::anom/category := ::anom/incorrect
             ::anom/message := (format "Error in search parameter `_id`: Invalid resource id `%s`." id))))))
 
-  (testing "as seek clause"
+  (testing "with a larger clause intersected after it"
     (with-system-data [{:blaze.db/keys [node]} config]
       [(forv [id (range 100)]
          [:put {:fhir/type :fhir/Patient :id (str id)
@@ -5249,10 +5249,10 @@
 
             (given (explain-type-query db "Patient" clauses)
               :scan-type := :ordered
-              [:scan-clauses count] := 1
+              [:scan-clauses count] := 2
               [:scan-clauses 0 :code] := "_id"
-              [:seek-clauses count] := 1
-              [:seek-clauses 0 :code] := "active")))))))
+              [:scan-clauses 1 :code] := "active"
+              :seek-clauses :? empty?)))))))
 
 (deftest ^:slow type-query-id-property-test
   (log/set-min-level! :warn)
@@ -7137,25 +7137,33 @@
                (range 11))]
 
         (with-db [db node]
-          (testing "the composite token-token clause is planned as a seek clause"
-          ;; Guards that the data actually triggers the
-          ;; -single-version-id-matcher branch. If this fails (e.g. after a
-          ;; change to the scan-factor), the query below no longer exercises
-          ;; that branch.
+          (testing "the larger composite token-token clause is intersected after the smaller status clause"
             (given (explain-type-query db "Observation"
-                                       [["status" "preliminary"]
-                                        ["code-value-concept" "http://loinc.org|94564-2$http://snomed.info/sct|260373001"]])
+                                       [["code-value-concept" "http://loinc.org|94564-2$http://snomed.info/sct|260373001"]
+                                        ["status" "preliminary"]])
               :scan-type := :ordered
-              [:scan-clauses count] := 1
+              [:scan-clauses count] := 2
               [:scan-clauses 0 :code] := "status"
-              [:seek-clauses count] := 1
-              [:seek-clauses 0 :code] := "code-value-concept"))
+              [:scan-clauses 1 :code] := "code-value-concept"
+              :seek-clauses :? empty?))
 
           (given-type-query db "Observation"
                             [["status" "preliminary"]
                              ["code-value-concept" "http://loinc.org|94564-2$http://snomed.info/sct|260373001"]]
             count := 1
-            [0 :id] := "prelim"))))))
+            [0 :id] := "prelim")
+
+          (testing "with a sort clause, the composite token-token clause is matched"
+            (let [clauses [[:sort "_id" :asc]
+                           ["status" "preliminary"]
+                           ["code-value-concept" "http://loinc.org|94564-2$http://snomed.info/sct|260373001"]]]
+              (given (explain-type-query db "Observation" clauses)
+                [:seek-clauses count] := 2
+                [:seek-clauses 1 :code] := "code-value-concept")
+
+              (given (pull-type-query db "Observation" clauses)
+                count := 1
+                [0 :id] := "prelim"))))))))
 
 (deftest type-query-observation-code-subject-test
   (with-system-data [{:blaze.db/keys [node]} config]
@@ -7929,19 +7937,19 @@
       (map #(patient-with-general-practitioner (format "%02d" %) "Practitioner/1"))
       (range 20))]
 
-    (testing "the type modifier clause is matched, because its 20 references to Practitioner/1 make its scan large compared to the scan of two ids"
+    (testing "the type modifier clause is intersected after the ids, although its 20 references to Practitioner/1 make its scan large compared to the scan of two ids"
       (with-db [db node]
-        (let [clauses [["_id" "01" "02"] ["general-practitioner:Practitioner" "1"]]]
+        (let [clauses [["general-practitioner:Practitioner" "1"] ["_id" "01" "02"]]]
           (given-type-query db "Patient" clauses
             count := 2
             [0 :id] := "01"
             [1 :id] := "02")
 
           (given (explain-type-query db "Patient" clauses)
-            [:scan-clauses count] := 1
+            [:scan-clauses count] := 2
             [:scan-clauses 0 :code] := "_id"
-            [:seek-clauses count] := 1
-            [:seek-clauses 0 :code] := "general-practitioner")
+            [:scan-clauses 1 :code] := "general-practitioner"
+            :seek-clauses :? empty?)
 
           (testing "paging with a start id"
             (is (= ["01" "02"] (check-start-ids db "Patient" clauses)))))
@@ -7950,10 +7958,19 @@
           (let [clauses [["_id" "01" "o"] ["general-practitioner:Practitioner" "1"]]]
             (given-type-query db "Patient" clauses
               count := 1
-              [0 :id] := "01")
+              [0 :id] := "01")))))
 
-            (given (explain-type-query db "Patient" clauses)
-              [:seek-clauses 0 :code] := "general-practitioner")))))))
+    (testing "with a sort clause, the type modifier clause is matched"
+      (with-db [db node]
+        (let [clauses [[:sort "_id" :asc]
+                       ["general-practitioner:Practitioner" "1"]]]
+          (given (pull-type-query db "Patient" clauses)
+            count := 20
+            [0 :id] := "00"
+            [19 :id] := "19")
+
+          (given (explain-type-query db "Patient" clauses)
+            [:seek-clauses 0 :code] := "general-practitioner"))))))
 
 (deftest type-query-encounter-test
   (testing "duplicates are removed"
@@ -9907,8 +9924,8 @@
               (given (explain-type-query db "Encounter" clauses)
                 :scan-type := :ordered
                 [:scan-clauses count] := 2
-                [:scan-clauses 0 :code] := "diagnosis:Condition.code"
-                [:scan-clauses 1 :code] := "status"
+                [:scan-clauses 0 :code] := "status"
+                [:scan-clauses 1 :code] := "diagnosis:Condition.code"
                 :seek-clauses :? empty?))))
 
         (testing "Encounter with bar Condition"
@@ -10264,14 +10281,25 @@
           (let [clauses [["code" "system-145410|code-145415"]
                          ["subject:Patient.identifier" "value-91896"]]]
             (given (explain-type-query db "Observation" clauses)
-              [:scan-clauses count] := 1
+              [:scan-clauses count] := 2
               [:scan-clauses 0 :code] := "code"
-              [:seek-clauses count] := 1
-              [:seek-clauses 0 :code] := "subject:Patient.identifier")
+              [:scan-clauses 1 :code] := "subject:Patient.identifier"
+              :seek-clauses :? empty?)
 
             (given-type-query db "Observation" clauses
               count := 1
-              [0 :id] := "0"))))))
+              [0 :id] := "0"))
+
+          (testing "with a sort clause, the chained clause is matched"
+            (let [clauses [[:sort "_id" :asc]
+                           ["code" "system-145410|code-145415"]
+                           ["subject:Patient.identifier" "value-91896"]]]
+              (given (explain-type-query db "Observation" clauses)
+                [:seek-clauses 1 :code] := "subject:Patient.identifier")
+
+              (given (pull-type-query db "Observation" clauses)
+                count := 1
+                [0 :id] := "0")))))))
 
   (testing "nested chain with a modifier at the end"
     (with-system-data [{:blaze.db/keys [node]} config]
@@ -10572,8 +10600,8 @@
                    :code #fhir/code "94564-2"}]}
               :subject #fhir/Reference{:reference #fhir/string "Patient/xa"}}]]
       ;; the other observations make the estimated scan sizes of the reference
-      ;; clauses to both patients so large, that they are used as matchers
-      ;; instead of being scanned
+      ;; clauses to both patients large, so that they are intersected after
+      ;; the code clause
       (for [[patient-id ids] [["x" (range 1 21)] ["xa" (range 21 41)]]
             id ids]
         [:put {:fhir/type :fhir/Observation :id (str id)
@@ -10588,7 +10616,15 @@
 
           (given (explain-type-query db "Observation" clauses)
             [:scan-clauses 0 :code] := "code"
-            [:seek-clauses 0 :code] := (first ref-clause))
+            [:scan-clauses 1 :code] := (first ref-clause))
+
+          (testing "with a sort clause, the reference clause is matched"
+            (let [clauses (into [[:sort "_id" :asc]] clauses)]
+              (given (explain-type-query db "Observation" clauses)
+                [:seek-clauses 1 :code] := (first ref-clause))
+
+              (given (pull-type-query db "Observation" clauses)
+                count := 0)))
 
           (testing "in a type matcher"
             (let [matcher (d/compile-type-matcher db "Observation" [ref-clause])]
@@ -10607,7 +10643,15 @@
 
           (given (explain-type-query db "Observation" clauses)
             [:scan-clauses 0 :code] := "code"
-            [:seek-clauses 0 :code] := (first ref-clause))
+            [:scan-clauses 1 :code] := (first ref-clause))
+
+          (testing "with a sort clause, the reference clause is matched"
+            (let [clauses (into [[:sort "_id" :asc]] clauses)]
+              (given (explain-type-query db "Observation" clauses)
+                [:seek-clauses 1 :code] := (first ref-clause))
+
+              (given (pull-type-query db "Observation" clauses)
+                count := 1)))
 
           (testing "in a type matcher"
             (let [matcher (d/compile-type-matcher db "Observation" [ref-clause])]
@@ -11243,7 +11287,7 @@
                 count := 1
                 [0 :name] := #fhir/string "Leipzig")))
 
-          (testing "with many values enforcing a seek for `near`"
+          (testing "with many values making `near` larger than `status`"
             (with-system-data [{:blaze.db/keys [node]} config]
               [(into [[:put {:fhir/type :fhir/Location :id "0"
                              :name #fhir/string "London"
@@ -11270,10 +11314,19 @@
 
                   (given (explain-type-query db "Location" clauses)
                     :scan-type := :ordered
-                    [:scan-clauses count] := 1
+                    [:scan-clauses count] := 2
                     [:scan-clauses 0 :code] := "status"
-                    [:seek-clauses count] := 1
-                    [:seek-clauses 0 :code] := "near"))))))))))
+                    [:scan-clauses 1 :code] := "near"
+                    :seek-clauses :? empty?)
+
+                  (testing "with a sort clause, `near` is matched"
+                    (let [clauses (into [[:sort "_id" :asc]] clauses)]
+                      (given (explain-type-query db "Location" clauses)
+                        [:seek-clauses 1 :code] := "near")
+
+                      (given (pull-type-query db "Location" clauses)
+                        count := 1
+                        [0 :name] := #fhir/string "London"))))))))))))
 
 (defn- patient-type-query? [x]
   (instance? PatientTypeQuery x))

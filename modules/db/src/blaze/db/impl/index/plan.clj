@@ -22,35 +22,25 @@
          (halt-when ba/anomaly?))
    + clauses))
 
-(defn- attach-total-estimated-scan-size [db tid disjunction]
+(defn- estimated-scan-size-key
+  "Returns the key ordering `disjunction` by its total estimated scan size,
+  ordering a disjunction without one after all disjunctions with one."
+  [db tid disjunction]
   (let [estimated-scan-size (total-estimated-scan-size db tid disjunction)]
-    (cond-> disjunction
-      (not (ba/anomaly? estimated-scan-size))
-      (with-meta {:estimated-scan-size estimated-scan-size}))))
+    (if (ba/anomaly? estimated-scan-size)
+      [1 0]
+      [0 estimated-scan-size])))
 
-(def ^:private ^:const ^long scan-factor
-  "The factor to calculate the maximum difference between the search-param/values
-  combination with the smallest scan size and the largest scan size to allow.
+(defn sort-by-estimated-scan-size
+  "Returns `search-clauses` sorted by ascending total estimated scan size of
+  their disjunctions, so that the intersection of their index handles leads
+  with the smallest one and advances every other one only to the ids all
+  smaller ones share.
 
-  Clauses with scan sizes larger than the calculated threshold will be excluded
-  from scanning."
-  10)
-
-(defn group-by-estimated-scan-size
-  "Returns two groups, :small and :large."
+  Disjunctions without an estimated scan size come last. Disjunctions with the
+  same estimated scan size, or without one, keep their order."
   [db tid search-clauses]
-  (let [sized-clauses (mapv (partial attach-total-estimated-scan-size db tid)
-                            search-clauses)
-        estimated-sizes (->> (keep (comp :estimated-scan-size meta) sized-clauses)
-                             (remove zero?)
-                             (sort))]
-    (if (seq estimated-sizes)
-      (let [threshold (* scan-factor (first estimated-sizes))]
-        (group-by
-         (fn [clause]
-           (let [{:keys [estimated-scan-size]} (meta clause)]
-             (if (and estimated-scan-size (< estimated-scan-size threshold))
-               :small
-               :large)))
-         sized-clauses))
-      {:small sized-clauses})))
+  (->> (mapv (juxt (partial estimated-scan-size-key db tid) identity)
+             search-clauses)
+       (sort-by first)
+       (mapv second)))

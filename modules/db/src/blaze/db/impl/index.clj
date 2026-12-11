@@ -254,8 +254,9 @@
   "Splits `clauses` into two groups. The first group of clauses should be
   scanned, while the second should be seeked.
 
-  For the scan clauses, statistics are used. Clauses with a large estimated scan
-  sizes are promoted to seek.
+  All clauses supporting ordered index handles are scanned, ordered by
+  ascending estimated scan size, so that the intersection of their index
+  handles leads with the smallest one. Only the other clauses are seeked.
 
   Without clauses to scan, the first clause of the second group is scanned
   unordered. Returns an anomaly if no clause can be scanned unordered."
@@ -267,10 +268,8 @@
       [ordered-support-clauses other-clauses]
 
       (seq ordered-support-clauses)
-      (let [{small-clauses :small large-clauses :large}
-            (plan/group-by-estimated-scan-size db tid ordered-support-clauses)]
-        [small-clauses
-         (into (or large-clauses []) other-clauses)])
+      [(plan/sort-by-estimated-scan-size db tid ordered-support-clauses)
+       other-clauses]
 
       :else
       (when-ok [other-clauses (unordered-clauses other-clauses)]
