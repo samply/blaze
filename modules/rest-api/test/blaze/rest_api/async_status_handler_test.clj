@@ -148,7 +148,12 @@
 
         (given body
           :fhir/type := :fhir/Bundle
-          :type := #fhir/code "batch-response"))))
+          :id := nil
+          :type := #fhir/code "batch-response"
+          :meta := nil
+          [:entry count] := 1
+          [:entry 0 :resource :fhir/type] := :fhir/Observation
+          [:entry 0 :resource :id] := "0"))))
 
   (testing "with completed compact job"
     (with-handler [handler]

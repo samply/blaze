@@ -32,6 +32,8 @@ done
 response_bundle="$(curl -s -H 'Accept: application/fhir+json' "$status_url")"
 
 test "response bundle type" "$(echo "$response_bundle" | jq -r .type)" "batch-response"
+test_empty "response bundle id" "$(echo "$response_bundle" | jq -r '.id | values')"
+test_empty "response bundle meta" "$(echo "$response_bundle" | jq -r '.meta | values')"
 
 result_bundle="$(echo "$response_bundle" | jq '.entry[0].resource')"
 
