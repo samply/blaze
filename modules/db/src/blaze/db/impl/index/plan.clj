@@ -36,21 +36,39 @@
   from scanning."
   10)
 
+(defn- scan-order-key
+  "Returns the key ordering `clause` by its estimated scan size, ordering a
+  clause without one after all clauses with one."
+  [clause]
+  (if-let [estimated-scan-size (:estimated-scan-size (meta clause))]
+    [0 estimated-scan-size]
+    [1 0]))
+
+(defn- sort-by-estimated-scan-size
+  "Sorts the clauses of the :small group by ascending estimated scan size, so
+  that the intersection of their index handles leads with the smallest one.
+  Clauses with the same estimated scan size, or without one, keep their order."
+  [groups]
+  (update groups :small #(vec (sort-by scan-order-key %))))
+
 (defn group-by-estimated-scan-size
-  "Returns two groups, :small and :large."
+  "Returns two groups, :small and :large.
+
+  The clauses of the :small group are sorted by ascending estimated scan size."
   [db tid search-clauses]
   (let [sized-clauses (mapv (partial attach-total-estimated-scan-size db tid)
                             search-clauses)
         estimated-sizes (->> (keep (comp :estimated-scan-size meta) sized-clauses)
                              (remove zero?)
                              (sort))]
-    (if (seq estimated-sizes)
-      (let [threshold (* scan-factor (first estimated-sizes))]
-        (group-by
-         (fn [clause]
-           (let [{:keys [estimated-scan-size]} (meta clause)]
-             (if (and estimated-scan-size (< estimated-scan-size threshold))
-               :small
-               :large)))
-         sized-clauses))
-      {:small sized-clauses})))
+    (sort-by-estimated-scan-size
+     (if (seq estimated-sizes)
+       (let [threshold (* scan-factor (first estimated-sizes))]
+         (group-by
+          (fn [clause]
+            (let [{:keys [estimated-scan-size]} (meta clause)]
+              (if (and estimated-scan-size (< estimated-scan-size threshold))
+                :small
+                :large)))
+          sized-clauses))
+       {:small sized-clauses}))))

@@ -5,11 +5,10 @@
    [blaze.db.impl.index-spec]
    [blaze.db.impl.index.plan :as plan]
    [blaze.db.index.query :as-alias query]
-   [clojure.spec.alpha :as s]
-   [cognitect.anomalies :as anom]))
+   [clojure.spec.alpha :as s]))
 
 (s/fdef plan/group-by-estimated-scan-size
   :args (s/cat :db :blaze.db.impl/db
                :tid :blaze.db/tid
                :search-clauses ::query/search-clauses)
-  :ret (s/or :estimate-storage-size nat-int? :anomaly ::anom/anomaly))
+  :ret (s/map-of #{:small :large} ::query/search-clauses))

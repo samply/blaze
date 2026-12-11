@@ -130,14 +130,14 @@ Here's what each part means:
 *   **ordering**: Specifies if the scans are `ordered` (the default) or `unordered`. Unordered scans are a fallback.
 *   **SEEKS**: A list of search parameters that will be resolved by index seeking.
 
-Blaze's query optimizer generally places `token` type search parameters in `SCANS` and all other types in `SEEKS`. If a query has multiple `token` parameters, the optimizer uses internal statistics to pick the most specific one (with the smallest index segment) for the `SCANS` part to ensure the best performance. The query engine will first perform the scan and then filter the results using the seeks.
+Blaze's query optimizer generally places `token` type search parameters in `SCANS` and all other types in `SEEKS`. If a query has multiple `token` parameters, the optimizer uses internal statistics to pick the most specific one (with the smallest index segment) for the `SCANS` part to ensure the best performance. The query engine will first perform the scan and then filter the results using the seeks. See [Order of the Scans](#order-of-the-scans) for queries with more than one scan.
 
 **Example 1**
 
 A `GET` request to `/Observation?status=final&date=2025&__explain=true` will result in the following `diagnostics` string in the `OperationOutcome`:
 
 ```
-SCANS: status(ordered); SEEKS: date
+SCANS(ordered): status; SEEKS: date
 ```
 
 The `status` search parameter is of type `token`, while the `date` search parameter is of type `date`. Therefore, `status` is used for scanning the index. The query execution will scan the `status` index for all Observation resources with a status of `final` and then check if the `effectiveDateTime` is in `2025` for each of those resources. This allows for efficient pagination, as subsequent pages can be retrieved quickly by seeking to the correct starting point in the `status` index.
@@ -147,11 +147,14 @@ The `status` search parameter is of type `token`, while the `date` search parame
 A `GET` request to `/Observation?status=final&code=http://loinc.org|9843-4&__explain=true` will result in the following `diagnostics` string in the `OperationOutcome`:
 
 ```
-SCANS: code(ordered); SEEKS: status
+SCANS(ordered): code; SEEKS: status
 ```
 
-Both the `status` and `code` search parameters are of type `token`. However, the index segment for the LOINC code `9843-4` is much smaller than for the status `final`, because fewer Observation resources contain that LOINC code. The query execution will scan the `code` index for all Observation resources with the code `http://loinc.org|9843-4` and then check for each of those resources if the `status` is `final`. This allows for efficient pagination, as subsequent pages can be retrieved quickly by seeking to the correct starting point in the `code` index.   
+Both the `status` and `code` search parameters are of type `token`. However, the index segment for the LOINC code `9843-4` is much smaller than for the status `final`, because fewer Observation resources contain that LOINC code. The query execution will scan the `code` index for all Observation resources with the code `http://loinc.org|9843-4` and then check for each of those resources if the `status` is `final`. This allows for efficient pagination, as subsequent pages can be retrieved quickly by seeking to the correct starting point in the `code` index.
 
+### Order of the Scans <Badge type="warning" text="Since 1.15.0"/>
+
+If `SCANS` lists more than one search parameter, the query engine intersects their scans. The scans are listed in the order of the intersection: by ascending estimated size of their index segments, the smallest one first. The first scan reads its index segment, and every other scan only skips forward to the resources all scans before it have found. Search parameters with index segments of the same estimated size keep the order of the query.
 
 [1]: <https://semver.org>
 [2]: <https://en.wikipedia.org/wiki/Coordinated_Universal_Time>
