@@ -4093,6 +4093,52 @@
               :fhir/type := :fhir/Observation
               :id := "0")))))))
 
+(defn- condition [id code clinical-status]
+  [:put {:fhir/type :fhir/Condition :id id
+         :clinicalStatus
+         (type/codeable-concept
+          {:coding
+           [(type/coding
+             {:system #fhir/uri "http://terminology.hl7.org/CodeSystem/condition-clinical"
+              :code (type/code clinical-status)})]})
+         :code
+         (type/codeable-concept
+          {:coding
+           [(type/coding
+             {:system #fhir/uri "http://snomed.info/sct"
+              :code (type/code code)})]})}])
+
+(deftest handler-query-stats-scan-order-test
+  (with-handler [handler]
+    [[(condition "0" "38341003" "active")
+      (condition "1" "38341003" "active")
+      (condition "2" "38341003" "active")
+      (condition "3" "38341003" "resolved")
+      (condition "4" "44054006" "active")
+      (condition "5" "44054006" "active")
+      (condition "6" "44054006" "active")]]
+
+    (testing "the smaller code scan is listed first, although it comes second in the query"
+      (let [{:keys [status] {[first-entry & other-entries] :entry :as body} :body}
+            @(handler
+              {::reitit/match (match-of "Condition")
+               :params {"clinical-status" "active"
+                        "code" "http://snomed.info/sct|38341003"
+                        "__explain" "true"}})]
+
+        (is (= 200 status))
+
+        (testing "the bundle contains the query plan and three Conditions"
+          (is (= 4 (count (:entry body)))))
+
+        (testing "the first entry is the query plan"
+          (given (:resource first-entry)
+            :fhir/type := :fhir/OperationOutcome
+            [:issue 0 :diagnostics] := #fhir/string "SCANS(ordered): code, clinical-status; SEEKS: NONE"))
+
+        (testing "the other entries are the active Conditions with the code"
+          (is (= ["0" "1" "2"] (mapv (comp :id :resource) other-entries))))))))
+
 (deftest handler-previous-paging-test
   (with-handler [handler _ page-id-cipher]
     [[[:put {:fhir/type :fhir/Patient :id "0"}]
