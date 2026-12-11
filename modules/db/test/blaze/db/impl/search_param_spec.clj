@@ -4,6 +4,8 @@
    [blaze.coll.core-spec]
    [blaze.coll.spec :as cs]
    [blaze.db.impl.codec-spec]
+   [blaze.db.impl.cursor :as-alias cursor]
+   [blaze.db.impl.cursor-spec]
    [blaze.db.impl.db.spec]
    [blaze.db.impl.index :as-alias index]
    [blaze.db.impl.index.compartment.search-param-value-resource-spec]
@@ -73,7 +75,7 @@
                :modifier (s/nilable :blaze.db.search-param/modifier)
                :compiled-values (s/coll-of some? :min-count 1)
                :start-id (s/? :blaze.resource/id))
-  :ret (cs/coll-of ::index/handle))
+  :ret ::cursor/coll)
 
 (s/fdef search-param/ordered-compartment-index-handles
   :args (s/cat :search-param :blaze.db/search-param
@@ -83,7 +85,7 @@
                :modifier (s/nilable :blaze.db.search-param/modifier)
                :compiled-values (s/coll-of some? :min-count 1)
                :start-id (s/? :blaze.resource/id))
-  :ret (cs/coll-of ::index/handle))
+  :ret ::cursor/coll)
 
 (s/fdef search-param/matcher
   :args (s/cat :search-param :blaze.db/search-param

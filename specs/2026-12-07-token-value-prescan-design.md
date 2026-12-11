@@ -2,6 +2,7 @@
 
 - Start Date: 2026-12-07
 - Status: Accepted
+- Updated By: [Cursors Inside the Collections of Ordered Index Handles](2026-12-09-index-handle-cursors-design.md) in "Terms", "Goals", "Prescan", "Union" and "Laziness"
 - Issues: #4857
 
 ## Summary

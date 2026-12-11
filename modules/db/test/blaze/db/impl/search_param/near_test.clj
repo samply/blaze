@@ -2,14 +2,19 @@
   (:require
    [blaze.anomaly :as ba :refer [when-ok]]
    [blaze.byte-string-spec]
+   [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.cursor :as cursor]
+   [blaze.db.impl.cursor-test-util :as ctu]
+   [blaze.db.impl.index.index-handle :as ih]
    [blaze.db.impl.protocols :as p]
    [blaze.db.impl.search-param :as search-param]
    [blaze.db.impl.search-param-spec]
    [blaze.db.impl.search-param.near :as near]
    [blaze.db.impl.search-param.near.spec]
+   [blaze.db.kv-test-util :as kv-tu]
    [blaze.db.search-param-registry :as sr]
    [blaze.db.search-param-registry-spec]
-   [blaze.db.test-util :as dtu]
+   [blaze.db.test-util :as dtu :refer [with-db with-system-data]]
    [blaze.fhir.hash :as hash]
    [blaze.fhir.hash-spec]
    [blaze.fhir.spec.type]
@@ -179,3 +184,91 @@
           hash (hash/generate location)]
       (is (empty? (index-entries
                    (near-param search-param-registry) [] hash location))))))
+
+(def ^:private small-id-gen
+  (gen/elements ["0" "1" "2" "3" "a" "b" "ab"]))
+
+(defn- location [id place]
+  (cond-> {:fhir/type :fhir/Location :id id}
+    (not= :none place)
+    (assoc :position
+           {:fhir/type :fhir.Location/position
+            :latitude (if (= :near place) #fhir/decimal 51.3398M #fhir/decimal 10M)
+            :longitude #fhir/decimal 12.3731M})))
+
+(deftest ordered-index-handles-test
+  (testing "returns the current versions of the locations near in id order"
+    (satisfies-prop 20
+      (prop/for-all [first-places (gen/map small-id-gen (gen/elements [:near :far :none]))
+                     current-places (gen/map small-id-gen (gen/elements [:near :far :none]))
+                     deleted (gen/set small-id-gen)
+                     start-id small-id-gen
+                     ops (ctu/ops-gen small-id-gen)]
+        (with-system-data [{:blaze.db/keys [node] search-param-registry ::dtu/search-param-registry} dtu/config]
+          (cond-> [[[:put {:fhir/type :fhir/Patient :id "0"}]
+                    [:put {:fhir/type :fhir/Patient :id "z"}]]]
+            (seq first-places)
+            (conj (mapv (fn [[id place]] [:put (location id place)]) first-places))
+            (seq current-places)
+            (conj (mapv (fn [[id place]] [:put (location id place)]) current-places))
+            (seq deleted)
+            (conj (mapv #(vector :delete "Location" %) deleted)))
+
+          (let [search-param (near-param search-param-registry)
+                compiled-values (search-param/compile-values search-param nil ["51.3397|12.3731|900"])
+                tid (codec/tid "Location")
+                places (merge first-places current-places)
+                expected (sort (keep (fn [[id place]]
+                                       (when (and (= :near place) (not (deleted id)))
+                                         id))
+                                     places))
+                result (volatile! false)]
+            (with-db [db node]
+              (let [coll (p/-ordered-index-handles search-param db tid nil compiled-values)]
+                (vreset! result
+                         (and (cursor/cursor-coll? coll)
+                              (= expected (mapv ih/id (into [] coll)))
+                              (= (filter #(<= 0 (compare % start-id)) expected)
+                                 (mapv ih/id (into [] (p/-ordered-index-handles search-param db tid nil compiled-values start-id))))
+                              (= (ctu/expected-positions expected ops)
+                                 (ctu/actual-positions coll ops))
+                              (zero? (dtu/num-borrowed-iterators db))))))
+            @result))))))
+
+(deftest ordered-index-handles-open-failure-test
+  (testing "a leaf whose seek fails closes its iterators"
+    (with-system-data [{:blaze.db/keys [node] search-param-registry ::dtu/search-param-registry} dtu/config]
+      [[[:put (location "0" :near)]]]
+
+      (let [search-param (near-param search-param-registry)
+            compiled-values (search-param/compile-values search-param nil ["51.3397|12.3731|900"])
+            tid (codec/tid "Location")]
+        (with-db [db node]
+          (let [failing-db (assoc db :snapshot (kv-tu/failing-seek-snapshot (:snapshot db) :resource-as-of-index))]
+            (is (thrown-with-msg? Exception #"seek failed"
+                                  (into [] (p/-ordered-index-handles search-param failing-db tid nil compiled-values))))
+            (is (thrown-with-msg? Exception #"seek failed"
+                                  (into [] (p/-ordered-index-handles search-param failing-db tid nil compiled-values "0"))))
+            (is (zero? (dtu/num-borrowed-iterators db)))))))))
+
+(deftest ordered-index-handles-t-test
+  (with-system-data [{:blaze.db/keys [node] search-param-registry ::dtu/search-param-registry} dtu/config]
+    [[[:put (location "0" :near)]
+      [:put (location "1" :near)]]
+     [[:put (location "0" :far)]]
+     [[:put (location "2" :near)]]]
+
+    (let [search-param (near-param search-param-registry)
+          compiled-values (search-param/compile-values search-param nil ["51.3397|12.3731|900"])
+          tid (codec/tid "Location")
+          ids #(mapv ih/id (into [] (p/-ordered-index-handles search-param % tid nil compiled-values)))]
+      (testing "an older database value sees the versions of its t"
+        (with-db [db node 1]
+          (is (= ["0" "1"] (ids db)))))
+
+      (testing "the current database value"
+        (with-db [db node]
+          (is (= ["1" "2"] (ids db)))
+
+          (testing "since t sees only the resources changed after it"
+            (is (= ["2"] (ids (assoc db :since-t 2))))))))))

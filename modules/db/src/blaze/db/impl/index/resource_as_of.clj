@@ -388,12 +388,12 @@
       (rhc/put! cache t handle)
       (since since-t handle))))
 
-(defn- resource-handle-fn
+(defn resource-handle-fn
   "Returns a function of `tid` and `id` that returns the resource handle when
   found in `db` and changed after its `since-t`.
 
-  Uses the resource handle cache of `db` if it has one, seeking with
-  `iter` otherwise and on cache misses."
+  Uses the resource handle cache of `db` if it has one, seeking with `iter`, an
+  iterator of the ResourceAsOf index, otherwise and on cache misses."
   {:arglists '([db iter])}
   [{:keys [resource-handle-cache t since-t]} iter]
   (let [target-buf (bb/allocate max-key-size)

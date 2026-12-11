@@ -36,7 +36,7 @@
 
 (s/fdef ih/intersection
   :args (s/cat :index-handle-1 ::index/handle :index-handle-2 ::index/handle)
-  :ret ::index/handle)
+  :ret (s/nilable ::index/handle))
 
 (s/fdef ih/union
   :args (s/cat :index-handle-1 ::index/handle :index-handle-2 ::index/handle)

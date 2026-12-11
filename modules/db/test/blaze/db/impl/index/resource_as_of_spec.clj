@@ -51,6 +51,10 @@
                :id :blaze.resource/id)
   :ret (s/nilable :blaze.db/resource-handle))
 
+(s/fdef rao/resource-handle-fn
+  :args (s/cat :db :blaze.db.impl/db :iter :blaze.db.kv/iterator)
+  :ret fn?)
+
 (s/fdef rao/historic-resource-handle
   :args (s/cat :db :blaze.db.impl/db
                :tid :blaze.db/tid

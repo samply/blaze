@@ -5,6 +5,7 @@
    [blaze.coll.core :as coll]
    [blaze.db.api :as d]
    [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.cursor :as cursor]
    [blaze.db.impl.index.compartment.search-param-value-resource :as c-sp-vr]
    [blaze.db.impl.index.index-handle :as ih]
    [blaze.db.impl.index.resource-as-of :as rao]
@@ -172,40 +173,37 @@
       c-hash)))
 
 (defn index-handles
-  "Returns a reducible collection of index handles that have `compiled-value`,
-  ordered by id, starting at the version of the resource of type `tid` with
-  `start-id` and `start-hash` (optional)."
-  ([{:keys [snapshot]} c-hash tid compiled-value]
-   (sp-vr/index-handles-full-value snapshot c-hash tid compiled-value))
-  ([{:keys [snapshot]} c-hash tid compiled-value start-id start-hash]
-   (sp-vr/index-handles-full-value snapshot c-hash tid compiled-value start-id
-                                   start-hash)))
+  "Returns a cursor collection of index handles that have `compiled-value`,
+  ordered by id, starting at `start-id` (optional)."
+  ([db c-hash tid compiled-value]
+   (sp-vr/index-handles-full-value db c-hash tid compiled-value))
+  ([db c-hash tid compiled-value start-id]
+   (sp-vr/index-handles-full-value db c-hash tid compiled-value start-id)))
 
 (defn ordered-index-handles
-  "Returns a reducible collection of the union of the index handles
-  `index-handles` returns for each of `compiled-values`, ordered by id, starting
-  at the current version of the resource of type `tid` with `start-id`
-  (optional).
+  "Returns a cursor collection of the union of the cursor collections
+  `index-handles` returns for each of `compiled-values`, ordered by id,
+  starting at the resource of type `tid` with `start-id` (optional).
 
-  With several `compiled-values`, scans only the ones the function
-  `present-values` returns, because a RocksDB iterator is opened for each scan
-  and large value sets have mostly values without index entries. The function
-  `present-values` gets the compiled values and, with a start id, the start id.
+  With several `compiled-values`, unions only the ones the function
+  `present-values` returns, because a RocksDB iterator is opened for each
+  leaf and large value sets have mostly values without index entries. The
+  function `present-values` gets the compiled values and, with a start id, the
+  start id.
 
   The function `index-handles` gets a compiled value and, with a start id, the
-  start id and the hash of the current version of the start resource. The start
-  resource is looked up once for all `compiled-values`. Returns nothing if it
-  doesn't exist."
+  start id. The start resource is looked up once for all `compiled-values`.
+  Returns an empty cursor collection if it doesn't exist."
   ([present-values index-handles compiled-values]
    (if (= 1 (count compiled-values))
      (index-handles (first compiled-values))
      (u/present-values-union-index-handles #(present-values compiled-values)
                                            index-handles)))
   ([db tid present-values index-handles compiled-values start-id]
-   (if-let [{:keys [hash]} (u/existing-resource-handle db tid start-id)]
+   (if (u/existing-resource-handle db tid start-id)
      (ordered-index-handles #(present-values % start-id)
-                            #(index-handles % start-id hash) compiled-values)
-     [])))
+                            #(index-handles % start-id) compiled-values)
+     (cursor/empty-coll))))
 
 (defn- has-system? [value]
   (let [idx (str/index-of value "|")]
@@ -394,14 +392,14 @@
   (-ordered-compartment-index-handles [_ db compartment tid _ compiled-values]
     (ordered-index-handles
      (partial c-sp-vr/present-values (:snapshot db) compartment c-hash tid)
-     (partial c-sp-vr/index-handles (:snapshot db) compartment c-hash tid)
+     (partial c-sp-vr/index-handles db compartment c-hash tid)
      compiled-values))
 
   (-ordered-compartment-index-handles [_ db compartment tid _ compiled-values start-id]
     (ordered-index-handles
      db tid
      (partial c-sp-vr/present-values (:snapshot db) compartment c-hash tid)
-     (partial c-sp-vr/index-handles (:snapshot db) compartment c-hash tid)
+     (partial c-sp-vr/index-handles db compartment c-hash tid)
      compiled-values start-id))
 
   (-matcher [_ db modifier compiled-values]
@@ -549,21 +547,12 @@
   (-supports-ordered-index-handles [_ _ _ _ _]
     true)
 
-  (-ordered-index-handles
-    [search-param db tid modifier compiled-values]
-    (if (= 1 (count compiled-values))
-      (p/-index-handles search-param db tid modifier compiled-values)
-      (let [index-handles #(p/-index-handles search-param db tid modifier [%])]
-        (coll/eduction (mapcat index-handles) (sort compiled-values)))))
+  (-ordered-index-handles [_ db tid _ compiled-values]
+    (cursor/ids-coll (partial u/existing-resource-handle db tid) compiled-values))
 
-  (-ordered-index-handles
-    [search-param db tid modifier compiled-values start-id]
-    (let [compiled-values (drop-while #(not= start-id %) (sort compiled-values))
-          index-handles #(p/-index-handles search-param db tid modifier [%])]
-      (condp = (count compiled-values)
-        0 []
-        1 (index-handles (first compiled-values))
-        (coll/eduction (mapcat index-handles) compiled-values))))
+  (-ordered-index-handles [_ db tid _ compiled-values start-id]
+    (cursor/ids-coll (partial u/existing-resource-handle db tid) compiled-values
+                     start-id))
 
   (-index-handles [_ db tid _ compiled-values]
     (u/per-value-index-handles (partial id-index-handles db tid) compiled-values))

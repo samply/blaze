@@ -3,6 +3,7 @@
    [blaze.anomaly :as ba]
    [blaze.byte-string-spec]
    [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.cursor :as cursor]
    [blaze.db.impl.index.index-handle-test-util :as ih-tu]
    [blaze.db.impl.index.resource-search-param-value :as r-sp-v]
    [blaze.db.impl.protocols :as p]
@@ -350,7 +351,11 @@
           (let [compiled-values (search-param/compile-values search-param modifier ["ne1970-01-01T00:00:00Z"])]
             (is (empty? (ih-tu/version-ids (search-param/index-handles search-param db patient-tid modifier compiled-values))))
             (is (empty? (ih-tu/version-ids (search-param/index-handles search-param db patient-tid modifier compiled-values "a"))))
-            (is (empty? (ih-tu/version-ids (search-param/ordered-index-handles search-param db patient-tid modifier compiled-values))))))
+            (is (empty? (ih-tu/version-ids (search-param/ordered-index-handles search-param db patient-tid modifier compiled-values))))
+
+            (testing "the ordered index handles are a cursor collection"
+              (is (cursor/cursor-coll? (search-param/ordered-index-handles search-param db patient-tid modifier compiled-values)))
+              (is (cursor/cursor-coll? (search-param/ordered-index-handles search-param db patient-tid modifier compiled-values "a"))))))
 
         (testing "all targets match"
           (let [compiled-values (search-param/compile-values search-param modifier ["eq1970-01-01T00:00:00Z"])]

@@ -231,9 +231,9 @@
   (let [tids (atom #{})
         index-handles-full-value sp-vr/index-handles-full-value]
     (with-redefs [sp-vr/index-handles-full-value
-                  (fn [snapshot c-hash tid & args]
+                  (fn [db c-hash tid & args]
                     (swap! tids conj tid)
-                    (apply index-handles-full-value snapshot c-hash tid args))]
+                    (apply index-handles-full-value db c-hash tid args))]
       @(expand-tx-cmds node tx-cmds))
     @tids))
 

@@ -4,6 +4,7 @@
    [blaze.anomaly :as ba]
    [blaze.coll.core :as coll]
    [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.cursor :as cursor]
    [blaze.db.impl.index.index-handle :as ih]
    [blaze.db.impl.index.resource-search-param-value :as r-sp-v]
    [blaze.db.impl.protocols :as p]
@@ -54,6 +55,27 @@
      (referenced-index-handles db list-id hash-prefix tid start-id)
      [])))
 
+(defn- item-prefix
+  "Returns the prefix of the keys of the items of type `tid` of the list with
+  `list-id` and `list-hash-prefix`."
+  [list-id list-hash-prefix tid]
+  (r-sp-v/key-prefix list-tid list-id list-hash-prefix item-c-hash
+                     (codec/tid-byte-string tid)))
+
+(defn- ordered-index-handles
+  "Returns a cursor collection of the index handles of type `tid` that are
+  referenced by the list with `list-id`, ordered by id, starting with
+  `start-id` (optional)."
+  ([db tid list-id]
+   (if-let [hash-prefix (list-hash-prefix db list-id)]
+     (cursor/list-item-coll db tid (item-prefix list-id hash-prefix tid))
+     (cursor/empty-coll)))
+  ([db tid list-id start-id]
+   (if-let [hash-prefix (list-hash-prefix db list-id)]
+     (cursor/list-item-coll db tid (item-prefix list-id hash-prefix tid)
+                            start-id)
+     (cursor/empty-coll))))
+
 (defrecord SearchParamList [name type code]
   p/SearchParam
   (-validate-modifier [_ modifier]
@@ -68,19 +90,12 @@
   (-supports-ordered-index-handles [_ _ _ _ _]
     true)
 
-  (-ordered-index-handles
-    [search-param db tid modifier compiled-values]
-    (if (= 1 (count compiled-values))
-      (p/-index-handles search-param db tid modifier compiled-values)
-      (let [index-handles #(p/-index-handles search-param db tid modifier [%])]
-        (u/union-index-handles (map index-handles compiled-values)))))
+  (-ordered-index-handles [_ db tid _ list-ids]
+    (u/union-index-handles (mapv (partial ordered-index-handles db tid) list-ids)))
 
-  (-ordered-index-handles
-    [search-param db tid modifier compiled-values start-id]
-    (if (= 1 (count compiled-values))
-      (p/-index-handles search-param db tid modifier compiled-values start-id)
-      (let [index-handles #(p/-index-handles search-param db tid modifier [%] start-id)]
-        (u/union-index-handles (map index-handles compiled-values)))))
+  (-ordered-index-handles [_ db tid _ list-ids start-id]
+    (u/union-index-handles
+     (mapv #(ordered-index-handles db tid % start-id) list-ids)))
 
   (-index-handles [_ db tid _ list-ids]
     (u/per-value-index-handles (partial index-handles db tid) list-ids))

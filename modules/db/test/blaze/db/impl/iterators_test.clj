@@ -7,14 +7,10 @@
    [blaze.db.kv :as kv]
    [blaze.db.kv.mem]
    [blaze.db.kv.mem-spec]
-   [blaze.db.test-util :as dtu]
    [blaze.module.test-util :refer [with-system]]
    [blaze.test-util :as tu :refer [ba]]
    [clojure.spec.test.alpha :as st]
-   [clojure.test :as test :refer [deftest is testing]])
-  (:import
-   [java.lang AutoCloseable]
-   [java.util Iterator]))
+   [clojure.test :as test :refer [deftest is testing]]))
 
 (set! *warn-on-reflection* true)
 (st/instrument)
@@ -169,15 +165,6 @@
                      [(bs/from-byte-array (bytes-of larger-size 0x00))
                       #blaze/byte-string"04"])))))))
 
-(defn vec-from-iter [coll]
-  (let [iter (.iterator ^Iterable coll)]
-    (loop [res []]
-      (if (.hasNext iter)
-        (recur (conj res (.next iter)))
-        (do
-          (.close ^AutoCloseable iter)
-          res)))))
-
 (deftest keys-test
   (testing "normal read"
     (with-system [{kv-store ::kv/mem} config]
@@ -190,8 +177,7 @@
         (let [keys (i/keys snapshot :default bs/from-byte-buffer! #blaze/byte-string"00")]
 
           (is (= [#blaze/byte-string"00" #blaze/byte-string"01"]
-                 (vec keys)
-                 (vec-from-iter keys)))))))
+                 (vec keys)))))))
 
   (testing "isn't counted, because counting isn't constant-time"
     (with-system [{kv-store ::kv/mem} config]
@@ -215,8 +201,7 @@
       (with-open [snapshot (kv/new-snapshot kv-store)]
         (let [keys (i/keys snapshot :default bs/from-byte-buffer! #blaze/byte-string"00")]
           (is (= (mapv bs/from-byte-array mixed-size-keys)
-                 (vec keys)
-                 (vec-from-iter keys))))))))
+                 (vec keys))))))))
 
 (deftest entries-test
   (testing "isn't counted, because counting isn't constant-time"
@@ -236,26 +221,6 @@
                                  (map #(mapv bs/from-byte-buffer! %))
                                  #blaze/byte-string"00")))))))))
 
-(defn- counting-completions
-  "Returns a transducer that counts its completions in the volatile
-  `completions`."
-  [completions]
-  (fn [rf]
-    (fn
-      ([result]
-       (vswap! completions inc)
-       (rf result))
-      ([result input]
-       (rf result input)))))
-
-(defn- throwing-completion []
-  (fn [rf]
-    (fn
-      ([_]
-       (throw (Exception. "completion failed")))
-      ([result input]
-       (rf result input)))))
-
 (deftest prefix-keys-xf-test
   (with-system [{kv-store ::kv/mem} config]
     (kv/put!
@@ -270,82 +235,14 @@
         (let [keys (i/prefix-keys-xf snapshot :default (map bs/from-byte-buffer!)
                                      1 #blaze/byte-string"01")]
           (is (= [#blaze/byte-string"0100" #blaze/byte-string"0101"]
-                 (vec keys)
-                 (vec-from-iter keys)))))
+                 (vec keys)))))
 
       (testing "the transducer is completed"
         (is (= [[#blaze/byte-string"0100" #blaze/byte-string"0101"]]
                (vec (i/prefix-keys-xf snapshot :default
                                       (comp (map bs/from-byte-buffer!)
                                             (partition-all 3))
-                                      1 #blaze/byte-string"01")))))
-
-      (testing "closing an iterator twice"
-        (let [completions (volatile! 0)
-              iter (.iterator ^Iterable (i/prefix-keys-xf
-                                         snapshot :default
-                                         (comp (map bs/from-byte-buffer!)
-                                               (counting-completions completions))
-                                         1 #blaze/byte-string"01"))]
-          (is (= #blaze/byte-string"0100" (.next ^Iterator iter)))
-          (.close ^AutoCloseable iter)
-          (.close ^AutoCloseable iter)
-
-          (testing "completes the transducer only once"
-            (is (= 1 @completions)))
-
-          (testing "returns the kv iterator only once"
-            (with-open [iter-1 (kv/new-iterator snapshot :default)
-                        iter-2 (kv/new-iterator snapshot :default)]
-              (kv/seek-to-first! iter-1)
-              (kv/seek-to-last! iter-2)
-              (is (= #blaze/byte-string"0000"
-                     (bs/from-byte-array (kv/key iter-1))))))))
-
-      (testing "closing an iterator closes the kv iterator even if the completion throws"
-        (let [iter (.iterator ^Iterable (i/prefix-keys-xf
-                                         snapshot :default
-                                         (comp (map bs/from-byte-buffer!)
-                                               (throwing-completion))
-                                         1 #blaze/byte-string"01"))]
-          (is (= #blaze/byte-string"0100" (.next ^Iterator iter)))
-          (is (thrown? Exception (.close ^AutoCloseable iter)))
-          (is (zero? (dtu/num-borrowed-iterators {:snapshot snapshot}))))))))
-
-(deftest prefix-keys-xf-other-start-key-test
-  (with-system [{kv-store ::kv/mem} config]
-    (kv/put!
-     kv-store
-     [[:default (ba 0x01 0x00) bytes/empty]
-      [:default (ba 0x01 0x01) bytes/empty]
-      [:default (ba 0x01 0x02) bytes/empty]
-      [:default (ba 0x02 0x00) bytes/empty]])
-
-    (with-open [snapshot (kv/new-snapshot kv-store)]
-      (testing "starts at the start key if it exists"
-        (let [keys (i/prefix-keys-xf snapshot :default (map bs/from-byte-buffer!)
-                                     1 #blaze/byte-string"0101"
-                                     #blaze/byte-string"0100")]
-          (is (= [#blaze/byte-string"0101" #blaze/byte-string"0102"]
-                 (vec keys)
-                 (vec-from-iter keys)))))
-
-      (testing "starts at the other start key if the start key doesn't exist"
-        (let [keys (i/prefix-keys-xf snapshot :default (map bs/from-byte-buffer!)
-                                     1 #blaze/byte-string"010101"
-                                     #blaze/byte-string"0100")]
-          (is (= [#blaze/byte-string"0100" #blaze/byte-string"0101"
-                  #blaze/byte-string"0102"]
-                 (vec keys)
-                 (vec-from-iter keys)))))
-
-      (testing "starts at the other start key if no key is at or past the start key"
-        (let [keys (i/prefix-keys-xf snapshot :default (map bs/from-byte-buffer!)
-                                     1 #blaze/byte-string"0201"
-                                     #blaze/byte-string"0200")]
-          (is (= [#blaze/byte-string"0200"]
-                 (vec keys)
-                 (vec-from-iter keys))))))))
+                                      1 #blaze/byte-string"01"))))))))
 
 (deftest prefix-keys-prev-xf-test
   (with-system [{kv-store ::kv/mem} config]
@@ -369,3 +266,16 @@
                          snapshot :default
                          (comp (map bs/from-byte-buffer!) (partition-all 3))
                          1 #blaze/byte-string"01FF"))))))))
+
+(deftest sequential-test
+  (testing "the kv collections are sequential and not iterable"
+    (with-system [{kv-store ::kv/mem} config]
+      (with-open [snapshot (kv/new-snapshot kv-store)]
+        (doseq [coll [(i/keys snapshot :default bs/from-byte-buffer! #blaze/byte-string"00")
+                      (i/prefix-keys snapshot :default bs/from-byte-buffer! 1 #blaze/byte-string"00")
+                      (i/prefix-keys-prev snapshot :default bs/from-byte-buffer! 1 #blaze/byte-string"00")
+                      (i/entries snapshot :default identity)
+                      (i/prefix-entries snapshot :default identity 1 #blaze/byte-string"00")
+                      (i/prefix-entries-prev snapshot :default identity 1 #blaze/byte-string"00")]]
+          (is (sequential? coll))
+          (is (not (instance? Iterable coll))))))))

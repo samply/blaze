@@ -94,7 +94,7 @@
    (p/-sorted-index-handles search-param db tid direction start-id)))
 
 (defn ordered-index-handles
-  "Returns an iterable of index handles from `db` of type with `tid` that
+  "Returns a cursor collection of index handles from `db` of type with `tid` that
   satisfy at least one of the `compiled-values` at `search-param` with
   `modifier`, starting with `start-id` (optional).
 
@@ -105,7 +105,7 @@
    (p/-ordered-index-handles search-param db tid modifier compiled-values start-id)))
 
 (defn ordered-compartment-index-handles
-  "Returns an iterable of index handles from `db` in `compartment` of type
+  "Returns a cursor collection of index handles from `db` in `compartment` of type
   with `tid` that satisfy at least one of the `compiled-values` at
   `search-param`.
 

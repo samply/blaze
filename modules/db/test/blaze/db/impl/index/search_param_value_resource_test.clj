@@ -4,6 +4,8 @@
    [blaze.byte-string :as bs]
    [blaze.coll.core :as coll]
    [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.cursor :as cursor]
+   [blaze.db.impl.db :as db]
    [blaze.db.impl.index.index-handle :as ih]
    [blaze.db.impl.index.index-handle-spec]
    [blaze.db.impl.index.search-param-value-resource :as sp-vr]
@@ -19,8 +21,10 @@
    [blaze.fhir.hash :as hash]
    [blaze.module.test-util :refer [with-system]]
    [blaze.test-util :as tu :refer [satisfies-prop]]
+   [clojure.set :as set]
    [clojure.spec.alpha :as s]
    [clojure.spec.test.alpha :as st]
+   [clojure.string :as str]
    [clojure.test :as test :refer [deftest is testing]]
    [clojure.test.check.generators :as gen]
    [clojure.test.check.properties :as prop])
@@ -140,11 +144,18 @@
                     nil
                     [(key "0") (key "1")])))))))
 
-(deftest without-hash-prefix-test
-  (is (= #blaze/byte-string"0102" (sp-vr/without-hash-prefix #blaze/byte-string"010203040506"))))
-
 (def ^:private config
-  {::kv/mem {:column-families {:search-param-value-index nil}}})
+  {::kv/mem {:column-families {:search-param-value-index nil
+                               :resource-as-of-index nil}}})
+
+(defn- db [kv-store snapshot]
+  (db/->Db {:kv-store kv-store} kv-store nil snapshot 1 0))
+
+(defn- critical-prefix-of?
+  "Returns true if `id` is a critical id and a proper prefix of `start-id`."
+  [start-id id]
+  (and (<= 45 (count id) 63) (< (count id) (count start-id))
+       (str/starts-with? start-id id)))
 
 (defn- patient-ref [id]
   (codec/tid-id (codec/tid "Patient") id))
@@ -218,24 +229,30 @@
         (prop/for-all [entries prescan-entries-gen
                        other-entries prescan-entries-gen
                        values (gen/vector-distinct prescan-value-gen {:min-elements 1 :max-elements 20})
-                       start-id prescan-id-gen
-                       start-hash (s/gen :blaze.resource/hash)]
+                       start-id prescan-id-gen]
           (with-system [{kv-store ::kv/mem} config]
             (put-entries! kv-store c-hash tid entries)
             ;; entries of the types before and after the scanned one
             (put-entries! kv-store c-hash (dec tid) other-entries)
             (put-entries! kv-store c-hash (inc tid) other-entries)
             (with-open [snapshot (kv/new-snapshot kv-store)]
-              (and (= (scanned-values
-                       #(sp-vr/index-handles-full-value snapshot c-hash tid %)
-                       values)
-                      (sp-vr/present-values snapshot c-hash tid values))
-                   (= (scanned-values
-                       #(sp-vr/index-handles-full-value snapshot c-hash tid %
-                                                        start-id start-hash)
-                       values)
-                      (sp-vr/present-values snapshot c-hash tid values
-                                            start-id))))))))
+              (let [db (db kv-store snapshot)
+                    scanned (scanned-values
+                             #(sp-vr/index-handles-full-value db c-hash tid %
+                                                              start-id)
+                             values)
+                    present (sp-vr/present-values snapshot c-hash tid values
+                                                  start-id)]
+                (and (= (scanned-values
+                         #(sp-vr/index-handles-full-value db c-hash tid %)
+                         values)
+                        (sp-vr/present-values snapshot c-hash tid values))
+                     ;; the leaves skip the keys of critical ids that are
+                     ;; proper prefixes of the start id
+                     (set/subset? (set scanned) (set present))
+                     (or (some (partial critical-prefix-of? start-id)
+                               (map second entries))
+                         (= scanned present)))))))))
 
     (testing "uses one iterator and a number of seeks bounded by the values with entries"
       (satisfies-prop 100
@@ -275,3 +292,29 @@
             (testing "with start id"
               (is (= [(values 815)]
                      (sp-vr/present-values snapshot c-hash tid values "1"))))))))))
+
+(deftest index-handles-full-value-test
+  (with-system [{kv-store ::kv/mem} config]
+    (let [c-hash (codec/c-hash "subject")
+          tid (codec/tid "Observation")
+          hash-1 #blaze/hash"C9ADE22457D5AD750735B6B166E3CE8D6878D09B64C2C2868DCB6DE4C9EFBD4F"
+          hash-2 #blaze/hash"0E5D8A9BE21D9B6CDB2B9E5D4C6C5A0BE2B4CB5F0B0B0C0D0E0F101112131415"]
+      (kv/put! kv-store [(sp-vr/index-entry c-hash tid (patient-ref "x") "0" hash-1)
+                         (sp-vr/index-entry c-hash tid (patient-ref "x") "0" hash-2)
+                         (sp-vr/index-entry c-hash tid (patient-ref "x") "1" hash-1)
+                         (sp-vr/index-entry c-hash tid (patient-ref "xa") "2" hash-1)])
+      (with-open [snapshot (kv/new-snapshot kv-store)]
+        (let [db (db kv-store snapshot)]
+          (testing "returns a cursor collection of the index handles of the value"
+            (let [coll (sp-vr/index-handles-full-value db c-hash tid (patient-ref "x"))]
+              (is (cursor/cursor-coll? coll))
+              (is (= [["0" 2] ["1" 1]]
+                     (mapv (juxt ih/id (comp count ih/hash-prefixes)) (into [] coll))))))
+
+          (testing "starts at the start id"
+            (is (= ["1"]
+                   (mapv ih/id (into [] (sp-vr/index-handles-full-value
+                                         db c-hash tid (patient-ref "x") "1")))))
+            (is (= ["1"]
+                   (mapv ih/id (into [] (sp-vr/index-handles-full-value
+                                         db c-hash tid (patient-ref "x") "00")))))))))))

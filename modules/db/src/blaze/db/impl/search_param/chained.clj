@@ -4,6 +4,7 @@
    [blaze.byte-string :as bs]
    [blaze.coll.core :as coll]
    [blaze.db.impl.codec :as codec]
+   [blaze.db.impl.cursor :as cursor]
    [blaze.db.impl.index.index-handle :as ih]
    [blaze.db.impl.index.resource-search-param-value :as r-sp-v]
    [blaze.db.impl.index.single-version-id :as svi]
@@ -259,7 +260,7 @@
                                           compile-ref-value modifier
                                           compiled-values)]
       (p/-ordered-index-handles ref-search-param db tid nil values)
-      []))
+      (cursor/empty-coll)))
 
   (-ordered-index-handles
     [_ db tid modifier compiled-values start-id]
@@ -267,7 +268,7 @@
                                           compile-ref-value modifier
                                           compiled-values)]
       (p/-ordered-index-handles ref-search-param db tid nil values start-id)
-      []))
+      (cursor/empty-coll)))
 
   (-index-handles [_ db tid modifier compiled-values]
     (coll/eduction

@@ -3,6 +3,8 @@
    [blaze.byte-string-spec]
    [blaze.coll.spec :as cs]
    [blaze.db.impl.codec.spec]
+   [blaze.db.impl.cursor :as-alias cursor]
+   [blaze.db.impl.cursor-spec]
    [blaze.db.impl.db.spec]
    [blaze.db.impl.index :as-alias index]
    [blaze.db.impl.index.index-handle.spec]
@@ -52,7 +54,15 @@
 
 (s/fdef u/present-values-union-index-handles
   :args (s/cat :present-values ifn? :index-handles ifn?)
-  :ret (cs/coll-of ::index/handle))
+  :ret ::cursor/coll)
+
+(s/fdef u/union-index-handles
+  :args (s/cat :index-handles (s/coll-of ::cursor/coll))
+  :ret ::cursor/coll)
+
+(s/fdef u/intersection-index-handles
+  :args (s/cat :index-handles (s/coll-of ::cursor/coll))
+  :ret ::cursor/coll)
 
 (s/fdef u/reference-resource-handle-mapper
   :args (s/cat :db :blaze.db.impl/db))

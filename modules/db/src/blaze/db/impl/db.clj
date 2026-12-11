@@ -35,10 +35,10 @@
 
 (set! *warn-on-reflection* true)
 
-(defn- rev-include [db snapshot reference source-tid code]
+(defn- rev-include [db reference source-tid code]
   (coll/eduction
    (u/resource-handle-xf db source-tid)
-   (sp-vr/index-handles-full-value snapshot code source-tid reference)))
+   (sp-vr/index-handles-full-value db code source-tid reference)))
 
 (defn- sp-total
   [db {:keys [base]}]
@@ -190,7 +190,7 @@
                  (codec/tid target-type)))
 
   (-rev-include [db resource-handle source-type code]
-    (rev-include db snapshot (rh/tid-id resource-handle)
+    (rev-include db (rh/tid-id resource-handle)
                  (codec/tid source-type) (codec/c-hash code)))
 
   (-patient-everything [db patient-handle start end]

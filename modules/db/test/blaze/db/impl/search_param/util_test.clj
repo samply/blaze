@@ -2,6 +2,8 @@
   (:refer-clojure :exclude [hash])
   (:require
    [blaze.coll.core :as coll]
+   [blaze.db.impl.cursor :as cursor]
+   [blaze.db.impl.cursor-test-util :as ctu]
    [blaze.db.impl.index.index-handle :as ih]
    [blaze.db.impl.index.index-handle-spec]
    [blaze.db.impl.index.single-version-id :as svi]
@@ -200,11 +202,7 @@
     (let [coll (coll/eduction u/distinct-by-id [{:id "0"} {:id "0"}])]
       (testing "reduce"
         (is (= [{:id "0"}] (into [] coll)))
-        (is (= [{:id "0"}] (into [] coll))))
-
-      (testing "iterator"
-        (is (= [{:id "0"}] (seq coll)))
-        (is (= [{:id "0"}] (seq coll))))))
+        (is (= [{:id "0"}] (into [] coll))))))
 
   (testing "init delegates to the reducing function"
     (is (= [] ((u/distinct-by-id conj)))))
@@ -220,24 +218,46 @@
 (deftest present-values-union-index-handles-test
   (let [calls (atom 0)
         present-values (fn [] (swap! calls inc) ["a" "b"])
-        index-handles {"a" [(index-handle (svi "1" hash))]
-                       "b" [(index-handle (svi "0" hash))]}
+        index-handles {"a" (ctu/vector-coll [(index-handle (svi "1" hash))])
+                       "b" (ctu/vector-coll [(index-handle (svi "0" hash))])}
         coll (u/present-values-union-index-handles present-values index-handles)]
 
     (testing "the present values aren't determined before use"
       (is (zero? @calls)))
 
+    (testing "returns a cursor collection"
+      (is (cursor/cursor-coll? coll)))
+
     (testing "reducing returns the union of the index handles"
       (is (= [(index-handle (svi "0" hash)) (index-handle (svi "1" hash))]
              (into [] coll))))
-
-    (testing "iterating returns the union of the index handles"
-      (is (= [(index-handle (svi "0" hash)) (index-handle (svi "1" hash))]
-             (seq coll))))
 
     (testing "reducing again returns the same index handles"
       (is (= [(index-handle (svi "0" hash)) (index-handle (svi "1" hash))]
              (into [] coll))))
 
     (testing "the present values are determined only once"
-      (is (= 1 @calls)))))
+      (is (= 1 @calls))))
+
+  (testing "with one present value returns its index handles"
+    (is (= [(index-handle (svi "0" hash))]
+           (into [] (u/present-values-union-index-handles
+                     (constantly ["a"])
+                     {"a" (ctu/vector-coll [(index-handle (svi "0" hash))])})))))
+
+  (testing "without present values is empty"
+    (is (coll/empty? (u/present-values-union-index-handles
+                      (constantly []) {})))))
+
+(deftest union-index-handles-test
+  (is (= [(index-handle (svi "0" hash)) (index-handle (svi "1" hash))]
+         (into [] (u/union-index-handles
+                   [(ctu/vector-coll [(index-handle (svi "1" hash))])
+                    (ctu/vector-coll [(index-handle (svi "0" hash))])])))))
+
+(deftest intersection-index-handles-test
+  (is (= [(index-handle (svi "1" hash))]
+         (into [] (u/intersection-index-handles
+                   [(ctu/vector-coll [(index-handle (svi "1" hash))])
+                    (ctu/vector-coll [(index-handle (svi "0" hash))
+                                      (index-handle (svi "1" hash))])])))))

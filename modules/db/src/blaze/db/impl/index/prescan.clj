@@ -29,15 +29,18 @@
       bsb/to-bytes))
 
 (defn- start-id-key
-  "Returns the key of `prefix` and `value` followed by `start-id` and its size,
-  which all keys of the start id and of longer ids continuing it start with."
+  "Returns the key of `prefix` and `value` followed by `start-id`, the key the
+  value range leaves seek to.
+
+  Every key of an id at or after the start id lies at or after it, because
+  such an id either continues the start id or differs from it at a character
+  before its end."
   ^bytes [prefix value start-id]
-  (-> (bsb/allocate (+ (bs/size prefix) (bs/size value) 2
+  (-> (bsb/allocate (+ (bs/size prefix) (bs/size value) 1
                        (codec/id-size start-id)))
       (bsb/put-byte-string! prefix)
       (bsb/put-null-terminated-byte-string! value)
       (bsb/put-iso-8859-1-string! start-id)
-      (bsb/put-byte! (codec/id-size start-id))
       bsb/to-bytes))
 
 (defn- key< [a b]
@@ -128,11 +131,12 @@
   `column-family`, at or after the keys of the resource with `start-id`
   (optional). The `values` have to be distinct.
 
-  A value has keys at or after the keys of the start resource if its range holds
-  a key at or after the key of the value followed by the start id and its size.
-  That's exactly the case if a scan of the value starting at the start resource
-  returns anything, whether it starts at the key of a version of the start
-  resource or at the first key of the start id.
+  A value has keys at or after the start id if its range holds a key at or
+  after the key of the value followed by the start id, which is the key its
+  value range leaf seeks to. So every value whose leaf returns an index handle
+  is present. A value whose only keys at or after that key belong to critical
+  ids that are proper prefixes of the start id is present as well, although
+  its leaf skips them.
 
   Uses a single iterator and skips values without keys with only a comparison,
   so that its seeks are bounded by the values with keys, not by `values`."

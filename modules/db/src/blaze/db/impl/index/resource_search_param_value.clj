@@ -264,6 +264,13 @@
    (prefix-keys* snapshot (+ (key-size id) (long prefix-length))
                  (encode-key tid id hash-prefix c-hash start-value))))
 
+(defn key-prefix
+  "Returns the bytes of the keys of the resource version with `tid`, `id` and
+  `hash-prefix` with `c-hash` and `value`, which the keys of all values
+  starting with `value` start with."
+  ^bytes [tid id hash-prefix c-hash value]
+  (bs/to-byte-array (encode-key tid id hash-prefix c-hash value)))
+
 (defn index-entry [tid id hash c-hash value]
   [:resource-value-index
    (-> (bsb/allocate (+ (key-size id) (bs/size value)))
