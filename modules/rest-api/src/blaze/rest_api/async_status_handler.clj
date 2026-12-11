@@ -13,6 +13,14 @@
    [ring.util.response :as ring]
    [taoensso.timbre :as log]))
 
+(defn- envelope-response
+  "Returns a response with the stored `bundle` as body, marked as envelope, so
+  that the encoding doesn't tag it SUBSETTED if content is omitted from the
+  resources it contains. The bundle is a stored resource, but an envelope Blaze
+  generated around the response of the asynchronous request."
+  [bundle]
+  (assoc (ring/response bundle) :blaze/envelope? true))
+
 (defn- handler []
   (fn [{{:keys [id]} :path-params :blaze/keys [db]}]
     (-> (fhir-util/pull db "Task" id)
@@ -30,7 +38,7 @@
              "completed"
              (if-let [[type id] (some-> job job-async/response-bundle-ref fsr/split-literal-ref)]
                (do-sync [response-bundle (fhir-util/pull db type id)]
-                 (ring/response response-bundle))
+                 (envelope-response response-bundle))
                (let [resource (job-util/response-resource job)]
                  (ac/completed-future
                   (ring/response

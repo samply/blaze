@@ -6,6 +6,7 @@
   * special: binary."
   (:require
    [blaze.anomaly :as ba]
+   [blaze.fhir.binary-omission :as bo]
    [blaze.fhir.spec :as fhir-spec]
    [blaze.handler.util :as handler-util]
    [blaze.http.util :as hu]
@@ -88,13 +89,38 @@
   [response]
   (handler-util/append-vary response "Prefer"))
 
-(defn- encode-response-json [writing-context {:keys [body] :as response} content-type]
+(defn- error-response? [{:keys [status]}]
+  (<= 400 (or status 200)))
+
+(defn- omit-large-binary-content?
+  "Returns true if binary content larger than `max-size` has to be omitted
+  from `response`, because the preference `blaze.max-binary-size` is given and
+  `response` is a successful response with a body."
+  [max-size {:keys [body] :as response}]
+  (and max-size body (not (error-response? response))))
+
+(defn- omit-large-binary-content
+  "Omits binary content larger than `max-size` from the body of `response` and
+  lists the preference `blaze.max-binary-size` in its Preference-Applied
+  header.
+
+  The root of the body isn't tagged if the response is marked with
+  `:blaze/envelope?`, because it's an envelope although it's stored."
+  [{:blaze/keys [envelope?] :as response} max-size]
+  (-> (update response :body #(bo/omit-large-content max-size % {:envelope? (true? envelope?)}))
+      (handler-util/append-applied-preference
+       (keyword "blaze.preference.blaze.max-binary-size" (str max-size)))))
+
+(defn- encode-response-json
+  [writing-context max-size {:keys [body] :as response} content-type]
   (cond-> (vary-by-prefer response)
+    (omit-large-binary-content? max-size response) (omit-large-binary-content max-size)
     body (-> (update :body (partial generate-json writing-context))
              (ring/content-type content-type))))
 
-(defn- encode-response-xml [{:keys [body] :as response} content-type]
+(defn- encode-response-xml [max-size {:keys [body] :as response} content-type]
   (cond-> (vary-by-prefer response)
+    (omit-large-binary-content? max-size response) (omit-large-binary-content max-size)
     body (-> (update :body generate-xml)
              (ring/content-type content-type))))
 
@@ -139,16 +165,17 @@
     (= :accept source)
     (handler-util/append-vary "Accept")))
 
-(defn handle-response [writing-context opts request response]
-  (let [{:keys [format source]} (request-format request)]
+(defn handle-response [writing-context opts {:keys [headers] :as request} response]
+  (let [{:keys [format source]} (request-format request)
+        max-size (handler-util/max-binary-size headers)]
     (some->
      (case format
-       :fhir+json (encode-response-json writing-context response "application/fhir+json;charset=utf-8")
-       :fhir+xml (encode-response-xml response "application/fhir+xml;charset=utf-8")
-       :json (encode-response-json writing-context response "application/json;charset=utf-8")
-       :xml (encode-response-xml response "application/xml;charset=utf-8")
-       :text-json (encode-response-json writing-context response "text/json;charset=utf-8")
-       :text-xml (encode-response-xml response "text/xml;charset=utf-8")
+       :fhir+json (encode-response-json writing-context max-size response "application/fhir+json;charset=utf-8")
+       :fhir+xml (encode-response-xml max-size response "application/fhir+xml;charset=utf-8")
+       :json (encode-response-json writing-context max-size response "application/json;charset=utf-8")
+       :xml (encode-response-xml max-size response "application/xml;charset=utf-8")
+       :text-json (encode-response-json writing-context max-size response "text/json;charset=utf-8")
+       :text-xml (encode-response-xml max-size response "text/xml;charset=utf-8")
        (when (:accept-all? opts) (dissoc response :body)))
      (vary-by-accept source))))
 
@@ -161,10 +188,10 @@
      (handler request #(respond (handle-response writing-context opts request %)) raise))))
 
 (defn- handle-binary-response
-  [writing-context {:keys [format source]} response]
+  [writing-context max-size {:keys [format source]} response]
   (-> (case format
-        :fhir+json (encode-response-json writing-context response "application/fhir+json;charset=utf-8")
-        :fhir+xml (encode-response-xml response "application/fhir+xml;charset=utf-8")
+        :fhir+json (encode-response-json writing-context max-size response "application/fhir+json;charset=utf-8")
+        :fhir+xml (encode-response-xml max-size response "application/fhir+xml;charset=utf-8")
         (encode-response-binary writing-context (vary-by-prefer response)))
       (vary-by-accept source)))
 
@@ -186,7 +213,8 @@
   the handler returns the complete resource."
   [handler writing-context]
   (fn [request respond raise]
-    (let [request-format (request-format request)]
+    (let [request-format (request-format request)
+          max-size (handler-util/max-binary-size (:headers request))]
       (handler (cond-> request (not (fhir-format? request-format)) remove-summary)
-               #(respond (handle-binary-response writing-context request-format %))
+               #(respond (handle-binary-response writing-context max-size request-format %))
                raise))))

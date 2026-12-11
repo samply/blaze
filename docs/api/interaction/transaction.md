@@ -47,6 +47,8 @@ On success, Blaze returns a `200 OK` with a Bundle of type `transaction-response
 
 By default, response entries of writes don't contain the resources themselves. Setting the `Prefer` header to `return=representation` will return the created or updated resources under `Bundle.entry.resource`. Transactions don't return `OperationOutcome`s in their entries, so `return=OperationOutcome` is ignored. See [Preferences](../prefer.md).
 
+The transaction interaction honors the preference `blaze.max-binary-size` for the resources in the response entries. See [Maximum Binary Size](../prefer.md#maximum-binary-size). <Badge type="warning" text="Since 1.15.0"/>
+
 ## Handling Errors
 
 Transactions are processed atomically: if any entry fails, no changes are applied at all. In that case Blaze returns an error status matching the failed entry (e.g. `409 Conflict` on a referential integrity violation or `412 Precondition Failed` on a failed precondition) with a single `OperationOutcome` detailing the error. For errors detected while validating the bundle, the offending entry is given in `OperationOutcome.issue.expression`, e.g. `Bundle.entry[0].request.url`.

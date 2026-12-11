@@ -95,7 +95,9 @@ Next links are opaque and form a [paging session](../../api.md#paging-sessions) 
 
 ## Response
 
-On success the operation returns a `200 OK` together with a Bundle of type `searchset`. The following errors can occur:
+On success the operation returns a `200 OK` together with a Bundle of type `searchset`. The operation honors the preference `blaze.max-binary-size`. See [Maximum Binary Size](../prefer.md#maximum-binary-size). <Badge type="warning" text="Since 1.15.0"/>
+
+The following errors can occur:
 
 | Status | Issue Code | Reason                                                                       |
 |--------|------------|------------------------------------------------------------------------------|

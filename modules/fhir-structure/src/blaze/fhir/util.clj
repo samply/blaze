@@ -3,7 +3,7 @@
   (:require
    [blaze.anomaly :as ba :refer [if-ok when-ok]]
    [blaze.fhir.spec.type :as type]
-   [blaze.util :refer [str]]
+   [blaze.util :as u :refer [str]]
    [clojure.string :as str]
    [cognitect.anomalies :as anom])
   (:import
@@ -79,6 +79,22 @@
   [{{system-value :value} :system {code-value :value} :code}]
   (and (= "http://terminology.hl7.org/CodeSystem/v3-ObservationValue" system-value)
        (= "SUBSETTED" code-value)))
+
+(defn- conj-subsetted
+  "Adds the SUBSETTED coding to `tags` unless they already contain one."
+  [tags]
+  (if (some subsetted? tags)
+    tags
+    (u/conj-vec tags subsetted)))
+
+(def ^:private update-meta
+  (fnil update #fhir/Meta{}))
+
+(defn tag-subsetted
+  "Tags `resource` with the SUBSETTED coding in `meta.tag`, creating `meta` if
+  absent. Doesn't duplicate an existing SUBSETTED tag."
+  [resource]
+  (update resource :meta update-meta :tag conj-subsetted))
 
 (defn- nat-cmp [^Comparable x y]
   (.compareTo x y))
