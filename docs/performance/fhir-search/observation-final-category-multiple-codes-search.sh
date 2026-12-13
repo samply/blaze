@@ -35,8 +35,8 @@ download-resources-elements-subject() {
 }
 
 restart "$compose_file"
-name="top-5-laboratory-codes"
-codes="http://loinc.org|49765-1,http://loinc.org|20565-8,http://loinc.org|2069-3,http://loinc.org|38483-4,http://loinc.org|2339-0"
+name="mid-5-laboratory-codes"
+codes="http://loinc.org|3094-0,http://loinc.org|2951-2,http://loinc.org|2823-3,http://loinc.org|2345-7,http://loinc.org|2160-0"
 profile "$compose_file" "count-$name" count-resources "$name" "laboratory" "$codes"
 profile "$compose_file" "download-$name" download-resources "$name" "laboratory" "$codes"
 profile "$compose_file" "download-subject-$name" download-resources-elements-subject "$name" "laboratory" "$codes"

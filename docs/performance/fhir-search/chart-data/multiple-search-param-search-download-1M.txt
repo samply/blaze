@@ -1,8 +1,4 @@
-| LEA47 | laboratory | 30.9 |
-| LEA47 | vital-signs | 23.0 |
-| LEA58 | laboratory | 36.2 |
-| LEA58 | vital-signs | 56.5 |
-| LEA79 | laboratory | 136.2 |
+| LEA79 | laboratory | 135.3 |
 | LEA79 | vital-signs | 129.1 |
-| A5N46 | laboratory | 185.1 |
+| A5N46 | laboratory | 173.9 |
 | A5N46 | vital-signs | 91.3 |

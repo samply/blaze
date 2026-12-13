@@ -238,7 +238,7 @@ Two sets of codes were used:
 
 | Category    | Name  | Codes                                     |
 |-------------|-------|-------------------------------------------|
-| laboratory  | top-5 | 49765-1, 20565-8, 2069-3, 38483-4, 2339-0 |
+| laboratory  | mid-5 | 3094-0, 2951-2, 2823-3, 2345-7, 2160-0    |
 | vital-signs | low-5 | 2713-6, 8478-0, 8310-5, 77606-2, 9843-4   |
 
 ### Script
@@ -249,13 +249,9 @@ The script `observation-final-category-multiple-codes-search.sh` is used.
 
 | System | Dataset | Category    | Codes | # Hits | Time (s) | StdDev | Res/s ¹ |
 |--------|---------|-------------|------:|-------:|---------:|-------:|--------:|
-| LEA47  | 1M      | laboratory  | top-5 | 90.3 M |   398.47 |  1.039 | 226.5 k |
-| LEA47  | 1M      | vital-signs | low-5 |  3.5 M |     5.45 |  0.436 | 646.7 k |
-| LEA58  | 1M      | laboratory  | top-5 | 90.3 M |   352.50 |  8.995 | 256.1 k |
-| LEA58  | 1M      | vital-signs | low-5 |  3.5 M |     1.43 |  0.018 |   2.5 M |
-| LEA79  | 1M      | laboratory  | top-5 | 90.3 M |   127.18 |  2.345 | 709.8 k |
+| LEA79  | 1M      | laboratory  | mid-5 |  1.1 M |     0.27 |  0.010 |   4.2 M |
 | LEA79  | 1M      | vital-signs | low-5 |  3.5 M |     0.77 |  0.014 |   4.6 M |
-| A5N46  | 1M      | laboratory  | top-5 | 90.3 M |   125.37 |  0.601 | 720.0 k |
+| A5N46  | 1M      | laboratory  | mid-5 |  1.1 M |     0.30 |  0.003 |   3.7 M |
 | A5N46  | 1M      | vital-signs | low-5 |  3.5 M |     2.17 |  0.124 |   1.6 M |
 
 ¹ resources per second
@@ -265,18 +261,14 @@ The script `observation-final-category-multiple-codes-search.sh` is used.
 <BarChart src="fhir-search/chart-data/multiple-search-param-search-download-1M.txt"
   title="Multiple Search Param Search - Download - Dataset 1M"
   x-label="System" :x-col="2"
-  y-label="Resources/s" :y-col="4" :y-max="180"
+  y-label="Resources/s" :y-col="4" :y-max="200"
   :series="['laboratory', 'vital-signs']" />
 
 | System | Dataset | Category    | Codes | # Hits | Time (s) |  StdDev | Res/s ¹ |
 |--------|---------|-------------|------:|-------:|---------:|--------:|--------:|
-| LEA47  | 1M      | laboratory  | top-5 | 90.3 M |  2923.45 |   7.951 |  30.9 k |
-| LEA47  | 1M      | vital-signs | low-5 |  3.5 M |   153.07 |  29.422 |  23.0 k |
-| LEA58  | 1M      | laboratory  | top-5 | 90.3 M |  2490.08 | 101.868 |  36.2 k |
-| LEA58  | 1M      | vital-signs | low-5 |  3.5 M |    62.43 |   0.356 |  56.5 k |
-| LEA79  | 1M      | laboratory  | top-5 | 90.3 M |   662.72 |   0.319 | 136.2 k |
+| LEA79  | 1M      | laboratory  | mid-5 |  1.1 M |     8.23 |   0.070 | 135.3 k |
 | LEA79  | 1M      | vital-signs | low-5 |  3.5 M |    27.30 |   0.187 | 129.1 k |
-| A5N46  | 1M      | laboratory  | top-5 | 90.3 M |   487.75 |   0.200 | 185.1 k |
+| A5N46  | 1M      | laboratory  | mid-5 |  1.1 M |     6.41 |   0.069 | 173.9 k |
 | A5N46  | 1M      | vital-signs | low-5 |  3.5 M |    38.60 |   0.130 |  91.3 k |
 
 ¹ resources per second
@@ -287,13 +279,9 @@ If only a subset of a resource's information is needed, the `_elements` search p
 
 | System | Dataset | Category    | Codes | # Hits | Time (s) |  StdDev | Res/s ¹ |
 |--------|---------|-------------|------:|-------:|---------:|--------:|--------:|
-| LEA47  | 1M      | laboratory  | top-5 | 90.3 M |  2625.21 |  24.973 |  34.4 k |
-| LEA47  | 1M      | vital-signs | low-5 |  3.5 M |   118.72 |   0.099 |  29.7 k |
-| LEA58  | 1M      | laboratory  | top-5 | 90.3 M |  2200.60 | 232.968 |  41.0 k |
-| LEA58  | 1M      | vital-signs | low-5 |  3.5 M |    54.94 |   5.827 |  64.2 k |
-| LEA79  | 1M      | laboratory  | top-5 | 90.3 M |   657.35 |   0.573 | 137.3 k |
+| LEA79  | 1M      | laboratory  | mid-5 |  1.1 M |     8.01 |   0.047 | 139.1 k |
 | LEA79  | 1M      | vital-signs | low-5 |  3.5 M |    26.73 |   0.037 | 131.8 k |
-| A5N46  | 1M      | laboratory  | top-5 | 90.3 M |   477.04 |   0.481 | 189.2 k |
+| A5N46  | 1M      | laboratory  | mid-5 |  1.1 M |     6.01 |   0.016 | 185.4 k |
 | A5N46  | 1M      | vital-signs | low-5 |  3.5 M |    38.19 |   0.049 |  92.3 k |
 
 ¹ resources per second
@@ -400,21 +388,6 @@ The script `code-value-search.sh` is used.
 
 ¹ resources per second
 
-### Downloading Resources with Subsetting
-
-If only a subset of a resource's information is needed, the `_elements` search parameter can be used to retrieve only specific properties. In this case, `_elements=subject` was used.
-
-| System | Dataset | Code    | Value | # Hits | Time (s) | StdDev |  Res/s ¹ |
-|--------|---------|---------|------:|-------:|---------:|-------:|---------:|
-| LEA79  | 1M      | 29463-7 |  26.8 |  1.6 M |   200.55 |  0.214 |    7.8 k |
-| LEA79  | 1M      | 29463-7 |  79.5 |  7.9 M |   222.41 |  0.084 |   35.3 k |
-| LEA79  | 1M      | 29463-7 |   183 | 15.9 M |   250.81 |  0.190 |   63.4 k |
-| A5N46  | 1M      | 29463-7 |  26.8 |  1.6 M |   572.10 |  0.203 |    2.7 k |
-| A5N46  | 1M      | 29463-7 |  79.5 |  7.9 M |   738.49 |  4.237 |   10.6 k |
-| A5N46  | 1M      | 29463-7 |   183 | 15.9 M |  1106.69 |  0.342 |   14.4 k |
-
-¹ resources per second
-
 ## Code and Date Search
 
 This section evaluates the performance of FHIR Search for selecting Observation resources with a specific code and date.
@@ -428,40 +401,28 @@ The script `code-date-search.sh` is used.
 | System | Dataset | Code    | Date | # Hits | Time (s) | StdDev | Res/s ¹ |
 |--------|---------|---------|-----:|-------:|---------:|-------:|--------:|
 | LEA47  | 1M      | 8310-5  | 2013 |   50 k |     0.42 |  0.006 | 119.1 k | 
-| LEA47  | 1M      | 8310-5  | 2019 |   85 k |     0.42 |  0.008 | 200.9 k | 
 | LEA47  | 1M      | 8310-5  | 2020 |  273 k |     0.45 |  0.001 | 601.3 k |
 | LEA47  | 1M      | 55758-7 | 2013 |  549 k |    18.38 |  2.954 |  29.9 k | 
-| LEA47  | 1M      | 55758-7 | 2019 |  1.0 M |    16.52 |  0.112 |  63.2 k | 
 | LEA47  | 1M      | 55758-7 | 2020 |  1.1 M |    16.74 |  0.238 |  63.9 k |
 | LEA47  | 1M      | 72514-3 | 2013 |  1.4 M |   220.21 | 38.049 |   6.6 k | 
-| LEA47  | 1M      | 72514-3 | 2019 |  2.8 M |   278.23 | 10.056 |  10.2 k | 
 | LEA47  | 1M      | 72514-3 | 2020 |  2.9 M |   274.85 | 20.144 |  10.7 k |
 | LEA58  | 1M      | 8310-5  | 2013 |   50 k |     0.41 |  0.009 | 121.7 k | 
-| LEA58  | 1M      | 8310-5  | 2019 |   85 k |     0.41 |  0.008 | 208.2 k | 
 | LEA58  | 1M      | 8310-5  | 2020 |  273 k |     0.41 |  0.003 | 662.0 k |
 | LEA58  | 1M      | 55758-7 | 2013 |  549 k |     9.45 |  0.038 |  58.0 k | 
-| LEA58  | 1M      | 55758-7 | 2019 |  1.0 M |     9.68 |  0.025 | 107.8 k | 
 | LEA58  | 1M      | 55758-7 | 2020 |  1.1 M |     9.57 |  0.020 | 111.8 k |
 | LEA58  | 1M      | 72514-3 | 2013 |  1.4 M |    16.96 |  0.180 |  85.1 k | 
-| LEA58  | 1M      | 72514-3 | 2019 |  2.8 M |    17.01 |  0.076 | 167.1 k | 
 | LEA58  | 1M      | 72514-3 | 2020 |  2.9 M |    17.29 |  0.085 | 170.2 k |
 | LEA79  | 1M      | 8310-5  | 2013 |   50 k |     0.22 |  0.000 | 228.8 k |
-| LEA79  | 1M      | 8310-5  | 2019 |   85 k |     0.22 |  0.001 | 386.7 k |
 | LEA79  | 1M      | 8310-5  | 2020 |  273 k |     0.23 |  0.011 |   1.2 M |
 | LEA79  | 1M      | 55758-7 | 2013 |  549 k |     2.38 |  0.115 | 230.4 k |
-| LEA79  | 1M      | 55758-7 | 2019 |  1.0 M |     2.48 |  0.195 | 419.9 k |
 | LEA79  | 1M      | 55758-7 | 2020 |  1.1 M |     2.44 |  0.161 | 438.5 k |
 | LEA79  | 1M      | 72514-3 | 2013 |  1.4 M |     4.70 |  0.105 | 307.0 k |
-| LEA79  | 1M      | 72514-3 | 2019 |  2.8 M |     4.85 |  0.391 | 585.8 k |
 | LEA79  | 1M      | 72514-3 | 2020 |  2.9 M |     5.02 |  0.486 | 585.7 k |
 | A5N46  | 1M      | 8310-5  | 2013 |   50 k |     0.26 |  0.030 | 192.3 k | 
-| A5N46  | 1M      | 8310-5  | 2019 |   85 k |     0.26 |  0.015 | 328.5 k | 
 | A5N46  | 1M      | 8310-5  | 2020 |  273 k |     0.25 |  0.006 |   1.1 M |
 | A5N46  | 1M      | 55758-7 | 2013 |  549 k |    40.72 |  0.510 |  13.5 k | 
-| A5N46  | 1M      | 55758-7 | 2019 |  1.0 M |    40.13 |  0.070 |  26.0 k | 
 | A5N46  | 1M      | 55758-7 | 2020 |  1.1 M |    39.83 |  0.070 |  26.9 k |
 | A5N46  | 1M      | 72514-3 | 2013 |  1.4 M |    53.44 |  0.792 |  27.0 k | 
-| A5N46  | 1M      | 72514-3 | 2019 |  2.8 M |    50.19 |  0.377 |  56.6 k | 
 | A5N46  | 1M      | 72514-3 | 2020 |  2.9 M |    49.06 |  0.179 |  60.0 k |
 
 ¹ resources per second
@@ -471,40 +432,28 @@ The script `code-date-search.sh` is used.
 | System | Dataset | Code    | Date | # Hits | Time (s) |  StdDev | Res/s ¹ |
 |--------|---------|---------|-----:|-------:|---------:|--------:|--------:|
 | LEA47  | 1M      | 8310-5  | 2013 |   50 k |     5.93 |   0.016 |   8.5 k |
-| LEA47  | 1M      | 8310-5  | 2019 |   85 k |     6.60 |   0.025 |  12.9 k |
 | LEA47  | 1M      | 8310-5  | 2020 |  273 k |     9.89 |   0.062 |  27.6 k |
 | LEA47  | 1M      | 55758-7 | 2013 |  549 k |   253.20 |   1.566 |   2.2 k |
-| LEA47  | 1M      | 55758-7 | 2019 |  1.0 M |   470.48 | 266.452 |   2.2 k |
 | LEA47  | 1M      | 55758-7 | 2020 |  1.1 M |   274.58 |  10.132 |   3.9 k |
 | LEA47  | 1M      | 72514-3 | 2013 |  1.4 M |  3107.67 | 498.287 |     464 |
-| LEA47  | 1M      | 72514-3 | 2019 |  2.8 M |  4180.95 | 150.134 |     680 |
 | LEA47  | 1M      | 72514-3 | 2020 |  2.9 M |  4316.09 |   9.551 |     682 |
 | LEA58  | 1M      | 8310-5  | 2013 |   50 k |     6.06 |   0.025 |   8.3 k |
-| LEA58  | 1M      | 8310-5  | 2019 |   85 k |     6.75 |   0.057 |  12.6 k |
 | LEA58  | 1M      | 8310-5  | 2020 |  273 k |    10.03 |   0.065 |  27.2 k |
 | LEA58  | 1M      | 55758-7 | 2013 |  549 k |   251.57 |   0.633 |   2.2 k |
-| LEA58  | 1M      | 55758-7 | 2019 |  1.0 M |   264.94 |   1.160 |   3.9 k |
 | LEA58  | 1M      | 55758-7 | 2020 |  1.1 M |   265.40 |   2.129 |   4.0 k |
 | LEA58  | 1M      | 72514-3 | 2013 |  1.4 M |   468.79 |   3.568 |   3.1 k |
-| LEA58  | 1M      | 72514-3 | 2019 |  2.8 M |   505.10 |   8.743 |   5.6 k |
 | LEA58  | 1M      | 72514-3 | 2020 |  2.9 M |   504.28 |   4.828 |   5.8 k |
 | LEA79  | 1M      | 8310-5  | 2013 |   50 k |     3.85 |   0.012 |  13.1 k |
-| LEA79  | 1M      | 8310-5  | 2019 |   85 k |     3.99 |   0.016 |  21.3 k |
 | LEA79  | 1M      | 8310-5  | 2020 |  273 k |     4.64 |   0.064 |  58.9 k |
 | LEA79  | 1M      | 55758-7 | 2013 |  549 k |   136.36 |   0.194 |   4.0 k |
-| LEA79  | 1M      | 55758-7 | 2019 |  1.0 M |   138.46 |   0.265 |   7.5 k |
 | LEA79  | 1M      | 55758-7 | 2020 |  1.1 M |   138.38 |   0.187 |   7.7 k |
 | LEA79  | 1M      | 72514-3 | 2013 |  1.4 M |   255.63 |   1.297 |   5.6 k |
-| LEA79  | 1M      | 72514-3 | 2019 |  2.8 M |   262.01 |   0.576 |  10.9 k |
 | LEA79  | 1M      | 72514-3 | 2020 |  2.9 M |   266.16 |   5.077 |  11.1 k |
 | A5N46  | 1M      | 8310-5  | 2013 |   50 k |     2.84 |   0.027 |  17.8 k |
-| A5N46  | 1M      | 8310-5  | 2019 |   85 k |     2.91 |   0.005 |  29.3 k |
 | A5N46  | 1M      | 8310-5  | 2020 |  273 k |     3.56 |   0.014 |  76.7 k |
 | A5N46  | 1M      | 55758-7 | 2013 |  549 k |   337.73 |   0.167 |   1.6 k |
-| A5N46  | 1M      | 55758-7 | 2019 |  1.0 M |   340.76 |   0.366 |   3.1 k |
 | A5N46  | 1M      | 55758-7 | 2020 |  1.1 M |   343.58 |   3.412 |   3.1 k |
 | A5N46  | 1M      | 72514-3 | 2013 |  1.4 M |   595.07 |   0.210 |   2.4 k |
-| A5N46  | 1M      | 72514-3 | 2019 |  2.8 M |   662.32 |   0.099 |   4.3 k |
 | A5N46  | 1M      | 72514-3 | 2020 |  2.9 M |   668.22 |   0.441 |   4.4 k |
 
 ¹ resources per second
@@ -522,28 +471,20 @@ The script `category-date-search.sh` is used.
 | System | Dataset | Code        | Date | # Hits | Time (s) | StdDev | Res/s ¹ |
 |--------|---------|-------------|-----:|-------:|---------:|-------:|--------:|
 | LEA47  | 1M      | laboratory  | 2013 | 19.6 M |   194.72 |  1.585 | 100.8 k | 
-| LEA47  | 1M      | laboratory  | 2019 | 38.4 M |   204.33 |  0.532 | 187.9 k | 
 | LEA47  | 1M      | laboratory  | 2020 | 44.9 M |   205.06 |  0.565 | 219.0 k |
 | LEA47  | 1M      | vital-signs | 2013 |  7.6 M |   326.83 |  6.978 |  23.2 k | 
-| LEA47  | 1M      | vital-signs | 2019 | 14.3 M |   338.42 |  0.157 |  42.3 k | 
 | LEA47  | 1M      | vital-signs | 2020 | 15.8 M |   334.29 |  4.415 |  47.2 k |
 | LEA58  | 1M      | laboratory  | 2013 | 19.6 M |   118.38 |  0.677 | 165.8 k | 
-| LEA58  | 1M      | laboratory  | 2019 | 38.4 M |   117.87 |  0.465 | 325.8 k | 
 | LEA58  | 1M      | laboratory  | 2020 | 44.9 M |   140.11 | 19.633 | 320.5 k |
 | LEA58  | 1M      | vital-signs | 2013 |  7.6 M |    43.99 |  0.135 | 172.8 k | 
-| LEA58  | 1M      | vital-signs | 2019 | 14.3 M |    45.09 |  0.629 | 317.8 k | 
 | LEA58  | 1M      | vital-signs | 2020 | 15.8 M |    44.77 |  0.547 | 352.8 k |
 | LEA79  | 1M      | laboratory  | 2013 | 19.6 M |    53.53 |  0.386 | 366.7 k |
-| LEA79  | 1M      | laboratory  | 2019 | 38.4 M |    54.43 |  3.032 | 705.5 k |
 | LEA79  | 1M      | laboratory  | 2020 | 44.9 M |    52.61 |  0.594 | 853.5 k |
 | LEA79  | 1M      | vital-signs | 2013 |  7.6 M |    22.75 |  0.540 | 334.1 k |
-| LEA79  | 1M      | vital-signs | 2019 | 14.3 M |    22.92 |  0.962 | 625.1 k |
 | LEA79  | 1M      | vital-signs | 2020 | 15.8 M |    22.30 |  0.053 | 708.2 k |
 | A5N46  | 1M      | laboratory  | 2013 | 19.6 M |    90.42 |  0.280 | 217.1 k | 
-| A5N46  | 1M      | laboratory  | 2019 | 38.4 M |    91.07 |  0.251 | 421.6 k | 
 | A5N46  | 1M      | laboratory  | 2020 | 44.9 M |    91.20 |  0.116 | 492.3 k |
 | A5N46  | 1M      | vital-signs | 2013 |  7.6 M |    61.77 |  0.655 | 123.1 k | 
-| A5N46  | 1M      | vital-signs | 2019 | 14.3 M |    66.35 |  0.400 | 216.0 k | 
 | A5N46  | 1M      | vital-signs | 2020 | 15.8 M |    66.28 |  0.570 | 238.3 k |
 
 ## Code and Patient Search
