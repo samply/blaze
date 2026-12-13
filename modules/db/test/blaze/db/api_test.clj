@@ -9907,8 +9907,8 @@
               (given (explain-type-query db "Encounter" clauses)
                 :scan-type := :ordered
                 [:scan-clauses count] := 2
-                [:scan-clauses 0 :code] := "diagnosis:Condition.code"
-                [:scan-clauses 1 :code] := "status"
+                [:scan-clauses 0 :code] := "status"
+                [:scan-clauses 1 :code] := "diagnosis:Condition.code"
                 :seek-clauses :? empty?))))
 
         (testing "Encounter with bar Condition"

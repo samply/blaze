@@ -51,6 +51,44 @@
           :small := [[[::search-param-small]] [[::search-param-large]]]
           :large :? empty?))))
 
+  (testing "small clauses are sorted by ascending estimated scan size"
+    (st/with-instrument-disabled
+      (with-redefs [search-param/estimated-scan-size
+                    (fn [search-param _ _ _ _]
+                      (case search-param ::sp-a 5 ::sp-b 1 ::sp-c 9))]
+        (given (plan/group-by-estimated-scan-size
+                ::db ::tid [[[::sp-a]] [[::sp-b]] [[::sp-c]]])
+          :small := [[[::sp-b]] [[::sp-a]] [[::sp-c]]]
+          :large :? empty?))))
+
+  (testing "a small clause with zero estimated scan size comes first"
+    (st/with-instrument-disabled
+      (with-redefs [search-param/estimated-scan-size
+                    (fn [search-param _ _ _ _]
+                      (case search-param ::sp-a 1 ::sp-b 0))]
+        (given (plan/group-by-estimated-scan-size
+                ::db ::tid [[[::sp-a]] [[::sp-b]]])
+          :small := [[[::sp-b]] [[::sp-a]]]))))
+
+  (testing "small clauses with the same estimated scan size keep their order"
+    (st/with-instrument-disabled
+      (with-redefs [search-param/estimated-scan-size (fn [_ _ _ _ _] 1)]
+        (doseq [order [[::sp-a ::sp-b ::sp-c] [::sp-c ::sp-b ::sp-a]]]
+          (given (plan/group-by-estimated-scan-size
+                  ::db ::tid (mapv #(vector [%]) order))
+            :small := (mapv #(vector [%]) order))))))
+
+  (testing "without a clause of positive size, clauses without size come last"
+    (st/with-instrument-disabled
+      (with-redefs [search-param/estimated-scan-size
+                    (fn [search-param _ _ _ _]
+                      (case search-param ::sp-a (ba/unsupported) ::sp-b 0))]
+        (doseq [order [[::sp-a ::sp-b] [::sp-b ::sp-a]]]
+          (given (plan/group-by-estimated-scan-size
+                  ::db ::tid (mapv #(vector [%]) order))
+            :small := [[[::sp-b]] [[::sp-a]]]
+            :large :? empty?)))))
+
   (testing "a secand clause without size will be large"
     (st/with-instrument-disabled
       (with-redefs [search-param/estimated-scan-size
