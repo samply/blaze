@@ -108,7 +108,6 @@ The response itself will be a Bundle of type `batch-response`:
 ```json
 {
   "resourceType": "Bundle",
-  "id": "DD7MLX6JYN54OHKZ",
   "type": "batch-response",
   "entry": [
     {
