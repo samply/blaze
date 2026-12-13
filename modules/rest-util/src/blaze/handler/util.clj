@@ -64,6 +64,21 @@
   (when-let [{:keys [value]} (first (preferences-named headers name))]
     (preference-keyword name value)))
 
+(defn- parse-size
+  "Parses `s` as non-negative integer. Returns nil if `s` isn't one."
+  [s]
+  (when (re-matches #"\d+" s)
+    (parse-long s)))
+
+(defn max-binary-size
+  "Returns the value of the preference `blaze.max-binary-size` from `headers`
+  as number of bytes or nil if there is none or its value isn't a non-negative
+  integer.
+
+  Only the first instance of the preference counts."
+  [headers]
+  (some-> (first (preferences-named headers "blaze.max-binary-size")) :value parse-size))
+
 (defn- append-header [response name value]
   (if-let [existing (get-in response [:headers name])]
     (ring/header response name (str existing ", " value))

@@ -28,6 +28,8 @@ Blaze returns a `200 OK` with a Bundle of type `batch-response`. The response bu
 
 The batch interaction passes the preference `return` on to the interactions of its entries. See [Preferences](../prefer.md).
 
+The batch interaction honors the preference `blaze.max-binary-size` for the resources in the response entries. See [Maximum Binary Size](../prefer.md#maximum-binary-size). <Badge type="warning" text="Since 1.15.0"/>
+
 ## Access Control Codes <Badge type="warning" text="Since 1.14.0"/>
 
 The rules of the [create](create.md), [update](update.md) and [delete](delete.md) interactions regarding resources carrying codes of the CodeSystem [`https://blaze-server.org/fhir/CodeSystem/AccessControl`](/fhir/en/CodeSystem-AccessControl.html){target="_self"} also apply to the entries of a batch. A client can't create or update a resource carrying such a code and can't change or delete an `internal` resource or delete any of its historical versions. Such an entry fails with status `409`.

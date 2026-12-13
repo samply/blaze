@@ -1312,8 +1312,7 @@
 (defn- subset-resource-fn [elements]
   (let [keys (conj (seq elements) :fhir/type :id :meta)]
     (fn [resource]
-      (-> (select-keys resource keys)
-          (update :meta update :tag conj-vec fu/subsetted)))))
+      (fu/tag-subsetted (select-keys resource keys)))))
 
 (defn- subset-xf [elements]
   (map (subset-resource-fn elements)))

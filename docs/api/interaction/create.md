@@ -28,6 +28,8 @@ By default, the response body contains the created resource. This can be control
 | `return=minimal`             | Return no body.                                               |
 | `return=OperationOutcome`    | Return an `OperationOutcome` instead of the resource.         |
 
+With `return=representation`, the create interaction honors the preference `blaze.max-binary-size`. See [Maximum Binary Size](../prefer.md#maximum-binary-size). <Badge type="warning" text="Since 1.15.0"/>
+
 ## Referential Integrity
 
 By default, Blaze enforces referential integrity, so all resources referenced by the resource to create have to exist already. Otherwise, Blaze returns a `409 Conflict` with an `OperationOutcome`. That behaviour can be changed by setting the [environment variable](../../deployment/environment-variables.md) `ENFORCE_REFERENTIAL_INTEGRITY` to `false`.

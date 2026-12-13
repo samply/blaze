@@ -43,6 +43,8 @@ The [`_summary`](#summary) parameter doesn't apply to the raw content and is ign
 
 The versioned read interaction honors the preference `handling` in the check of the [`_summary`](#summary) parameter. See [Preferences](../prefer.md).
 
+The versioned read interaction honors the preference `blaze.max-binary-size`, but never omits the raw content of a `Binary` resource. See [Maximum Binary Size](../prefer.md#maximum-binary-size). <Badge type="warning" text="Since 1.15.0"/>
+
 ## Handling Errors
 
 | Status Code                | Description                                                                                                                     |
