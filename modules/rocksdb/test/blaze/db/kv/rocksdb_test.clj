@@ -1,6 +1,7 @@
 (ns blaze.db.kv.rocksdb-test
   (:require
    [blaze.anomaly :as ba]
+   [blaze.async.comp :as ac]
    [blaze.byte-buffer :as bb]
    [blaze.byte-string :as bs]
    [blaze.db.kv :as kv]
@@ -9,6 +10,7 @@
    [blaze.db.kv.rocksdb-spec]
    [blaze.db.kv.rocksdb.column-family-meta-data :as-alias column-family-meta-data]
    [blaze.db.kv.rocksdb.column-family-meta-data.level :as-alias column-family-meta-data-level]
+   [blaze.db.kv.rocksdb.impl :as impl]
    [blaze.db.kv.rocksdb.impl-spec]
    [blaze.db.kv.rocksdb.metrics :as-alias metrics]
    [blaze.db.kv.rocksdb.spec]
@@ -26,7 +28,8 @@
    [blaze.db.kv KvCloseable]
    [java.lang AutoCloseable]
    [java.nio.file Files]
-   [java.nio.file.attribute FileAttribute]))
+   [java.nio.file.attribute FileAttribute]
+   [java.util.concurrent CountDownLatch TimeUnit]))
 
 (set! *warn-on-reflection* true)
 (st/instrument)
@@ -706,6 +709,52 @@
     @(kv/compact! db :a)
 
     (is (some? (kv/get db :a (ba 0x27 0x10))))))
+
+(defn- update-running
+  "Updates the number of currently `running` compactions by `delta` and records
+  the maximum number of compactions running at the same time."
+  [{:keys [running] :as state} delta]
+  (let [running (+ running delta)]
+    (-> (assoc state :running running)
+        (update :max-running max running))))
+
+(defn- on-compaction-begin
+  "Counts the compaction as running. Holds the compaction of column family `a`
+  until the compaction of column family `b` began, but at most 10 seconds."
+  [state ^CountDownLatch a-began ^CountDownLatch b-began
+   {:keys [column-family-name]}]
+  (swap! state update-running 1)
+  (condp = column-family-name
+    "a" (do (.countDown a-began)
+            (.await b-began 10 TimeUnit/SECONDS))
+    "b" (.countDown b-began)
+    nil))
+
+(defn- blocking-listener [state a-began b-began]
+  (fn []
+    (impl/listener
+     :on-compaction-begin (partial on-compaction-begin state a-began b-began)
+     :on-compaction-completed (fn [_] (swap! state update-running -1)))))
+
+(deftest compact-in-parallel-test
+  (let [state (atom {:running 0 :max-running 0})
+        a-began (CountDownLatch. 1)
+        b-began (CountDownLatch. 1)]
+    (with-redefs [rocksdb/listener (blocking-listener state a-began b-began)]
+      (with-system-data [{db ::kv/rocksdb}
+                         (assoc-in (a-b-config (new-temp-dir!))
+                                   [::kv/rocksdb :opts :max-background-jobs] 4)]
+        [[:a (ba 0x00) (ba 0x01)]
+         [:b (ba 0x00) (ba 0x01)]]
+
+        (testing "the compaction of b runs while the compaction of a runs"
+          (let [compaction-a (kv/compact! db :a)]
+            (is (.await a-began 10 TimeUnit/SECONDS))
+            @(ac/all-of [compaction-a (kv/compact! db :b)]))
+
+          (given @state
+            :running := 0
+            :max-running := 2))))))
 
 (deftest path-test
   (with-system [{db ::kv/rocksdb} (config (new-temp-dir!))]
