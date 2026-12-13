@@ -121,9 +121,22 @@
         :upper-bound := (codec-date/encode-upper-bound #system/date-time"2020-10-30")))
 
     (testing "duplicates are removed, keeping the order"
-      (let [search-param (sr/get search-param-registry "code" "Observation")]
-        (is (= [(codec/v-hash "a") (codec/v-hash "b")]
-               (search-param/compile-values search-param nil ["a" "b" "a" "b"])))))
+      (let [search-param (sr/get search-param-registry "name" "Patient")]
+        (is (= [(codec/string "b") (codec/string "a")]
+               (search-param/compile-values search-param nil ["b" "a" "b" "a"])))))
+
+    (testing "values are sorted by unsigned byte order and duplicates are removed"
+      (doseq [[type code values]
+              [["Observation" "code" ["a" "b" "c" "d" "b" "a"]]
+               ["Observation" "subject" ["Patient/0" "Group/1" "a" "Patient/0"]]
+               ["Patient" "identifier" ["a" "b" "c" "d" "b"]]
+               ["Observation" "code-value-concept" ["a$b" "c$d" "e$f" "a$b"]]
+               ["Observation" "subject:Patient.gender" ["male" "female" "other"]]]]
+        (testing (str type "." code)
+          (let [[search-param modifier] (sr/parse search-param-registry type code)
+                compiled-values (search-param/compile-values search-param modifier values)]
+            (is (= (vec (sort (distinct compiled-values))) compiled-values))
+            (is (= (count (distinct values)) (count compiled-values)))))))
 
     (testing "different values compiling to the same value are removed"
       (given (search-param/compile-values

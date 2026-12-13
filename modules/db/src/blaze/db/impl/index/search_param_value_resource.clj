@@ -166,8 +166,9 @@
     start-id)))
 
 (defn present-values
-  "Returns the sorted, distinct values of `values` having keys of `c-hash` and
-  `tid`, at or after the keys of `start-id` (optional).
+  "Returns the values of `values` having keys of `c-hash` and `tid`, at or after
+  the keys of `start-id` (optional). The `values` have to be sorted by unsigned
+  byte order and distinct.
 
   These are the values whose leaves of `index-handles-full-value` can return
   index handles. Uses a single iterator."

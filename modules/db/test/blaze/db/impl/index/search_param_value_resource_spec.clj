@@ -13,6 +13,7 @@
    [blaze.db.impl.index.index-handle.spec]
    [blaze.db.impl.index.prescan-spec]
    [blaze.db.impl.index.search-param-value-resource :as sp-vr]
+   [blaze.db.impl.index.spec]
    [blaze.db.impl.iterators-spec]
    [blaze.db.kv.spec]
    [blaze.fhir.hash.spec]
@@ -50,7 +51,7 @@
   :args (s/cat :snapshot :blaze.db.kv/snapshot
                :c-hash :blaze.db/c-hash
                :tid :blaze.db/tid
-               :values (s/coll-of byte-string? :distinct true)
+               :values :blaze.db.impl.index/sorted-values
                :start-id (s/? :blaze.resource/id))
   :ret (s/coll-of byte-string? :kind vector?))
 

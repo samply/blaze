@@ -35,10 +35,12 @@
 (defn compile-values
   "Compiles `values` according to `search-param`.
 
-  Returns a vector of compiled values without duplicates, in the order of
-  their first occurrence, or an anomaly. Different values can compile to the
-  same value. The message of the anomaly names the search param as sent by the
-  client, including its modifier."
+  Returns a vector of compiled values without duplicates or an anomaly.
+  Different values can compile to the same value. The order of the compiled
+  values depends on `search-param`: the ones of token, identifier and composite
+  token-token search params are sorted by unsigned byte order, all others are
+  in the order of their first occurrence. The message of the anomaly names the
+  search param as sent by the client, including its modifier."
   [search-param modifier values]
   (let [compiled-values (p/-compile-values search-param modifier values)]
     (cond-> compiled-values

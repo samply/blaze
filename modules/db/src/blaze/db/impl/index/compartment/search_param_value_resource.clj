@@ -38,9 +38,9 @@
       bsb/to-bytes))
 
 (defn present-values
-  "Returns the sorted, distinct values of `values` having keys in `compartment`
-  of `c-hash` and `tid`, at or after the keys of the resource with `start-id`
-  (optional).
+  "Returns the values of `values` having keys in `compartment` of `c-hash` and
+  `tid`, at or after the keys of the resource with `start-id` (optional). The
+  `values` have to be sorted by unsigned byte order and distinct.
 
   These are the values whose leaves of `index-handles` can return index
   handles. Uses a single iterator."

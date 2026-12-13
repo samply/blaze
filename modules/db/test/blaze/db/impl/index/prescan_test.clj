@@ -6,7 +6,7 @@
    [blaze.db.kv.mem]
    [blaze.db.kv.mem-spec]
    [blaze.module.test-util :refer [with-system]]
-   [blaze.test-util :as tu]
+   [blaze.test-util :as tu :refer [given-thrown]]
    [clojure.spec.test.alpha :as st]
    [clojure.test :as test :refer [deftest is testing]]))
 
@@ -33,8 +33,8 @@
       (put-keys! kv-store [[1 1 6]])
       (with-open [snapshot (kv/new-snapshot kv-store)]
         (is (empty? (prescan/present-values snapshot :default #blaze/byte-string"0101"
-                                            [#blaze/byte-string"0606"
-                                             #blaze/byte-string"0505"]))))))
+                                            [#blaze/byte-string"0505"
+                                             #blaze/byte-string"0606"]))))))
 
   (testing "a value with keys after a key ending within its bytes is present"
     (with-system [{kv-store ::kv/mem} config]
@@ -42,8 +42,32 @@
       (with-open [snapshot (kv/new-snapshot kv-store)]
         (is (= [#blaze/byte-string"0606"]
                (prescan/present-values snapshot :default #blaze/byte-string"0101"
-                                       [#blaze/byte-string"0606"
-                                        #blaze/byte-string"0505"])))))))
+                                       [#blaze/byte-string"0505"
+                                        #blaze/byte-string"0606"]))))))
+
+  (testing "unsorted values are rejected"
+    (with-system [{kv-store ::kv/mem} config]
+      (with-open [snapshot (kv/new-snapshot kv-store)]
+        (given-thrown (prescan/present-values snapshot :default #blaze/byte-string"0101"
+                                              [#blaze/byte-string"0606"
+                                               #blaze/byte-string"0505"])
+          :clojure.spec.alpha/failure := :instrument))))
+
+  (testing "values that aren't a vector are rejected"
+    (with-system [{kv-store ::kv/mem} config]
+      (with-open [snapshot (kv/new-snapshot kv-store)]
+        (given-thrown (prescan/present-values snapshot :default #blaze/byte-string"0101"
+                                              (list #blaze/byte-string"0505"
+                                                    #blaze/byte-string"0606"))
+          :clojure.spec.alpha/failure := :instrument))))
+
+  (testing "duplicate values are rejected"
+    (with-system [{kv-store ::kv/mem} config]
+      (with-open [snapshot (kv/new-snapshot kv-store)]
+        (given-thrown (prescan/present-values snapshot :default #blaze/byte-string"0101"
+                                              [#blaze/byte-string"0505"
+                                               #blaze/byte-string"0505"])
+          :clojure.spec.alpha/failure := :instrument)))))
 
 (deftest present-values-start-id-test
   (testing "a value whose only key at or after the start id belongs to an id continuing the start id with a character below its size byte is present"

@@ -10,6 +10,7 @@
    [blaze.db.impl.db.spec]
    [blaze.db.impl.index.compartment.search-param-value-resource :as c-sp-vr]
    [blaze.db.impl.index.prescan-spec]
+   [blaze.db.impl.index.spec]
    [blaze.db.impl.search-param.spec]
    [blaze.db.kv.spec]
    [blaze.fhir.hash.spec]
@@ -29,7 +30,7 @@
                :compartment :blaze.db/compartment
                :c-hash :blaze.db/c-hash
                :tid :blaze.db/tid
-               :values (s/coll-of byte-string? :distinct true)
+               :values :blaze.db.impl.index/sorted-values
                :start-id (s/? :blaze.resource/id))
   :ret (s/coll-of byte-string? :kind vector?))
 

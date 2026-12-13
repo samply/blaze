@@ -104,17 +104,23 @@
                       start-id))))
 
 (defn- compiled-ref-values
-  "Returns a non-empty vector of compiled ref values or nil.
+  "Returns a non-empty vector of compiled ref values, sorted by unsigned byte
+  order, or nil.
+
+  The ref values come in the order of the scan of `search-param`, which isn't
+  the order of the ids for all search params. They are sorted, because the
+  ordered index handles of the reference search param require it.
 
   Only used in ordered index handle mode, so the number of ref values is
   limited to `max-number-of-refs`."
   [search-param db ref-tid compile-ref-value modifier compiled-values]
-  (not-empty
-   (into
-    []
-    (map compile-ref-value)
-    (ref-resource-handles search-param db ref-tid modifier
-                          compiled-values))))
+  (-> (into
+       []
+       (map compile-ref-value)
+       (ref-resource-handles search-param db ref-tid modifier
+                             compiled-values))
+      (u/sort-values)
+      (not-empty)))
 
 (defn- num-ref-resource-handles-small? [ref-resource-handles]
   (<= (coll/count-reducible (coll/eduction (take (inc max-number-of-refs)) ref-resource-handles))

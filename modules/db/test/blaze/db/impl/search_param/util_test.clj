@@ -2,6 +2,7 @@
   (:refer-clojure :exclude [hash])
   (:require
    [blaze.anomaly :as ba]
+   [blaze.byte-string :as bs]
    [blaze.coll.core :as coll]
    [blaze.db.impl.cursor :as cursor]
    [blaze.db.impl.cursor-test-util :as ctu]
@@ -206,6 +207,33 @@
 
   (testing "stops at the first anomaly"
     (given (u/compile-distinct-values upper-case-search-param nil ["a" "error-1" "error-2"])
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "Invalid value `error-1`.")))
+
+(def ^:private hex-search-param
+  "A search param compiling hex values to byte strings and failing on values
+  starting with `error`."
+  (reify p/SearchParam
+    (-compile-value [_ _ value]
+      (if (str/starts-with? value "error")
+        (ba/incorrect (str "Invalid value `" value "`."))
+        (bs/from-hex value)))))
+
+(deftest compile-sorted-distinct-values-test
+  (testing "values are sorted by unsigned byte order"
+    (is (= [#blaze/byte-string"01" #blaze/byte-string"7F" #blaze/byte-string"80"]
+           (u/compile-sorted-distinct-values hex-search-param nil ["80" "01" "7F"]))))
+
+  (testing "duplicates are removed"
+    (is (= [#blaze/byte-string"01" #blaze/byte-string"02"]
+           (u/compile-sorted-distinct-values hex-search-param nil ["02" "01" "02" "01"]))))
+
+  (testing "a single value"
+    (is (= [#blaze/byte-string"01"]
+           (u/compile-sorted-distinct-values hex-search-param nil ["01" "01"]))))
+
+  (testing "stops at the first anomaly"
+    (given (u/compile-sorted-distinct-values hex-search-param nil ["01" "error-1" "error-2"])
       ::anom/category := ::anom/incorrect
       ::anom/message := "Invalid value `error-1`.")))
 

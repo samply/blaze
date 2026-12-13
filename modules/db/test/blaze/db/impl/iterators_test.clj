@@ -5,12 +5,13 @@
    [blaze.db.impl.bytes :as bytes]
    [blaze.db.impl.iterators :as i]
    [blaze.db.kv :as kv]
+   [blaze.db.kv-test-util :as kv-tu]
    [blaze.db.kv.mem]
    [blaze.db.kv.mem-spec]
    [blaze.module.test-util :refer [with-system]]
-   [blaze.test-util :as tu :refer [ba]]
+   [blaze.test-util :as tu :refer [ba given-thrown]]
    [clojure.spec.test.alpha :as st]
-   [clojure.test :as test :refer [deftest is testing]]))
+   [clojure.test :as test :refer [are deftest is testing]]))
 
 (set! *warn-on-reflection* true)
 (st/instrument)
@@ -164,6 +165,70 @@
                (into [] (value-walk-filter snapshot [3])
                      [(bs/from-byte-array (bytes-of larger-size 0x00))
                       #blaze/byte-string"04"])))))))
+
+(defn- lookup-walk-filter [snapshot values]
+  (i/lookup-walk-filter snapshot :default byte-string-encoder values))
+
+(deftest lookup-walk-filter-test
+  (with-system [{kv-store ::kv/mem} config]
+    (kv/put! kv-store (mapv #(vector :default % bytes/empty)
+                            [(ba 0x00 0x01)
+                             (ba 0x00 0x02 0x01)
+                             (ba 0x00 0x03)
+                             (ba 0x00 0x80)
+                             (ba 0x01 0x01)
+                             (ba 0x02)
+                             (bytes-of large-size 0x04)]))
+
+    (with-open [snapshot (kv/new-snapshot kv-store)]
+      (testing "keeps inputs having a key whose bytes after the prefix are one of the values"
+        (are [values inputs] (= inputs (into [] (lookup-walk-filter snapshot values)
+                                             [#blaze/byte-string"00"
+                                              #blaze/byte-string"01"]))
+          [#blaze/byte-string"01"] [#blaze/byte-string"00" #blaze/byte-string"01"]
+          [#blaze/byte-string"03"] [#blaze/byte-string"00"]
+          [#blaze/byte-string"0201"] [#blaze/byte-string"00"]
+          [#blaze/byte-string"80"] [#blaze/byte-string"00"]
+          [#blaze/byte-string"00" #blaze/byte-string"03"] [#blaze/byte-string"00"]
+          [#blaze/byte-string"0201" #blaze/byte-string"7F"] [#blaze/byte-string"00"]))
+
+      (testing "drops inputs having only keys whose bytes after the prefix are none of the values"
+        (are [values] (empty? (into [] (lookup-walk-filter snapshot values)
+                                    [#blaze/byte-string"00"]))
+          ;; a prefix of a value isn't the value
+          [#blaze/byte-string"02"]
+          ;; a value continuing the value of a key isn't the value
+          [#blaze/byte-string"0301"]
+          [#blaze/byte-string"00" #blaze/byte-string"04"]
+          [#blaze/byte-string"81" #blaze/byte-string"FF"]))
+
+      (testing "requires a vector of values, so that it can look them up without copying them"
+        (given-thrown (lookup-walk-filter snapshot (list #blaze/byte-string"01"
+                                                         #blaze/byte-string"03"))
+          :clojure.spec.alpha/failure := :instrument))
+
+      (testing "drops inputs without keys"
+        (is (empty? (into [] (lookup-walk-filter snapshot [#blaze/byte-string"01"])
+                          [#blaze/byte-string"03"
+                           #blaze/byte-string"05"]))))
+
+      (testing "drops inputs whose prefix only continues a key"
+        (is (empty? (into [] (lookup-walk-filter snapshot [#blaze/byte-string"01"])
+                          [#blaze/byte-string"0201"]))))
+
+      (testing "keys and targets which need enlarged byte buffers"
+        (is (= [(bs/from-byte-array (bytes-of (dec large-size) 0x04))]
+               (into [] (lookup-walk-filter snapshot [#blaze/byte-string"04"])
+                     [(bs/from-byte-array (bytes-of larger-size 0x00))
+                      (bs/from-byte-array (bytes-of (dec large-size) 0x04))]))))
+
+      (testing "walks the keys of the prefix only up to the greatest value"
+        (let [counts (atom {})]
+          (is (empty? (into [] (lookup-walk-filter
+                                (kv-tu/counting-snapshot snapshot counts)
+                                [#blaze/byte-string"00" #blaze/byte-string"02FF"])
+                            [#blaze/byte-string"00"])))
+          (is (= {:iterators 1 :seeks 1 :nexts 2} (:default @counts))))))))
 
 (deftest keys-test
   (testing "normal read"

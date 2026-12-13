@@ -4,6 +4,7 @@
    [blaze.byte-string :as bs :refer [byte-string?]]
    [blaze.byte-string-spec]
    [blaze.db.impl.index.resource-search-param-value :as r-sp-v]
+   [blaze.db.impl.index.spec]
    [blaze.db.impl.search-param.value-scan :as-alias vs]
    [blaze.db.impl.search-param.value-scan.spec]
    [blaze.db.kv.spec]
@@ -44,14 +45,14 @@
 (s/fdef r-sp-v/value-equals-filter
   :args (s/cat :snapshot :blaze.db.kv/snapshot
                :c-hash :blaze.db/c-hash
-               :values (s/coll-of byte-string? :min-count 1))
+               :values :blaze.db.impl.index/non-empty-sorted-values)
   :ret fn?)
 
 (s/fdef r-sp-v/single-version-id-value-equals-filter
   :args (s/cat :snapshot :blaze.db.kv/snapshot
                :tid :blaze.db/tid
                :c-hash :blaze.db/c-hash
-               :values (s/coll-of byte-string? :min-count 1))
+               :values :blaze.db.impl.index/non-empty-sorted-values)
   :ret fn?)
 
 (s/fdef r-sp-v/index-entry

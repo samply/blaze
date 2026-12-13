@@ -492,36 +492,18 @@ cql/search.sh inpatient-stress
 
 ## Medication
 
-<BarChart src="cql/medication-search-100k.txt"
-  title="Medication Search - Dataset 100k"
-  x-label="System" :x-col="3"
-  y-label="Patients/s" :y-col="7" :y-max="2300"
-  :series="['1 % hits', '7 % hits']" />
-
 <BarChart src="cql/medication-search-1M.txt"
   title="Medication Search - Dataset 1M"
   x-label="System" :x-col="3"
-  y-label="Patients/s" :y-col="7" :y-max="2300"
+  y-label="Patients/s" :y-col="7" :y-max="2800"
   :series="['1 % hits', '7 % hits']" />
 
 | Dataset | System | # Hits | Time (s) | StdDev |  Pat./s |
 |---------|--------|-------:|---------:|-------:|--------:|
-| 100k    | LEA25  |    966 |     0.12 |  0.004 | 806.4 k |
-| 100k    | LEA25  |    7 k |     0.12 |  0.006 | 854.3 k |
-| 100k    | LEA36  |    966 |     0.06 |  0.003 | 1.684 M |
-| 100k    | LEA36  |    7 k |     0.06 |  0.002 | 1.637 M |
-| 100k    | LEA47  |    966 |     0.05 |  0.000 | 1.930 M |
-| 100k    | LEA47  |    7 k |     0.05 |  0.001 | 1.900 M |
-| 100k    | LEA58  |    966 |     0.05 |  0.001 | 1.889 M |
-| 100k    | LEA58  |    7 k |     0.06 |  0.001 | 1.800 M |
-| 1M      | LEA25  |   10 k |     1.39 |  0.005 | 720.1 k |
-| 1M      | LEA25  |   66 k |     1.31 |  0.011 | 765.3 k |
-| 1M      | LEA36  |   10 k |     0.69 |  0.003 | 1.440 M |
-| 1M      | LEA36  |   66 k |     0.68 |  0.007 | 1.478 M |
-| 1M      | LEA47  |   10 k |     0.47 |  0.002 | 2.145 M |
-| 1M      | LEA47  |   66 k |     0.45 |  0.004 | 2.214 M |
-| 1M      | LEA58  |   10 k |     0.48 |  0.003 | 2.085 M |
-| 1M      | LEA58  |   66 k |     0.47 |  0.003 | 2.140 M |
+| 1M      | LEA79  |   10 k |     0.38 |  0.033 | 2.612 M |
+| 1M      | LEA79  |   66 k |     0.46 |  0.038 | 2.191 M |
+| 1M      | A5N46  |   10 k |     0.90 |  0.024 | 1.108 M |
+| 1M      | A5N46  |   66 k |     0.99 |  0.020 | 1.014 M |
 
 ### CQL Queries
 
@@ -532,28 +514,37 @@ cql/search.sh medication-7
 
 ## Medication Ten
 
-<BarChart src="cql/medication-ten-search-100k.txt"
-  title="Medication Ten Search - Dataset 100k"
-  x-label="System" :x-col="3"
-  y-label="Patients/s" :y-col="7" :y-max="1700"
-  :series="['15 % hits']" />
-
 <BarChart src="cql/medication-ten-search-1M.txt"
   title="Medication Ten Search - Dataset 1M"
   x-label="System" :x-col="3"
-  y-label="Patients/s" :y-col="7" :y-max="1700"
+  y-label="Patients/s" :y-col="7" :y-max="500"
   :series="['15 % hits']" />
 
 | Dataset | System | # Hits | Time (s) | StdDev |  Pat./s |
 |---------|--------|-------:|---------:|-------:|--------:|
-| 100k    | LEA25  |   15 k |     0.19 |  0.009 | 533.7 k |
-| 100k    | LEA36  |   15 k |     0.10 |  0.002 | 1.022 M |
-| 100k    | LEA47  |   15 k |     0.07 |  0.002 | 1.486 M |
-| 100k    | LEA58  |   15 k |     0.07 |  0.001 | 1.491 M |
-| 1M      | LEA25  |  149 k |     2.83 |  0.026 | 353.4 k |
-| 1M      | LEA36  |  149 k |     1.39 |  0.004 | 719.4 k |
-| 1M      | LEA47  |  149 k |     0.72 |  0.006 | 1.393 M |
-| 1M      | LEA58  |  149 k |     0.64 |  0.003 | 1.574 M |
+| 1M      | LEA79  |  149 k |     2.16 |  0.008 | 462.8 k |
+| 1M      | A5N46  |  149 k |     7.76 |  0.069 | 128.8 k |
+
+## Medication Ten – List
+
+In this section, the same ten medications as in section Medication Ten are selected. However, instead of ten exists expressions, the references of all Medication resources with one of the ten codes are collected by a single retrieve expression with a list of codes and matched in a single exists expression.
+
+<BarChart src="cql/medication-ten-list-search-1M.txt"
+  title="Medication Ten – List Search - Dataset 1M"
+  x-label="System" :x-col="3"
+  y-label="Patients/s" :y-col="7" :y-max="2800"
+  :series="['15 % hits']" />
+
+| Dataset | System | # Hits | Time (s) | StdDev |  Pat./s |
+|---------|--------|-------:|---------:|-------:|--------:|
+| 1M      | LEA79  |  149 k |     0.38 |  0.022 | 2.641 M |
+| 1M      | A5N46  |  149 k |     0.94 |  0.001 | 1.060 M |
+
+### CQL Query
+
+```sh
+cql/search.sh medication-ten-list
+```
 
 ## Cardiometabolic Risk
 
