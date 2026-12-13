@@ -17,10 +17,8 @@ count-resources() {
 
 restart "$compose_file"
 profile "$compose_file" "count-laboratory-2013" count-resources "laboratory" "2013"
-profile "$compose_file" "count-laboratory-2019" count-resources "laboratory" "2019"
 profile "$compose_file" "count-laboratory-2020" count-resources "laboratory" "2020"
 
 restart "$compose_file"
 profile "$compose_file" "count-vital-signs-2013" count-resources "vital-signs" "2013"
-profile "$compose_file" "count-vital-signs-2019" count-resources "vital-signs" "2019"
 profile "$compose_file" "count-vital-signs-2020" count-resources "vital-signs" "2020"
