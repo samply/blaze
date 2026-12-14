@@ -357,6 +357,9 @@
       :else
       (codec/v-hash value)))
 
+  (-compile-values [search-param modifier values]
+    (u/compile-distinct-values search-param modifier values))
+
   (-estimated-scan-size [_ db tid modifier compiled-value]
     (sp-vr/estimated-scan-size (:kv-store db) (modifier-c-hash modifier)
                                tid compiled-value))
@@ -463,6 +466,9 @@
   (-compile-value [_ _ value]
     (codec/v-hash value))
 
+  (-compile-values [search-param modifier values]
+    (u/compile-distinct-values search-param modifier values))
+
   (-estimated-scan-size [_ _ _ _ _]
     1)
 
@@ -540,6 +546,9 @@
 
   (-compile-value [_ _ value]
     (u/compile-id value))
+
+  (-compile-values [search-param modifier values]
+    (u/compile-distinct-values search-param modifier values))
 
   (-estimated-scan-size [_ _ _ _ _]
     1)

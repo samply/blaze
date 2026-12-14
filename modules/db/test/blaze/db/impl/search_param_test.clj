@@ -152,11 +152,19 @@
     (testing "error without message stays without message"
       (given (search-param/compile-values
               (reify p/SearchParam
-                (-compile-value [_ _ _]
+                (-compile-values [_ _ _]
                   (ba/fault)))
               nil ["a"])
         ::anom/category := ::anom/fault
-        ::anom/message := nil))))
+        ::anom/message := nil))
+
+    (testing "uses the compiled values of the search param"
+      (is (= [::compiled-value-163512]
+             (search-param/compile-values
+              (reify p/SearchParam
+                (-compile-values [_ _ _]
+                  [::compiled-value-163512]))
+              nil ["a"]))))))
 
 (defn- index-entries [search-param linked-compartments hash resource]
   (vec (search-param/index-entries search-param linked-compartments hash resource)))

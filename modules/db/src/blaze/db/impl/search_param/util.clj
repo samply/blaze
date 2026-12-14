@@ -238,6 +238,18 @@
   ([expected-size]
    (distinct-by identity expected-size)))
 
+(defn compile-distinct-values
+  "Compiles each of `values` with `p/-compile-value` of `search-param`.
+
+  Returns a vector of compiled values without duplicates, in the order of their
+  first occurrence, or the first anomaly."
+  [search-param modifier values]
+  (transduce
+   (comp (map #(p/-compile-value search-param modifier %))
+         (halt-when ba/anomaly?)
+         (distinct (count values)))
+   conj values))
+
 (defn- distinct-version-index-handles
   "Returns a reducible collection of index handles holding the versions of
   `index-handles`, each version only once, starting at the current version of

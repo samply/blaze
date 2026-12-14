@@ -84,6 +84,9 @@
   (-compile-value [_ _ value]
     (u/compile-id value))
 
+  (-compile-values [search-param modifier values]
+    (u/compile-distinct-values search-param modifier values))
+
   (-estimated-scan-size [_ _ _ _ _]
     (ba/unsupported))
 

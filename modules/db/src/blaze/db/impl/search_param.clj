@@ -17,7 +17,6 @@
    [blaze.db.impl.search-param.quantity]
    [blaze.db.impl.search-param.string]
    [blaze.db.impl.search-param.token]
-   [blaze.db.impl.search-param.util :as u]
    [blaze.fhir-path :as fhir-path]
    [blaze.fhir.spec.references :as fsr]
    [blaze.util :refer [str]]
@@ -41,11 +40,7 @@
   same value. The message of the anomaly names the search param as sent by the
   client, including its modifier."
   [search-param modifier values]
-  (let [compiled-values (transduce
-                         (comp (map #(p/-compile-value search-param modifier %))
-                               (halt-when ba/anomaly?)
-                               (u/distinct (count values)))
-                         conj values)]
+  (let [compiled-values (p/-compile-values search-param modifier values)]
     (cond-> compiled-values
       (::anom/message compiled-values)
       (update ::anom/message compile-error-msg search-param modifier))))

@@ -12,6 +12,7 @@
    [blaze.db.impl.iterators-spec]
    [blaze.db.impl.search-param.util :as u]
    [blaze.db.kv.spec]
+   [blaze.db.search-param-registry.spec]
    [blaze.db.spec]
    [blaze.fhir-path :as-alias fhir-path]
    [blaze.fhir-path-spec]
@@ -41,6 +42,12 @@
 (s/fdef u/distinct
   :args (s/cat :expected-size (s/? nat-int?))
   :ret ifn?)
+
+(s/fdef u/compile-distinct-values
+  :args (s/cat :search-param :blaze.db/search-param
+               :modifier (s/nilable string?)
+               :values (s/coll-of some?))
+  :ret (s/or :compiled-values vector? :anomaly ::anom/anomaly))
 
 (s/fdef u/per-value-index-handles
   :args (s/alt :without-start-id (s/cat :index-handles ifn?

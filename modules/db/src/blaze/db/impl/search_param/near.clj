@@ -139,6 +139,9 @@
          :longitude parsed-long
          :distance parsed-dist})))
 
+  (-compile-values [search-param modifier values]
+    (u/compile-distinct-values search-param modifier values))
+
   (-estimated-scan-size [_ db tid _ _]
     (rao/estimated-scan-size (:kv-store db) tid))
 
