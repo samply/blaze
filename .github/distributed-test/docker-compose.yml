@@ -257,7 +257,7 @@ services:
       start_interval: 1s
 
   ingress:
-    image: "haproxy:3.4@sha256:c36e0dc11940da71f6b6c4fb264d6d4c56f28823ad339c05c9447fe90619bc74"
+    image: "haproxy:3.4@sha256:39bdd1c7c84c0ecdf74a3c72163195d2debbb6aeb0518059cb9bd88763fa38ac"
     ports:
     - "8080:8080"
     volumes:
