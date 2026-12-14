@@ -64,7 +64,7 @@ services:
         condition: service_healthy
 
   cassandra-1:
-    image: "cassandra:5.0.9@sha256:ae4cc2e4b62a5b2a2dd1645ba827cb50c589cc7531bcffe8b8b60ac3b1adc79d"
+    image: "cassandra:5.0.9@sha256:2f273c245a9252da83fae68a926036c4ed7988c69a847c7b6e73e8f802eada31"
     volumes:
     - "cassandra-1-data:/var/lib/cassandra"
     environment:
@@ -87,7 +87,7 @@ services:
       retries: 10
 
   cassandra-2:
-    image: "cassandra:5.0.9@sha256:ae4cc2e4b62a5b2a2dd1645ba827cb50c589cc7531bcffe8b8b60ac3b1adc79d"
+    image: "cassandra:5.0.9@sha256:2f273c245a9252da83fae68a926036c4ed7988c69a847c7b6e73e8f802eada31"
     volumes:
     - "cassandra-2-data:/var/lib/cassandra"
     environment:
@@ -105,7 +105,7 @@ services:
       retries: 10
 
   cassandra-3:
-    image: "cassandra:5.0.9@sha256:ae4cc2e4b62a5b2a2dd1645ba827cb50c589cc7531bcffe8b8b60ac3b1adc79d"
+    image: "cassandra:5.0.9@sha256:2f273c245a9252da83fae68a926036c4ed7988c69a847c7b6e73e8f802eada31"
     volumes:
     - "cassandra-3-data:/var/lib/cassandra"
     environment:
@@ -123,7 +123,7 @@ services:
       retries: 10
 
   cassandra-init-data:
-    image: "cassandra:5.0.9@sha256:ae4cc2e4b62a5b2a2dd1645ba827cb50c589cc7531bcffe8b8b60ac3b1adc79d"
+    image: "cassandra:5.0.9@sha256:2f273c245a9252da83fae68a926036c4ed7988c69a847c7b6e73e8f802eada31"
     # On a busy runner, the schema changes on the freshly formed cluster can
     # take longer than the default request timeout of cqlsh of 10 seconds.
     command: "cqlsh --request-timeout=60 -f /scripts/cassandra-init.cql"
