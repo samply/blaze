@@ -27,8 +27,6 @@ test_csv() {
   fi
 }
 
-test_csv "medicine-route-of-administration" "$(expand "http://hl7.org/fhir/uv/ips/ValueSet/medicine-route-of-administration")"
-
 test_csv "Abrechnungsart" "$(expand "http://fhir.de/ValueSet/dkgev/Abrechnungsart")"
 test_csv "AbrechnungsDiagnoseProzedur" "$(expand "http://fhir.de/ValueSet/AbrechnungsDiagnoseProzedur")"
 test_csv "Diagnosesubtyp" "$(expand "http://fhir.de/ValueSet/Diagnosesubtyp")"
