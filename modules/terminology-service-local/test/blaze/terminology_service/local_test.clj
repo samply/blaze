@@ -1594,7 +1594,17 @@
           [(parameter "code") 0 :value] := (type/code code)
           [(parameter "system") 0 :value] := #fhir/uri "urn:ietf:bcp:47"
           [(parameter "version") 0 :value] := #fhir/string "1.0.0"
-          [(parameter "display") 0 :value] := (type/string display))))
+          [(parameter "display") 0 :value] := (type/string display))
+
+        (testing "with display"
+          (given @(code-system-validate-code ts
+                    "url" #fhir/uri "urn:ietf:bcp:47"
+                    "code" (type/code code)
+                    "display" (type/string display))
+            :fhir/type := :fhir/Parameters
+            [(parameter "result") 0 :value] := #fhir/boolean true
+            [(parameter "code") 0 :value] := (type/code code)
+            [(parameter "display") 0 :value] := (type/string display)))))
 
     (testing "non-existing code"
       (doseq [code ["xx-yyy" "de-XYZ"]]
@@ -4990,8 +5000,10 @@
       [:expansion :contains count] := 2
       [:expansion :contains 0 :system] := #fhir/uri "urn:ietf:bcp:47"
       [:expansion :contains 0 :code] := #fhir/code "ar"
+      [:expansion :contains 0 :display] := #fhir/string "Arabic"
       [:expansion :contains 1 :system] := #fhir/uri "urn:ietf:bcp:47"
-      [:expansion :contains 1 :code] := #fhir/code "bn")))
+      [:expansion :contains 1 :code] := #fhir/code "bn"
+      [:expansion :contains 1 :display] := #fhir/string "Bangla")))
 
 (deftest expand-value-set-loinc-include-all-test
   (testing "including all of LOINC is too costly"
@@ -8210,7 +8222,18 @@
       :fhir/type := :fhir/Parameters
       [(parameter "result") 0 :value] := #fhir/boolean true
       [(parameter "code") 0 :value] := #fhir/code "ar"
-      [(parameter "system") 0 :value] := #fhir/uri "urn:ietf:bcp:47")))
+      [(parameter "system") 0 :value] := #fhir/uri "urn:ietf:bcp:47")
+
+    (testing "with display"
+      (given @(value-set-validate-code ts
+                "url" #fhir/uri "value-set-142647"
+                "code" #fhir/code "ar"
+                "system" #fhir/uri "urn:ietf:bcp:47"
+                "display" #fhir/string "Arabic")
+        :fhir/type := :fhir/Parameters
+        [(parameter "result") 0 :value] := #fhir/boolean true
+        [(parameter "code") 0 :value] := #fhir/code "ar"
+        [(parameter "display") 0 :value] := #fhir/string "Arabic"))))
 
 (deftest value-set-validate-code-loinc-include-all-test
   (with-system-data [{ts ::ts/local} loinc-config]
