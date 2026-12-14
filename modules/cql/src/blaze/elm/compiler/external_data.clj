@@ -243,12 +243,33 @@
    (format "Unsupported type namespace `%s` in Retrieve expression." type-ns)
    :type-ns type-ns))
 
+(defn- flatten-code-lists
+  "Returns the elements of `codes-expr` with the lists among them replaced by
+  their elements.
+
+  The CQL-to-ELM translator wraps a list of codes, used as terminology of a
+  retrieve, into a `ToList`, which compiles into a list holding the list of
+  codes."
+  [codes-expr]
+  (into [] (mapcat #(if (sequential? %) % [%])) codes-expr))
+
+(defn- static-codes
+  "Returns the value set or the list of codes `codes-expr` evaluates to or nil
+  if `codes-expr` is neither a value set nor a static list of codes."
+  [codes-expr]
+  (cond
+    (vs/value-set? codes-expr)
+    codes-expr
+
+    (sequential? codes-expr)
+    (let [codes (flatten-code-lists codes-expr)]
+      (when (every? code? codes)
+        codes))))
+
 (defn- compile-codes-expr [context codes-expr]
   (let [codes-expr (core/compile* context codes-expr)]
-    (if (or (and (sequential? codes-expr) (every? code? codes-expr))
-            (vs/value-set? codes-expr))
-      codes-expr
-      (ba/throw-anom (unsupported-dynamic-codes-expr-anom codes-expr)))))
+    (or (static-codes codes-expr)
+        (ba/throw-anom (unsupported-dynamic-codes-expr-anom codes-expr)))))
 
 (defmethod core/compile* :elm.compiler.type/retrieve
   [context

@@ -587,6 +587,76 @@
               (has-form expr
                 '(retrieve "Medication" [["code" "system-225806|code-225809"]])))))))
 
+    (testing "with list of codes"
+      (with-system-data [{:blaze.db/keys [node] :as system} api-stub/mem-node-config]
+        [[[:put {:fhir/type :fhir/Medication :id "0"
+                 :code
+                 #fhir/CodeableConcept
+                  {:coding
+                   [#fhir/Coding
+                     {:system #fhir/uri "system-225806"
+                      :code #fhir/code "code-225809"}]}}]
+          [:put {:fhir/type :fhir/Medication :id "1"
+                 :code
+                 #fhir/CodeableConcept
+                  {:coding
+                   [#fhir/Coding
+                     {:system #fhir/uri "system-225806"
+                      :code #fhir/code "code-140541"}]}}]
+          [:put {:fhir/type :fhir/Medication :id "2"
+                 :code
+                 #fhir/CodeableConcept
+                  {:coding
+                   [#fhir/Coding
+                     {:system #fhir/uri "system-225806"
+                      :code #fhir/code "code-142314"}]}}]]]
+
+        (let [library (t/translate
+                       "library test
+                        using FHIR version '4.0.0'
+                        include FHIRHelpers version '4.0.0'
+
+                        codesystem sys: 'system-225806'
+
+                        context Unfiltered
+
+                        define Medications:
+                          [Medication: {Code 'code-225809' from sys, Code 'code-140541' from sys}]
+                        ")
+              context (compile-context system)
+              {:keys [expression-defs]} (library/compile-library context library {})
+              expr (:expression (get expression-defs "Medications"))]
+          (with-db [db node]
+
+            (testing "eval"
+              (given (vec (expr/eval (eval-context db) expr nil))
+                count := 2
+                [0 :fhir/type] := :fhir/Medication
+                [0 :id] := "0"
+                [1 :fhir/type] := :fhir/Medication
+                [1 :id] := "1"))
+
+            (testing "expression is dynamic"
+              (is (false? (core/-static expr))))
+
+            (ctu/testing-constant-attach-cache expr)
+
+            (ctu/testing-constant-patient-count expr)
+
+            (ctu/testing-constant-resolve-refs expr)
+
+            (ctu/testing-constant-resolve-params expr)
+
+            (ctu/testing-constant-optimize expr)
+
+            (testing "form"
+              (has-form expr
+                '(retrieve
+                  "Medication"
+                  [["code"
+                    "system-225806|code-225809"
+                    "system-225806|code-140541"]])))))))
+
     (testing "with value set reference"
       (with-system-data [{:blaze.db/keys [node] terminology-service ::ts/local :blaze/keys [value-set-expander]} api-stub/mem-node-config]
         [[[:put {:fhir/type :fhir/CodeSystem :id "0"
@@ -697,7 +767,12 @@
     (testing "dynamic codes expression"
       (given (ba/try-anomaly (c/compile {} #elm/retrieve{:type "Medication" :codes elm/today}))
         ::anom/category := ::anom/unsupported
-        ::anom/message := "Unsupported dynamic codes expression `today` in Retrieve expression.")))
+        ::anom/message := "Unsupported dynamic codes expression `today` in Retrieve expression."))
+
+    (testing "list of non-codes"
+      (given (ba/try-anomaly (c/compile {} #elm/retrieve{:type "Medication" :codes #elm/list [#elm/integer "1"]}))
+        ::anom/category := ::anom/unsupported
+        ::anom/message := "Unsupported dynamic codes expression `[1]` in Retrieve expression.")))
 
   (testing "with related context"
     (testing "without code"
