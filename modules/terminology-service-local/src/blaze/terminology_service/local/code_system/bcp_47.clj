@@ -42,9 +42,10 @@
         details (keep identity [(some->> script (str "Script="))
                                 (some->> country (str "Region="))])]
     [(.toLanguageTag locale)
-     (cond-> language
-       (seq details)
-       (str " (" (str/join ", " details) ")"))]))
+     (type/string
+      (cond-> language
+        (seq details)
+        (str " (" (str/join ", " details) ")")))]))
 
 (def ^:private locales
   (into {} (map locale-details) (Locale/getAvailableLocales)))
