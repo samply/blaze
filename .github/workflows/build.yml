@@ -38,7 +38,7 @@ jobs:
 
     steps:
     - name: Setup Clojure
-      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       env:
         # renovate: datasource=github-releases depName=weavejester/cljfmt
         CLJFMT_VERSION: 0.16.6
@@ -57,7 +57,7 @@ jobs:
 
     steps:
     - name: Setup Clojure
-      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       env:
         # renovate: datasource=github-releases depName=clj-kondo/clj-kondo versioning=loose extractVersion=^v(?<version>.+)$
         CLJ_KONDO_VERSION: 2026.12.07
@@ -142,7 +142,7 @@ jobs:
         java-version: '25'
 
     - name: Setup Clojure
-      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       with:
         cli: ${{ env.CLOJURE_CLI_VERSION }}
 
@@ -178,7 +178,7 @@ jobs:
         java-version: '25'
 
     - name: Setup Clojure
-      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       with:
         cli: ${{ env.CLOJURE_CLI_VERSION }}
 
@@ -304,7 +304,7 @@ jobs:
         java-version: ${{ matrix.java-version }}
 
     - name: Setup Clojure
-      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       with:
         cli: ${{ env.CLOJURE_CLI_VERSION }}
 
@@ -389,7 +389,7 @@ jobs:
         java-version: ${{ matrix.java-version }}
 
     - name: Setup Clojure
-      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       with:
         cli: ${{ env.CLOJURE_CLI_VERSION }}
 
@@ -457,7 +457,7 @@ jobs:
         java-version: '25'
 
     - name: Setup Clojure
-      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       with:
         cli: ${{ env.CLOJURE_CLI_VERSION }}
 
@@ -511,7 +511,7 @@ jobs:
         java-version: '25'
 
     - name: Setup Clojure
-      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       with:
         cli: ${{ env.CLOJURE_CLI_VERSION }}
 
@@ -591,7 +591,7 @@ jobs:
         java-version: ${{ matrix.java-version }}
 
     - name: Setup Clojure
-      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       with:
         cli: ${{ env.CLOJURE_CLI_VERSION }}
 
@@ -681,7 +681,7 @@ jobs:
         java-version: '25'
 
     - name: Setup Clojure
-      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       with:
         cli: ${{ env.CLOJURE_CLI_VERSION }}
 
@@ -791,7 +791,7 @@ jobs:
         java-version: '25'
 
     - name: Setup Clojure
-      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       with:
         cli: ${{ env.CLOJURE_CLI_VERSION }}
 
@@ -3397,7 +3397,7 @@ jobs:
         java-version: '25'
 
     - name: Setup Clojure
-      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       with:
         cli: ${{ env.CLOJURE_CLI_VERSION }}
 
@@ -3933,7 +3933,7 @@ jobs:
         java-version: '25'
 
     - name: Setup Clojure
-      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       with:
         cli: ${{ env.CLOJURE_CLI_VERSION }}
 
