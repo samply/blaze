@@ -14,6 +14,10 @@
 (s/fdef u/condp-identical
   :args (s/cat :expr any? :clauses (s/* any?)))
 
+(s/fdef u/cond-else
+  :args (s/cat :clauses (s/* any?))
+  :ret any?)
+
 (s/fdef u/str
   :args (s/cat :args (s/* any?))
   :ret string?)

@@ -2,13 +2,14 @@
   (:refer-clojure :exclude [str])
   (:require
    [blaze.test-util :as tu :refer [given-thrown satisfies-prop]]
-   [blaze.util :as u :refer [condp-identical str]]
+   [blaze.util :as u :refer [cond-else condp-identical str]]
    [blaze.util-spec]
    [clojure.spec.test.alpha :as st]
    [clojure.string :as str]
    [clojure.test :as test :refer [deftest is testing]]
    [clojure.test.check.generators :as gen]
-   [clojure.test.check.properties :as prop]))
+   [clojure.test.check.properties :as prop]
+   [clojure.walk :as walk]))
 
 (set! *warn-on-reflection* true)
 (st/instrument)
@@ -136,3 +137,35 @@
   (testing "calls identical? directly so that it can be inlined"
     (is (= [:call :call]
            (symbol-uses `identical? (macroexpand-1 `(condp-identical ~'x :a 1 :b 2 3)))))))
+
+(deftest cond-else-test
+  (testing "first test matches"
+    (is (= 1 (cond-else true 1 true 2 3))))
+
+  (testing "second test matches"
+    (is (= 2 (cond-else false 1 true 2 3))))
+
+  (testing "default"
+    (is (= 3 (cond-else false 1 nil 2 3))))
+
+  (testing "default only"
+    (is (= 1 (cond-else 1))))
+
+  (testing "results are in tail position"
+    (is (= 3 (loop [i 0] (cond-else (< i 3) (recur (inc i)) i)))))
+
+  (testing "expands into nested ifs without nil branch"
+    (is (= `(if ~'a ~'x (if ~'b ~'y ~'z))
+           (walk/macroexpand-all `(cond-else ~'a ~'x ~'b ~'y ~'z))))
+
+    (testing "default only"
+      (is (= 'z (macroexpand-1 `(cond-else ~'z))))))
+
+  (testing "requires a default"
+    (testing "without forms"
+      (given-thrown (macroexpand-1 `(cond-else))
+        [:cause-data :message] := "cond-else requires an odd number of forms: test/result pairs followed by a default."))
+
+    (testing "with a test/result pair"
+      (given-thrown (macroexpand-1 `(cond-else ~'a ~'x))
+        [:cause-data :message] := "cond-else requires an odd number of forms: test/result pairs followed by a default."))))

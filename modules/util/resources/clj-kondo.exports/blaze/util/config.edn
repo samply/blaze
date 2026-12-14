@@ -1,3 +1,4 @@
 {:hooks
  {:macroexpand
-  {blaze.util/condp-identical blaze.util.clj-kondo/condp-identical}}}
+  {blaze.util/cond-else blaze.util.clj-kondo/cond-else
+   blaze.util/condp-identical blaze.util.clj-kondo/condp-identical}}}

@@ -45,6 +45,20 @@
     `(let [~e ~expr]
        ~(emit clauses))))
 
+(defmacro cond-else
+  "Like `cond` but requires a default as last form, which is returned if no
+  test matches.
+
+  Expands into nested `if` forms without a `nil` branch, so that primitive
+  results stay primitive."
+  [& clauses]
+  (when (even? (count clauses))
+    (throw (ex-info "cond-else requires an odd number of forms: test/result pairs followed by a default." {})))
+  (let [[test result & more] clauses]
+    (if more
+      `(if ~test ~result (cond-else ~@more))
+      test)))
+
 (defn available-processors []
   (.availableProcessors (Runtime/getRuntime)))
 
