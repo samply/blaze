@@ -1,6 +1,7 @@
 (ns blaze.db.impl.search-param.util-test
   (:refer-clojure :exclude [hash])
   (:require
+   [blaze.anomaly :as ba]
    [blaze.coll.core :as coll]
    [blaze.db.impl.cursor :as cursor]
    [blaze.db.impl.cursor-test-util :as ctu]
@@ -8,11 +9,13 @@
    [blaze.db.impl.index.index-handle-spec]
    [blaze.db.impl.index.single-version-id :as svi]
    [blaze.db.impl.index.single-version-id-spec]
+   [blaze.db.impl.protocols :as p]
    [blaze.db.impl.search-param.util :as u]
    [blaze.db.impl.search-param.util-spec]
    [blaze.fhir-path :as fhir-path]
    [blaze.test-util :as tu :refer [satisfies-prop]]
    [clojure.spec.test.alpha :as st]
+   [clojure.string :as str]
    [clojure.test :as test :refer [are deftest is testing]]
    [clojure.test.check.generators :as gen]
    [clojure.test.check.properties :as prop]
@@ -184,6 +187,27 @@
       (let [coll (coll/eduction xform [0 0])]
         (is (= [0] (into [] coll)))
         (is (= [0] (into [] coll)))))))
+
+(def ^:private upper-case-search-param
+  "A search param compiling values to upper case and failing on values starting
+  with `error`."
+  (reify p/SearchParam
+    (-compile-value [_ _ value]
+      (if (str/starts-with? value "error")
+        (ba/incorrect (str "Invalid value `" value "`."))
+        (str/upper-case value)))))
+
+(deftest compile-distinct-values-test
+  (testing "values are compiled in order"
+    (is (= ["B" "A"] (u/compile-distinct-values upper-case-search-param nil ["b" "a"]))))
+
+  (testing "duplicates are removed, keeping the order of the first occurrence"
+    (is (= ["B" "A"] (u/compile-distinct-values upper-case-search-param nil ["b" "a" "B" "b"]))))
+
+  (testing "stops at the first anomaly"
+    (given (u/compile-distinct-values upper-case-search-param nil ["a" "error-1" "error-2"])
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "Invalid value `error-1`.")))
 
 (deftest distinct-by-id-test
   (testing "empty input"

@@ -113,6 +113,8 @@
   (-validate-modifier [search-param modifier] "Can return an anomaly.")
   (-compile-value [search-param modifier value]
     "Returns the compiled value or an anomaly.")
+  (-compile-values [search-param modifier values]
+    "Returns the compiled values or an anomaly.")
   (-estimated-scan-size
     [search-param db tid modifier compiled-value]
     "Returns a relative estimation of the amount of work to do while scanning

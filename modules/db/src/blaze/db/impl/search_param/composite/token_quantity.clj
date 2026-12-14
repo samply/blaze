@@ -37,6 +37,9 @@
               cv2 (cc/compile-component-value c2 v2)]
       (prefix-with cv2 cv1)))
 
+  (-compile-values [search-param modifier values]
+    (u/compile-distinct-values search-param modifier values))
+
   (-estimated-scan-size [_ _ _ _ _]
     (ba/unsupported))
 

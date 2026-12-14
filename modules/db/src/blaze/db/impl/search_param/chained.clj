@@ -239,6 +239,9 @@
   (-compile-value [_ modifier value]
     (p/-compile-value search-param modifier value))
 
+  (-compile-values [_ modifier values]
+    (p/-compile-values search-param modifier values))
+
   (-estimated-scan-size [_ db tid modifier compiled-value]
     (transduce
      (comp (map compile-ref-value)

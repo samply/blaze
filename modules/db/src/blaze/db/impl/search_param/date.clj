@@ -189,6 +189,9 @@
            :lower-bound (codec-date/encode-lower-bound date-time)})
         #(assoc % ::anom/message (invalid-date-time-value-msg value)))))
 
+  (-compile-values [search-param modifier values]
+    (u/compile-distinct-values search-param modifier values))
+
   (-estimated-scan-size [_ _ _ _ _]
     (ba/unsupported))
 
@@ -426,6 +429,9 @@
            :lower-bound (codec-date/encode-lower-bound date-time)
            :lower-bound-dt (system/date-time-lower-bound date-time)})
         #(assoc % ::anom/message (invalid-date-time-value-msg value)))))
+
+  (-compile-values [search-param modifier values]
+    (u/compile-distinct-values search-param modifier values))
 
   (-estimated-scan-size [_ _ _ _ _]
     (ba/unsupported))

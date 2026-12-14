@@ -120,6 +120,9 @@
               cv (p/-compile-value search-param nil value)]
       [search-param chain-search-param (codec/tid type) cv]))
 
+  (-compile-values [search-param modifier values]
+    (u/compile-distinct-values search-param modifier values))
+
   (-estimated-scan-size [_ _ _ _ _]
     (ba/unsupported))
 

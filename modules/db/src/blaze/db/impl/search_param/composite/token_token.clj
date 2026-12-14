@@ -23,6 +23,9 @@
               cv2 (cc/compile-component-value c2 v2)]
       (bs/concat cv1 cv2)))
 
+  (-compile-values [search-param modifier values]
+    (u/compile-distinct-values search-param modifier values))
+
   (-estimated-scan-size [_ db tid _ compiled-value]
     (sp-vr/estimated-scan-size (:kv-store db) c-hash tid compiled-value))
 
