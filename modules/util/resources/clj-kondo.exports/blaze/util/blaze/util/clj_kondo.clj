@@ -14,3 +14,14 @@
                  `(if (identical? ~e ~test) ~result ~(emit more))))]
     `(let [~e ~expr]
        ~(emit clauses))))
+
+(defmacro cond-else
+  "Mirrors `blaze.util/cond-else`, so that clj-kondo lints the same expansion
+  and reports a missing default as error."
+  [& clauses]
+  (when (even? (count clauses))
+    (throw (ex-info "cond-else requires an odd number of forms: test/result pairs followed by a default." {})))
+  (let [[test result & more] clauses]
+    (if more
+      `(if ~test ~result (blaze.util/cond-else ~@more))
+      test)))
