@@ -124,7 +124,9 @@ services:
 
   cassandra-init-data:
     image: "cassandra:5.0.9@sha256:ae4cc2e4b62a5b2a2dd1645ba827cb50c589cc7531bcffe8b8b60ac3b1adc79d"
-    command: "cqlsh -f /scripts/cassandra-init.cql"
+    # On a busy runner, the schema changes on the freshly formed cluster can
+    # take longer than the default request timeout of cqlsh of 10 seconds.
+    command: "cqlsh --request-timeout=60 -f /scripts/cassandra-init.cql"
     environment:
       CQLSH_HOST: "cassandra-1"
     volumes:
