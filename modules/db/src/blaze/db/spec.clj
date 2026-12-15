@@ -41,6 +41,9 @@
 (s/def :blaze.db/query
   #(satisfies? p/Query %))
 
+(s/def :blaze.db/compartment-query
+  (s/and :blaze.db/query #(satisfies? p/CompartmentQuery %)))
+
 (s/def :blaze.db/matcher
   #(satisfies? p/Matcher %))
 

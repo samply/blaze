@@ -410,12 +410,6 @@
       ac/completed-future)
     (ac/completed-future (p/-type-total db tid))))
 
-(defn compartment-clauses
-  [search-param-registry compartment-code search-param-codes type]
-  (let [clauses [(mapv #(vector % (str compartment-code "/0")) search-param-codes)]]
-    (when-ok [clauses (resolve-search-params search-param-registry type clauses false)]
-      (:search-clauses clauses))))
-
 (defn- supports-ordered-compartment-index-handles [[search-param modifier values]]
   (p/-supports-ordered-compartment-index-handles search-param modifier values))
 

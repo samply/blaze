@@ -137,6 +137,12 @@
   (-execute-query [db query arg1 arg2]
     (p/-execute query db arg1 arg2))
 
+  (-execute-compartment-query [db query comp-id]
+    (p/-execute-compartment query db comp-id))
+
+  (-execute-compartment-query [db query comp-id start-id]
+    (p/-execute-compartment query db comp-id start-id))
+
   (-explain-query [db query]
     (p/-query-plan query db))
 

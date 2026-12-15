@@ -427,7 +427,13 @@
                ["subject" "performer"])))
 
       (testing "Device isn't in patient compartment"
-        (is (empty? (sr/compartment-resources search-param-registry "Patient" "Device")))))))
+        (is (empty? (sr/compartment-resources search-param-registry "Patient" "Device"))))
+
+      (testing "all search params are reference search params"
+        (doseq [[type codes] (sr/compartment-resources search-param-registry "Patient")
+                code codes]
+          (testing (str type "." code)
+            (is (= "reference" (:type (sr/get search-param-registry code type))))))))))
 
 (deftest value-set-param-code-test
   (with-system [{:blaze.db/keys [search-param-registry]} config]

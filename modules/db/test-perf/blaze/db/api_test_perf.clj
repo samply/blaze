@@ -138,4 +138,4 @@
          (fn [db]
            (ac/completed-future
             (criterium/bench
-             (coll/count-reducible (d/execute-query db query "0")))))))))
+             (coll/count-reducible (d/execute-compartment-query db query "0")))))))))

@@ -30,20 +30,20 @@
   (cond
     (empty? clauses)
     (when-ok [query (d/compile-compartment-query db code type)
-              handles (d/execute-query db query id)]
+              handles (d/execute-compartment-query db query id)]
       {:query query
        :handles (vec handles)})
 
     (identical? :blaze.preference.handling/strict handling)
     (when-ok [query (d/compile-compartment-query db code type clauses)
-              handles (d/execute-query db query id)]
+              handles (d/execute-compartment-query db query id)]
       {:query query
        :handles (vec handles)
        :clauses clauses})
 
     :else
     (when-ok [query (d/compile-compartment-query-lenient db code type clauses)
-              handles (d/execute-query db query id)]
+              handles (d/execute-compartment-query db query id)]
       {:query query
        :handles (vec handles)
        :clauses (d/query-clauses query)})))

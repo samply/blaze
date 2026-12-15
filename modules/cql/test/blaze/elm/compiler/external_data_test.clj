@@ -1017,7 +1017,7 @@
         ::anom/category := ::anom/unsupported))))
 
 (deftest retrieve-execute-query-anomaly-test
-  (testing "an anomaly returned by d/execute-query is propagated as a thrown anomaly"
+  (testing "an anomaly returned by d/execute-query or d/execute-compartment-query is propagated as a thrown anomaly"
     (testing "compartment-query-expr -eval (Patient context with codes)"
       (with-system-data [{:blaze.db/keys [node] terminology-service ::ts/local :blaze/keys [value-set-expander]} api-stub/mem-node-config]
         [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
@@ -1040,7 +1040,7 @@
           (with-db [db node]
             (let [patient (ctu/resource db "Patient" "0")]
 
-              (with-redefs [d/execute-query (fn [& _] (ba/fault "msg-141940"))]
+              (with-redefs [d/execute-compartment-query (fn [& _] (ba/fault "msg-141940"))]
                 (given (ba/try-anomaly (expr/eval (eval-context db) expr patient))
                   ::anom/category := ::anom/fault
                   ::anom/message := "msg-141940")))))))
@@ -1058,7 +1058,7 @@
           (with-db [db node]
             (let [patient (ctu/resource db "Patient" "0")]
 
-              (with-redefs [d/execute-query (fn [& _] (ba/fault "msg-142211"))]
+              (with-redefs [d/execute-compartment-query (fn [& _] (ba/fault "msg-142211"))]
                 (given (ba/try-anomaly (expr/eval (eval-context db) expr patient))
                   ::anom/category := ::anom/fault
                   ::anom/message := "msg-142211")))))))

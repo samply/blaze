@@ -167,14 +167,14 @@
                :code string?
                :type :fhir.resource/type
                :clauses (s/? :blaze.db.query/clauses))
-  :ret (s/or :query :blaze.db/query :anomaly ::anom/anomaly))
+  :ret (s/or :query :blaze.db/compartment-query :anomaly ::anom/anomaly))
 
 (s/fdef d/compile-compartment-query-lenient
   :args (s/cat :node-or-db (s/or :node :blaze.db/node :db :blaze.db/db)
                :code string?
                :type :fhir.resource/type
                :clauses :blaze.db.query/clauses)
-  :ret (s/or :query :blaze.db/query :anomaly ::anom/anomaly))
+  :ret (s/or :query :blaze.db/compartment-query :anomaly ::anom/anomaly))
 
 (s/fdef d/patient-compartment-last-change-t
   :args (s/cat :db :blaze.db/db :patient-id :blaze.resource/id)
@@ -192,6 +192,14 @@
 
 (s/fdef d/execute-query
   :args (s/cat :db :blaze.db/db :query :blaze.db/query :args (s/* any?))
+  :ret (s/or :handles (cs/coll-of :blaze.db/resource-handle)
+             :anomaly ::anom/anomaly))
+
+(s/fdef d/execute-compartment-query
+  :args (s/cat :db :blaze.db/db
+               :query :blaze.db/compartment-query
+               :comp-id :blaze.resource/id
+               :start-id (s/? :blaze.resource/id))
   :ret (s/or :handles (cs/coll-of :blaze.db/resource-handle)
              :anomaly ::anom/anomaly))
 
