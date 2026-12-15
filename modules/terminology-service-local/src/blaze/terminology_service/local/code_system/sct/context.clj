@@ -28,6 +28,20 @@
 (defn- string-arg [i]
   `(.substring ~'line ~(if (pos? (long i)) `(inc ~(symbol (str "t" (dec (long i))))) 0) ~(symbol (str "t" i))))
 
+(defmulti ^:private parse-arg
+  "Returns the form parsing the field with index `i` of `type` from `line`."
+  {:arglists '([i type])}
+  (fn [_ type] type))
+
+(defmethod parse-arg 'long [i _]
+  `(Long/parseLong ~'line ~(if (pos? (long i)) `(inc ~(symbol (str "t" (dec (long i))))) 0) ~(symbol (str "t" i)) 10))
+
+(defmethod parse-arg 'String [i _]
+  (string-arg i))
+
+(defmethod parse-arg 'UUID [i _]
+  `(UUID/fromString ~(string-arg i)))
+
 (defmacro defparseline [constructor types]
   `(defn- ~(symbol (pascal->kebab (name constructor))) [~(with-meta 'line {:tag `String})]
      (let
@@ -39,16 +53,7 @@
             (conj (when (pos? (long i)) `((inc ~(symbol (str "t" (dec (long i))))))) 9 'line '.indexOf)]))
         (range (dec (count types))))
        (new ~constructor
-            ~@(map-indexed
-               (fn [i type]
-                 (condp = type
-                   'long
-                   `(Long/parseLong ~'line ~(if (pos? (long i)) `(inc ~(symbol (str "t" (dec (long i))))) 0) ~(symbol (str "t" i)) 10)
-                   'String
-                   (string-arg i)
-                   'UUID
-                   `(UUID/fromString ~(string-arg i))))
-               (butlast types))
+            ~@(map-indexed parse-arg (butlast types))
             (Long/parseLong ~'line (inc ~(symbol (str "t" (- (count types) 2)))) (.length ~'line) 10)))))
 
 ;; https://confluence.ihtsdotools.org/display/DOCRELFMT/4.2.1+Concept+File+Specification

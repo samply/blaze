@@ -4,6 +4,7 @@
   Section numbers are according to
   https://cql.hl7.org/04-logicalspecification.html."
   (:require
+   [blaze.anomaly :as ba]
    [blaze.elm.code :as code]
    [blaze.elm.compiler :as c]
    [blaze.elm.compiler.clinical-operators]
@@ -22,7 +23,9 @@
    [blaze.elm.util-spec]
    [blaze.fhir.spec.type.system :as system]
    [clojure.spec.test.alpha :as st]
-   [clojure.test :as test :refer [are deftest is testing]]))
+   [clojure.test :as test :refer [are deftest is testing]]
+   [cognitect.anomalies :as anom]
+   [juxt.iota :refer [given]]))
 
 (st/instrument)
 (ctu/instrument-compile)
@@ -1089,6 +1092,53 @@
 
       #elm/is ["{urn:hl7-org:elm-types:r1}DateTime" #elm/string "2019-09-04"]
       #elm/is ["{urn:hl7-org:elm-types:r1}DateTime" {:type "Null"}]))
+
+  (testing "list types"
+    (are [elm res] (= res (core/-eval (c/compile {} elm) {} nil nil))
+      {:type "Is"
+       :isTypeSpecifier
+       {:type "ListTypeSpecifier"
+        :elementType
+        {:type "NamedTypeSpecifier"
+         :name "{urn:hl7-org:elm-types:r1}Integer"}}
+       :operand #elm/list [#elm/integer "1" #elm/integer "2"]}
+      true
+
+      {:type "Is"
+       :isTypeSpecifier
+       {:type "ListTypeSpecifier"
+        :elementType
+        {:type "NamedTypeSpecifier"
+         :name "{urn:hl7-org:elm-types:r1}Integer"}}
+       :operand #elm/list [#elm/integer "1" #elm/string "2"]}
+      false))
+
+  (testing "unsupported ELM type"
+    (given (ba/try-anomaly (c/compile {} #elm/is ["{urn:hl7-org:elm-types:r1}Time" #elm/integer "1"]))
+      ::anom/category := ::anom/unsupported
+      ::anom/message := "Unsupported ELM type `Time` in Is expression."
+      :type-name := "Time"))
+
+  (testing "unsupported type namespace"
+    (given (ba/try-anomaly (c/compile {} #elm/is ["{foo}Bar" #elm/integer "1"]))
+      ::anom/category := ::anom/unsupported
+      ::anom/message := "Unsupported type namespace `foo` in Is expression."
+      :type-ns := "foo"))
+
+  (testing "unsupported type specifier"
+    (given (ba/try-anomaly
+            (c/compile
+             {}
+             {:type "Is"
+              :isTypeSpecifier
+              {:type "ChoiceTypeSpecifier"
+               :choice
+               [{:type "NamedTypeSpecifier"
+                 :name "{urn:hl7-org:elm-types:r1}Integer"}]}
+              :operand #elm/integer "1"}))
+      ::anom/category := ::anom/unsupported
+      ::anom/message := "Unsupported type specifier type `ChoiceTypeSpecifier` in Is expression."
+      :type-specifier-type := "ChoiceTypeSpecifier"))
 
   (let [expr (ctu/dynamic-compile #elm/is["{urn:hl7-org:elm-types:r1}Integer"
                                           #elm/parameter-ref "x"])]

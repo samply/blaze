@@ -98,15 +98,28 @@
     (-form [_]
       '(retrieve (Specimen) "Patient"))))
 
+(defmulti ^:private specimen-context-expr
+  "Returns an expression which, when evaluated, returns all resources of type
+  `data-type` related to the Specimen in execution context."
+  {:arglists '([data-type])}
+  identity)
+
+(defmethod specimen-context-expr "Patient" [_]
+  specimen-patient-expr)
+
+(defmethod specimen-context-expr :default
+  [data-type]
+  (ba/throw-anom
+   (ba/unsupported
+    (format "Unsupported retrieve of type `%s` in `Specimen` context." data-type))))
+
 (defn- context-expr
   "Returns an expression which, when evaluated, returns all resources of type
   `data-type` related to the resource in execution `context`."
   [node context data-type]
   (case context
     "Specimen"
-    (case data-type
-      "Patient"
-      specimen-patient-expr)
+    (specimen-context-expr data-type)
     (let [compartment-query (ba/throw-when (d/compile-compartment-query node context data-type))]
       (reify-expr core/Expression
         (-eval [_ {:keys [db]} {:keys [id]} _]

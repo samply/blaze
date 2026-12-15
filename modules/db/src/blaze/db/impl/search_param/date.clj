@@ -126,20 +126,31 @@
 (def ^:private no-value
   #blaze/byte-string"")
 
-(defn- value-range
+(defmulti ^:private value-range
   "Returns the range of the values matching `compiled-value`.
 
   The index orders values by their lower bound. So the ranges of operators
-  depending on the upper bound of values hold all values and filter them."
+  depending on the upper bound of values hold all values and filter them. The
+  :default method covers those operators: :ne, :gt, :ge, :le, :eb and :ap."
   {:arglists '([compiled-value])}
-  [{:keys [op] param-lb :lower-bound param-ub :upper-bound :as compiled-value}]
-  (case op
-    :eq {:start param-lb :end (vs/prefix-end param-ub)
-         :filter #(matches? % compiled-value)}
-    :lt {:start no-value :end param-lb}
-    :sa {:start param-ub}
-    (:ne :gt :ge :le :eb :ap) {:start no-value
-                               :filter #(matches? % compiled-value)}))
+  :op)
+
+(defmethod value-range :eq
+  [{param-lb :lower-bound param-ub :upper-bound :as compiled-value}]
+  {:start param-lb :end (vs/prefix-end param-ub)
+   :filter #(matches? % compiled-value)})
+
+(defmethod value-range :lt
+  [{param-lb :lower-bound}]
+  {:start no-value :end param-lb})
+
+(defmethod value-range :sa
+  [{param-ub :upper-bound}]
+  {:start param-ub})
+
+(defmethod value-range :default
+  [compiled-value]
+  {:start no-value :filter #(matches? % compiled-value)})
 
 (defn- matcher [{:keys [snapshot]} c-hash compiled-values]
   (r-sp-v/range-filter

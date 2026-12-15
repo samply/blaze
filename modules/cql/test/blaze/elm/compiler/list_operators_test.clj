@@ -35,6 +35,7 @@
    [clojure.spec.test.alpha :as st]
    [clojure.test :as test :refer [are deftest is testing]]
    [clojure.test.check.properties :as prop]
+   [cognitect.anomalies :as anom]
    [integrant.core :as ig]
    [juxt.iota :refer [given]]))
 
@@ -887,6 +888,15 @@
     {:type "ByDirection" :direction "desc"} [2 1]
 
     {:type "Null"} {:type "ByDirection" :direction "asc"} nil)
+
+  (testing "unsupported sort by item type"
+    (given (ba/try-anomaly
+            (c/compile {} {:type "Sort"
+                           :source #elm/list [#elm/integer "1"]
+                           :by [{:type "ByColumn" :direction "asc" :path "x"}]}))
+      ::anom/category := ::anom/unsupported
+      ::anom/message := "Unsupported sort by item type `ByColumn` in Sort expression."
+      :sort-by-item-type := "ByColumn"))
 
   (let [expr (ctu/dynamic-compile {:type "Sort"
                                    :source #elm/parameter-ref "x"

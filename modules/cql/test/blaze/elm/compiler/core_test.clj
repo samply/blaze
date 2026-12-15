@@ -6,7 +6,9 @@
    [blaze.elm.compiler.core-spec]
    [blaze.elm.compiler.macros :refer [reify-expr]]
    [clojure.spec.test.alpha :as st]
-   [clojure.test :refer [deftest is testing]]))
+   [clojure.test :refer [are deftest is testing]])
+  (:import
+   [java.time.temporal ChronoUnit]))
 
 (set! *warn-on-reflection* true)
 (st/instrument)
@@ -117,3 +119,22 @@
     (is (= '(add 1 2) (core/display-form (form-expr '(add 1 2)))))
     (is (= 1 (core/display-form 1)))
     (is (= 'nil (core/display-form nil)))))
+
+(deftest to-chrono-unit-test
+  (are [precision chrono-unit] (= chrono-unit (core/to-chrono-unit precision))
+    "year" ChronoUnit/YEARS
+    "Year" ChronoUnit/YEARS
+    "month" ChronoUnit/MONTHS
+    "Month" ChronoUnit/MONTHS
+    "week" ChronoUnit/WEEKS
+    "Week" ChronoUnit/WEEKS
+    "day" ChronoUnit/DAYS
+    "Day" ChronoUnit/DAYS
+    "hour" ChronoUnit/HOURS
+    "Hour" ChronoUnit/HOURS
+    "minute" ChronoUnit/MINUTES
+    "Minute" ChronoUnit/MINUTES
+    "second" ChronoUnit/SECONDS
+    "Second" ChronoUnit/SECONDS
+    "millisecond" ChronoUnit/MILLIS
+    "Millisecond" ChronoUnit/MILLIS))

@@ -299,16 +299,21 @@
   [_ {:keys [type]}]
   (throw (Exception. (str "Unsupported ELM expression type: " (or type "<missing>")))))
 
-(defn to-chrono-unit [precision]
-  (case (str/lower-case precision)
-    "year" ChronoUnit/YEARS
-    "month" ChronoUnit/MONTHS
-    "week" ChronoUnit/WEEKS
-    "day" ChronoUnit/DAYS
-    "hour" ChronoUnit/HOURS
-    "minute" ChronoUnit/MINUTES
-    "second" ChronoUnit/SECONDS
-    "millisecond" ChronoUnit/MILLIS))
+(def ^:private chrono-units
+  {"year" ChronoUnit/YEARS
+   "month" ChronoUnit/MONTHS
+   "week" ChronoUnit/WEEKS
+   "day" ChronoUnit/DAYS
+   "hour" ChronoUnit/HOURS
+   "minute" ChronoUnit/MINUTES
+   "second" ChronoUnit/SECONDS
+   "millisecond" ChronoUnit/MILLIS})
+
+(defn to-chrono-unit
+  "Returns the ChronoUnit of the ELM date time `precision`, which may be
+  capitalized."
+  [precision]
+  (chrono-units (str/lower-case precision)))
 
 (defn append-locator [msg locator]
   (if locator

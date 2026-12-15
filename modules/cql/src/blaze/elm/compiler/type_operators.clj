@@ -218,37 +218,77 @@
   (p/descendents source))
 
 ;; 22.18. Is
-(defn- matches-elm-named-type-is [type-name]
-  (case type-name
-    "Boolean" ['elm/boolean boolean?]
-    "Integer" ['elm/integer int?]
-    "Long" ['elm/long system/long?]
-    "Decimal" ['elm/decimal decimal?]
-    "Date" ['elm/date system/date?]
-    "DateTime" ['elm/date-time date-time/temporal?]
-    "Quantity" ['elm/quantity quantity/quantity?]
-    "String" ['elm/string string?]))
+(defmulti ^:private matches-elm-named-type-is
+  "Returns a tuple of the form and the predicate of the ELM type with
+  `type-name`."
+  {:arglists '([type-name])}
+  identity)
+
+(defmethod matches-elm-named-type-is "Boolean" [_] ['elm/boolean boolean?])
+(defmethod matches-elm-named-type-is "Integer" [_] ['elm/integer int?])
+(defmethod matches-elm-named-type-is "Long" [_] ['elm/long system/long?])
+(defmethod matches-elm-named-type-is "Decimal" [_] ['elm/decimal decimal?])
+(defmethod matches-elm-named-type-is "Date" [_] ['elm/date system/date?])
+(defmethod matches-elm-named-type-is "DateTime" [_] ['elm/date-time date-time/temporal?])
+(defmethod matches-elm-named-type-is "Quantity" [_] ['elm/quantity quantity/quantity?])
+(defmethod matches-elm-named-type-is "String" [_] ['elm/string string?])
+
+(defmethod matches-elm-named-type-is :default
+  [type-name]
+  (throw-anom
+   (ba/unsupported
+    (format "Unsupported ELM type `%s` in Is expression." type-name)
+    :type-name type-name)))
+
+(defmulti ^:private matches-qualified-type-is
+  "Returns a tuple of the form and the predicate of the type with `type-name`
+  in the namespace `type-ns`."
+  {:arglists '([type-ns type-name])}
+  (fn [type-ns _] type-ns))
+
+(defmethod matches-qualified-type-is "http://hl7.org/fhir"
+  [_ type-name]
+  [(symbol "fhir" type-name)
+   (let [fhir-type (keyword "fhir" type-name)]
+     #(identical? fhir-type (:fhir/type %)))])
+
+(defmethod matches-qualified-type-is "urn:hl7-org:elm-types:r1"
+  [_ type-name]
+  (matches-elm-named-type-is type-name))
+
+(defmethod matches-qualified-type-is :default
+  [type-ns _]
+  (throw-anom
+   (ba/unsupported
+    (format "Unsupported type namespace `%s` in Is expression." type-ns)
+    :type-ns type-ns)))
 
 (defn- matches-named-type-is [type-name]
   (let [[type-ns type-name] (elm-util/parse-qualified-name type-name)]
-    (case type-ns
-      "http://hl7.org/fhir"
-      [(symbol "fhir" type-name)
-       (let [fhir-type (keyword "fhir" type-name)]
-         #(identical? fhir-type (:fhir/type %)))]
-      "urn:hl7-org:elm-types:r1"
-      (matches-elm-named-type-is type-name))))
+    (matches-qualified-type-is type-ns type-name)))
 
-(defn- matches-type-specifier-is [is-type-specifier]
-  (case (:type is-type-specifier)
-    "NamedTypeSpecifier"
-    (matches-named-type-is (:name is-type-specifier))
+(defmulti ^:private matches-type-specifier-is
+  "Returns a tuple of the form and the predicate of `is-type-specifier`."
+  {:arglists '([is-type-specifier])}
+  :type)
 
-    "ListTypeSpecifier"
-    (let [[type pred] (matches-type-specifier-is (:elementType is-type-specifier))]
-      [`(~'list ~type)
-       (fn matches-type? [x]
-         (every? pred x))])))
+(defmethod matches-type-specifier-is "NamedTypeSpecifier"
+  [{:keys [name]}]
+  (matches-named-type-is name))
+
+(defmethod matches-type-specifier-is "ListTypeSpecifier"
+  [{element-type :elementType}]
+  (let [[type pred] (matches-type-specifier-is element-type)]
+    [`(~'list ~type)
+     (fn matches-type? [x]
+       (every? pred x))]))
+
+(defmethod matches-type-specifier-is :default
+  [{:keys [type]}]
+  (throw-anom
+   (ba/unsupported
+    (format "Unsupported type specifier type `%s` in Is expression." type)
+    :type-specifier-type type)))
 
 (defn- matches-type-is
   [{is-type :isType is-type-specifier :isTypeSpecifier}]

@@ -534,7 +534,14 @@
 
               (testing "form"
                 (has-form expr
-                  '(retrieve (Specimen) "Patient")))))))))
+                  '(retrieve (Specimen) "Patient"))))))))
+
+    (testing "non-Patient type"
+      (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
+        (let [context {:node node :eval-context "Specimen" :library {}}]
+          (given (ba/try-anomaly (c/compile context #elm/retrieve{:type "Observation"}))
+            ::anom/category := ::anom/unsupported
+            ::anom/message := "Unsupported retrieve of type `Observation` in `Specimen` context.")))))
 
   (testing "Unfiltered context"
     (testing "Medication"

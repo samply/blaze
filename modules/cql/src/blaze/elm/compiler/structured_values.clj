@@ -42,6 +42,11 @@
    {}
    elements))
 
+(defn- static-elements?
+  "Returns true if all compiled `elements` are static."
+  [elements]
+  (every? core/static? (vals elements)))
+
 (defn tuple [elements]
   (reify-expr core/Expression
     (-resolve-refs [_ expression-defs]
@@ -74,7 +79,7 @@
 (defmethod core/compile* :elm.compiler.type/tuple
   [context {elements :element}]
   (let [elements (compile-elements context elements)]
-    (cond-> elements (some (comp not core/static?) (vals elements)) tuple)))
+    (cond-> elements (not (static-elements? elements)) tuple)))
 
 ;; 2.2. Instance
 (defn instance [type constructor elements]
@@ -122,25 +127,48 @@
 (defn- unsupported-instance-type-anom [type]
   (ba/unsupported (format "Unsupported type `%s` in instance expression." type)))
 
+(defmulti ^:private elm-instance
+  "Compiles an instance of the ELM type with `type-name` from the compiled
+  `elements`."
+  {:arglists '([type-name elements])}
+  (fn [type-name _] type-name))
+
+(defmethod elm-instance "Code"
+  [type-name {:keys [system version code] :as elements}]
+  (if (static-elements? elements)
+    (code/code system version code)
+    (instance type-name code/map->Code elements)))
+
+(defmethod elm-instance :default
+  [type-name _]
+  (throw-anom (unsupported-instance-type-anom type-name)))
+
+(defmulti ^:private qualified-instance
+  "Compiles an instance of the type with `type-name` in the namespace `type-ns`
+  from the compiled `elements`."
+  {:arglists '([type-ns type-name elements])}
+  (fn [type-ns _ _] type-ns))
+
+(defmethod qualified-instance "urn:hl7-org:elm-types:r1"
+  [_ type-name elements]
+  (elm-instance type-name elements))
+
+(defmethod qualified-instance "http://hl7.org/fhir"
+  [_ type-name elements]
+  (if-some [constructor (resolve-constructor type-name)]
+    (if (static-elements? elements)
+      (constructor elements)
+      (instance type-name constructor elements))
+    (throw-anom (unsupported-instance-type-anom type-name))))
+
+(defmethod qualified-instance :default
+  [type-ns _ _]
+  (throw-anom (unsupported-instance-type-ns-anom type-ns)))
+
 (defmethod core/compile* :elm.compiler.type/instance
   [context {type :classType elements :element}]
-  (let [elements (compile-elements context elements)]
-    (if (every? core/static? (vals elements))
-      (case type
-        "{urn:hl7-org:elm-types:r1}Code"
-        (let [{:keys [system version code]} elements]
-          (code/code system version code)))
-      (let [[type-ns type] (elm-util/parse-qualified-name type)]
-        (case type-ns
-          "urn:hl7-org:elm-types:r1"
-          (case type
-            "Code"
-            (instance type code/map->Code elements))
-          "http://hl7.org/fhir"
-          (if-some [constructor (resolve-constructor type)]
-            (instance type constructor elements)
-            (throw-anom (unsupported-instance-type-anom type)))
-          (throw-anom (unsupported-instance-type-ns-anom type-ns)))))))
+  (let [[type-ns type-name] (elm-util/parse-qualified-name type)]
+    (qualified-instance type-ns type-name (compile-elements context elements))))
 
 ;; 2.3. Property
 (defn- source-property-expr [source key]

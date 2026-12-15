@@ -47,21 +47,33 @@
       (compile-expressions components)
       {::anom/category ::anom/unsupported})))
 
+(defmulti ^:private composite-search-param
+  "Creates the composite search param of `search-param` with the compiled
+  `main-expression` and the components `c1` and `c2`.
+
+  Dispatches on the type of the search param of the second component `c2`,
+  because the first component is always of type token."
+  {:arglists '([search-param main-expression c1 c2])}
+  (fn [_ _ _ c2] (:type (:search-param c2))))
+
+(defmethod composite-search-param "token"
+  [{:keys [name url type base code]} main-expression c1 c2]
+  (tt/->SearchParamCompositeTokenToken name url type base code
+                                       (codec/c-hash code)
+                                       main-expression c1 c2))
+
+(defmethod composite-search-param "quantity"
+  [{:keys [name url type base code]} main-expression c1 c2]
+  (tq/->SearchParamCompositeTokenQuantity name url type base code
+                                          (codec/c-hash code)
+                                          main-expression c1 c2))
+
 (defn- create-search-param
-  [index {:keys [name url type base code] main-expression :expression
-          components :component}]
+  [index {main-expression :expression components :component :as search-param}]
   (when-ok [components (prepare-components index components)]
     (when-ok [main-expression (u/compile-expression main-expression)]
       (let [[c1 c2] components]
-        (case (:type (:search-param c2))
-          "token"
-          (tt/->SearchParamCompositeTokenToken name url type base code
-                                               (codec/c-hash code)
-                                               main-expression c1 c2)
-          "quantity"
-          (tq/->SearchParamCompositeTokenQuantity name url type base code
-                                                  (codec/c-hash code)
-                                                  main-expression c1 c2))))))
+        (composite-search-param search-param main-expression c1 c2)))))
 
 (defn- handle-anomaly [{:keys [url type]} anomaly]
   (log/warn (format "Skip creating search parameter `%s` of type `%s` because it is not implemented." url type))
