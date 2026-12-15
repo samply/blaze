@@ -353,10 +353,10 @@
   Please use `pull-many` to obtain the full resources."
   ([db code id type]
    (when-ok [query (p/-compile-compartment-query db code type)]
-     (p/-execute-query db query id)))
+     (p/-execute-compartment-query db query id)))
   ([db code id type start-id]
    (when-ok [query (p/-compile-compartment-query db code type)]
-     (p/-execute-query db query id start-id))))
+     (p/-execute-compartment-query db query id start-id))))
 
 (defn compartment-query
   "Returns a reducible collection of all resource handles of `type` in `db`
@@ -375,16 +375,16 @@
   Please use `pull-many` to obtain the full resources."
   ([db code id type clauses]
    (when-ok [query (p/-compile-compartment-query db code type clauses)]
-     (p/-execute-query db query id)))
+     (p/-execute-compartment-query db query id)))
   ([db code id type clauses start-id]
    (when-ok [query (p/-compile-compartment-query db code type clauses)]
-     (p/-execute-query db query id start-id))))
+     (p/-execute-compartment-query db query id start-id))))
 
 (defn compile-compartment-query
   "Same as `compartment-type-list` or `compartment-query` but in a two-step
-  process of pre-compilation and later execution by `execute-query`. The `id`
-  of the compartments (`code`) resource will be supplied as first argument to
-  `execute-query`.
+  process of pre-compilation and later execution by
+  `execute-compartment-query`, which takes the id of the resource defining the
+  compartment (`code`).
 
   Returns an anomaly if search parameters in `clauses` can't be resolved."
   ([node-or-db code type]
@@ -440,7 +440,7 @@
 
   See:
    * compile-type-query
-   * compile-compartment-query
+   * compile-system-query
 
   Please use `pull-many` to obtain the full resources."
   {:arglists '([db query & args])}
@@ -450,6 +450,23 @@
    (p/-execute-query db query arg1))
   ([db query arg1 arg2]
    (p/-execute-query db query arg1 arg2)))
+
+(defn execute-compartment-query
+  "Executes a pre-compiled compartment `query` on `db` with `comp-id`, the id of
+  the resource defining the compartment, optionally starting with `start-id`,
+  the id of a resource inside the compartment.
+
+  Returns a reducible collection of all matching resource handles or an
+  anomaly in case of errors.
+
+  See:
+   * compile-compartment-query
+
+  Please use `pull-many` to obtain the full resources."
+  ([db query comp-id]
+   (p/-execute-compartment-query db query comp-id))
+  ([db query comp-id start-id]
+   (p/-execute-compartment-query db query comp-id start-id)))
 
 (defn explain-query
   "Returns the plan of `query` or an anomaly if no plan can be made for it on

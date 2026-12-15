@@ -11281,6 +11281,12 @@
 (defn- pull-query [db query & args]
   @(d/pull-many db (vec (apply d/execute-query db query args))))
 
+(defn- pull-compiled-compartment-query
+  ([db query comp-id]
+   @(d/pull-many db (vec (d/execute-compartment-query db query comp-id))))
+  ([db query comp-id start-id]
+   @(d/pull-many db (vec (d/execute-compartment-query db query comp-id start-id)))))
+
 (deftest compile-type-query-test
   (testing "a node with one patient"
     (with-system-data [{:blaze.db/keys [node]} config]
@@ -13129,7 +13135,9 @@
               {:coding
                [#fhir/Coding
                  {:system #fhir/uri "system-191514"
-                  :code #fhir/code "code-191518"}]}}]]]
+                  :code #fhir/code "code-191518"}]}}]
+      [:put {:fhir/type :fhir/Observation :id "1"
+             :subject #fhir/Reference{:reference #fhir/string "Patient/0"}}]]]
 
     (with-db [db node]
       (doseq [target [node db]]
@@ -13147,16 +13155,26 @@
         (testing "without clauses"
           (given (let [query (d/compile-compartment-query
                               target "Patient" "Observation")]
-                   (pull-query db query "0"))
-            count := 1
+                   (pull-compiled-compartment-query db query "0"))
+            count := 2
             [0 :fhir/type] := :fhir/Observation
-            [0 :id] := "0"))
+            [0 :id] := "0"
+            [1 :fhir/type] := :fhir/Observation
+            [1 :id] := "1")
+
+          (testing "with start-id"
+            (given (let [query (d/compile-compartment-query
+                                target "Patient" "Observation")]
+                     (pull-compiled-compartment-query db query "0" "1"))
+              count := 1
+              [0 :fhir/type] := :fhir/Observation
+              [0 :id] := "1")))
 
         (testing "with code clause"
           (given (let [query (d/compile-compartment-query
                               target "Patient" "Observation"
                               [["code" "system-191514|code-191518"]])]
-                   (pull-query db query "0"))
+                   (pull-compiled-compartment-query db query "0"))
             count := 1
             [0 :fhir/type] := :fhir/Observation
             [0 :id] := "0"))))))
@@ -13187,7 +13205,7 @@
                 query (d/compile-compartment-query-lenient
                        target "Patient" "Observation"
                        clauses)]
-            (given (pull-query db query "0")
+            (given (pull-compiled-compartment-query db query "0")
               count := 1
               [0 :fhir/type] := :fhir/Observation
               [0 :id] := "0")
@@ -13206,7 +13224,7 @@
                 query (d/compile-compartment-query-lenient
                        target "Patient" "Observation"
                        clauses)]
-            (given (pull-query db query "0")
+            (given (pull-compiled-compartment-query db query "0")
               count := 1
               [0 :fhir/type] := :fhir/Observation
               [0 :id] := "0")
@@ -13226,7 +13244,7 @@
           (let [query (d/compile-compartment-query-lenient
                        target "Patient" "Observation"
                        [["foo" "bar"]])]
-            (given (pull-query db query "0")
+            (given (pull-compiled-compartment-query db query "0")
               count := 1
               [0 :fhir/type] := :fhir/Observation
               [0 :id] := "0")
@@ -14810,7 +14828,7 @@
         (given (let [query (d/compile-compartment-query
                             db "Patient" "Observation"
                             [["code" "system-191514|code-191518"]])]
-                 (pull-query db query "0"))
+                 (pull-compiled-compartment-query db query "0"))
           count := 1
           [0 :fhir/type] := :fhir/Observation
           [0 :id] := "0"))))
@@ -14831,7 +14849,7 @@
         (given (let [query (d/compile-compartment-query-lenient
                             db "Patient" "Observation"
                             [["code" "system-191514|code-191518"]])]
-                 (pull-query db query "0"))
+                 (pull-compiled-compartment-query db query "0"))
           count := 1
           [0 :fhir/type] := :fhir/Observation
           [0 :id] := "0"))))

@@ -268,8 +268,7 @@
   strings.
 
   A single compiled value isn't sorted, because it's sorted already. That's the
-  common case of the clauses of compartment queries, which are compiled for each
-  compartment."
+  common case of a clause with a single value."
   [search-param modifier values]
   (when-ok [compiled-values (compile-distinct-values search-param modifier values)]
     (cond-> compiled-values

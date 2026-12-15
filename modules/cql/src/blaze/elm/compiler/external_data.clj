@@ -80,7 +80,7 @@
           expr))
       (-eval [_ {:keys [db]} {:keys [id]} _]
         (prom/inc! retrieve-total)
-        (coll/eduction (cr/resource-mapper db) (ba/throw-when (d/execute-query db compartment-query id))))
+        (coll/eduction (cr/resource-mapper db) (ba/throw-when (d/execute-compartment-query db compartment-query id))))
       (-form [_]
         `(~'retrieve ~data-type ~(form-clauses clauses compartment-query))))))
 
@@ -111,7 +111,7 @@
       (reify-expr core/Expression
         (-eval [_ {:keys [db]} {:keys [id]} _]
           (prom/inc! retrieve-total)
-          (coll/eduction (cr/resource-mapper db) (ba/throw-when (d/execute-query db compartment-query id))))
+          (coll/eduction (cr/resource-mapper db) (ba/throw-when (d/execute-compartment-query db compartment-query id))))
         (-form [_]
           `(~'retrieve ~data-type))))))
 
@@ -156,7 +156,7 @@
         (when (string? id)
           (coll/eduction
            (cr/resource-mapper db)
-           (ba/throw-when (d/execute-query db query id))))))
+           (ba/throw-when (d/execute-compartment-query db query id))))))
     (-form [_]
       (list 'retrieve (core/-form related-context-expr) data-type (form-clauses clauses query)))))
 

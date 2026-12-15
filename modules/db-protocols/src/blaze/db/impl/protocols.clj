@@ -29,6 +29,8 @@
 
   (-execute-query [db query] [db query arg1] [db query arg1 arg2])
 
+  (-execute-compartment-query [db query comp-id] [db query comp-id start-id])
+
   (-explain-query [db query])
 
   (-matcher-transducer [db matcher])
@@ -94,6 +96,11 @@
     "Returns a function of a resource matched by `query` that returns its match
     extensions or nil if there are none. Returns nil if no clause of `query`
     produces match extensions."))
+
+(defprotocol CompartmentQuery
+  (-execute-compartment [query db comp-id] [query db comp-id start-id]
+    "Returns a reducible collection of the resource handles in the compartment
+    with `comp-id`, optionally starting with `start-id`."))
 
 (defprotocol Matcher
   (-transducer [matcher db])

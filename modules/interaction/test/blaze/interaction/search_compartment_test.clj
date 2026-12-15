@@ -812,10 +812,10 @@
                 [:issue 0 :diagnostics] := #fhir/string "The resource content of `Observation/0` with hash `07F3F62AAE35B3BEF8F1AAA7B4BA3DE6055541BF073A65DFF32B512A460D6D1E` was not found."))))))))
 
 (deftest handler-execute-query-anomaly-test
-  (testing "an anomaly returned by d/execute-query is propagated as an error response"
+  (testing "an anomaly returned by d/execute-compartment-query is propagated as an error response"
     (testing "without clauses"
       (testing "normal result"
-        (with-redefs [d/execute-query (fn [& _] (ba/fault "msg-141655"))]
+        (with-redefs [d/execute-compartment-query (fn [& _] (ba/fault "msg-141655"))]
           (with-handler [handler]
             [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
 
@@ -830,7 +830,7 @@
                 [:issue 0 :diagnostics] := #fhir/string "msg-141655")))))
 
       (testing "summary result"
-        (with-redefs [d/execute-query (fn [& _] (ba/fault "msg-141802"))]
+        (with-redefs [d/execute-compartment-query (fn [& _] (ba/fault "msg-141802"))]
           (with-handler [handler]
             [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
 
@@ -847,7 +847,7 @@
 
     (testing "with clauses and strict handling"
       (testing "normal result"
-        (with-redefs [d/execute-query (fn [& _] (ba/fault "msg-095512"))]
+        (with-redefs [d/execute-compartment-query (fn [& _] (ba/fault "msg-095512"))]
           (with-handler [handler]
             [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
 
@@ -864,7 +864,7 @@
                 [:issue 0 :diagnostics] := #fhir/string "msg-095512")))))
 
       (testing "summary result"
-        (with-redefs [d/execute-query (fn [& _] (ba/fault "msg-095548"))]
+        (with-redefs [d/execute-compartment-query (fn [& _] (ba/fault "msg-095548"))]
           (with-handler [handler]
             [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
 
@@ -882,7 +882,7 @@
 
     (testing "with clauses and lenient handling"
       (testing "normal result"
-        (with-redefs [d/execute-query (fn [& _] (ba/fault "msg-100015"))]
+        (with-redefs [d/execute-compartment-query (fn [& _] (ba/fault "msg-100015"))]
           (with-handler [handler]
             [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
 
@@ -899,7 +899,7 @@
                 [:issue 0 :diagnostics] := #fhir/string "msg-100015")))))
 
       (testing "summary result"
-        (with-redefs [d/execute-query (fn [& _] (ba/fault "msg-100043"))]
+        (with-redefs [d/execute-compartment-query (fn [& _] (ba/fault "msg-100043"))]
           (with-handler [handler]
             [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
 

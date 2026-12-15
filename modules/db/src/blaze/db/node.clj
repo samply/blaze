@@ -1285,16 +1285,34 @@
       :else
       (qs/system-query clauses))))
 
-(defn- compartment-clauses [search-param-registry code type]
+(defn- parse-search-params
+  "Returns the search params with `search-param-codes` of resources of `type` or
+  an anomaly if one of them is unknown."
+  [search-param-registry type search-param-codes]
+  (transduce
+   (comp (map #(sr/parse search-param-registry type %))
+         (halt-when ba/anomaly?)
+         (map first))
+   conj
+   search-param-codes))
+
+(defn- compartment-search-params
+  "Returns the search params of resources of `type` that link them to the
+  compartment of `code`, which are all reference search params.
+
+  Example: For the code `Patient` and the type `Observation`, returns the
+  search params `subject` and `performer` of Observation."
+  [search-param-registry code type]
   (let [search-param-codes (sr/compartment-resources search-param-registry code type)]
     (if (seq search-param-codes)
-      (index/compartment-clauses search-param-registry code search-param-codes type)
+      (parse-search-params search-param-registry type search-param-codes)
       (ba/unsupported (format "Unsupported `%s` compartment query of type `%s`." code type)))))
 
 (defn- compile-compartment-query
   ([search-param-registry code type]
-   (when-ok [clauses (compartment-clauses search-param-registry code type)]
-     (qc/->CompartmentListQuery code clauses (codec/tid type))))
+   (when-ok [search-params (compartment-search-params search-param-registry code type)]
+     (qc/->CompartmentListQuery code (codec/tid code) search-params
+                                (codec/tid type))))
   ([search-param-registry code type clauses lenient?]
    (when-ok [clauses (index/resolve-search-params search-param-registry type clauses lenient?)]
      (if (:sort-clause clauses)
@@ -1306,8 +1324,9 @@
              (if (seq scan-clauses)
                (qc/->CompartmentQuery (codec/c-hash code) (codec/tid type)
                                       scan-clauses other-clauses)
-               (when-ok [clauses (compartment-clauses search-param-registry code type)]
-                 (qc/->CompartmentSeekQuery code clauses (codec/tid type) other-clauses))))))))))
+               (when-ok [search-params (compartment-search-params search-param-registry code type)]
+                 (qc/->CompartmentSeekQuery code (codec/tid code) search-params
+                                            (codec/tid type) other-clauses))))))))))
 
 (defn- subset-resource-fn [elements]
   (let [keys (conj (seq elements) :fhir/type :id :meta)]
