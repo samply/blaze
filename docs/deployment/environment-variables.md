@@ -126,6 +126,14 @@ The size of the [block cache][2] of the DB in MiB. This cache is outside of the 
 
 **Default:** 128
 
+#### `DB_BLOCK_CACHE_TYPE` <Badge type="warning" text="Since 1.15.0"/>
+
+The type of the [block cache][2] of the DB. The `lru` cache is split into shards, each protected by a lock, which every read of a block takes. If many threads read the same blocks, they wait for each other on that lock. This happens in CQL evaluations on systems with many cores. The `hyper-clock` cache reads blocks without taking a lock, so it scales with the number of threads. RocksDB generally recommends the `hyper-clock` cache over the `lru` cache. The default stays `lru`, so that existing installations keep their behaviour.
+
+**Default:** `lru`
+
+**Valid Values:** `lru`, `hyper-clock`
+
 #### `DB_RESOURCE_CACHE_SIZE` <Badge type="warning" text="Since 0.8"/> <Badge type="danger" text="Deprecated 1.5.0"/>
 
 The size of the resource cache of the DB in number of resources. (Deprecated) Replaced with `DB_RESOURCE_CACHE_SIZE_RATIO`.
@@ -219,6 +227,14 @@ The directory were the index database write ahead log (WAL) files are stored.
 The size of the [block cache][2] of the DB in MiB. This cache is outside of the JVM heap.
 
 **Default:** 128
+
+#### `DB_BLOCK_CACHE_TYPE` <Badge type="warning" text="Since 1.15.0"/>
+
+The type of the [block cache][2] of the DB. The `lru` cache is split into shards, each protected by a lock, which every read of a block takes. If many threads read the same blocks, they wait for each other on that lock. This happens in CQL evaluations on systems with many cores. The `hyper-clock` cache reads blocks without taking a lock, so it scales with the number of threads. RocksDB generally recommends the `hyper-clock` cache over the `lru` cache. The default stays `lru`, so that existing installations keep their behaviour.
+
+**Default:** `lru`
+
+**Valid Values:** `lru`, `hyper-clock`
 
 #### `DB_RESOURCE_CACHE_SIZE` <Badge type="warning" text="Since 0.8"/> <Badge type="danger" text="Deprecated 1.5.0"/>
 

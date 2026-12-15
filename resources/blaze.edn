@@ -1014,7 +1014,8 @@
    [:blaze.db.kv.rocksdb/stats :blaze.db.resource-kv-store/stats] {}
 
    :blaze.db.kv.rocksdb/block-cache
-   {:size-in-mb #blaze/cfg ["DB_BLOCK_CACHE_SIZE" int? 128]}
+   {:type #blaze/cfg ["DB_BLOCK_CACHE_TYPE" string? "lru"]
+    :size-in-mb #blaze/cfg ["DB_BLOCK_CACHE_SIZE" int? 128]}
 
    :blaze.db.kv.rocksdb/env {}
 
@@ -1285,7 +1286,8 @@
       :reverse-comparator? true}}}
 
    :blaze.db.kv.rocksdb/block-cache
-   {:size-in-mb #blaze/cfg ["DB_BLOCK_CACHE_SIZE" int? 128]}
+   {:type #blaze/cfg ["DB_BLOCK_CACHE_TYPE" string? "lru"]
+    :size-in-mb #blaze/cfg ["DB_BLOCK_CACHE_SIZE" int? 128]}
 
    :blaze.db.kv.rocksdb/env {}
 
