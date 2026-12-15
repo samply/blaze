@@ -228,7 +228,7 @@
       (satisfies-prop 100
         (prop/for-all [entries prescan-entries-gen
                        other-entries prescan-entries-gen
-                       values (gen/vector-distinct prescan-value-gen {:min-elements 1 :max-elements 20})
+                       values (gen/fmap sorted-distinct (gen/vector-distinct prescan-value-gen {:min-elements 1 :max-elements 20}))
                        start-id prescan-id-gen]
           (with-system [{kv-store ::kv/mem} config]
             (put-entries! kv-store c-hash tid entries)
@@ -257,7 +257,7 @@
     (testing "uses one iterator and a number of seeks bounded by the values with entries"
       (satisfies-prop 100
         (prop/for-all [entries prescan-entries-gen
-                       values (gen/vector-distinct prescan-value-gen {:min-elements 1 :max-elements 20})
+                       values (gen/fmap sorted-distinct (gen/vector-distinct prescan-value-gen {:min-elements 1 :max-elements 20}))
                        start-id prescan-id-gen]
           (with-system [{kv-store ::kv/mem} config]
             (put-entries! kv-store c-hash tid entries)
@@ -277,7 +277,7 @@
     (testing "skips many values without entries"
       (with-system [{kv-store ::kv/mem} config]
         (let [hash #blaze/hash"C9ADE22457D5AD750735B6B166E3CE8D6878D09B64C2C2868DCB6DE4C9EFBD4F"
-              values (mapv #(codec/v-hash (str "code-" %)) (range 10000))]
+              values (sorted-distinct (map #(codec/v-hash (str "code-" %)) (range 10000)))]
           (put-entries! kv-store c-hash tid [[(values 4711) "0" hash]
                                              [(values 815) "1" hash]])
           (with-open [snapshot (kv/new-snapshot kv-store)]

@@ -363,3 +363,25 @@
             (is (= ["a" "b"] (ih-tu/version-ids (search-param/ordered-index-handles search-param db patient-tid modifier compiled-values))))))
 
         (is (zero? (dtu/num-borrowed-iterators db)))))))
+
+(defn- named-practitioner [id family]
+  {:fhir/type :fhir/Practitioner :id id
+   :name [(type/human-name {:family (type/string family)})]})
+
+(deftest ordered-index-handles-unsorted-targets-test
+  ;; the scan of the name finds the targets in the order of their names, so
+  ;; that their reference values aren't sorted
+  (with-system-data [{:blaze.db/keys [node] search-param-registry ::dtu/search-param-registry} dtu/config]
+    [[[:put (named-practitioner "0" "bb")]
+      [:put (named-practitioner "1" "ba")]
+      [:put (patient "a" ["Practitioner" "0"])]
+      [:put (patient "b" ["Practitioner" "1"])]]]
+
+    (let [[search-param modifier] (sr/parse search-param-registry "Patient" "general-practitioner:Practitioner.name")
+          compiled-values (search-param/compile-values search-param modifier ["b"])
+          patient-tid (codec/tid "Patient")]
+      (with-db [db node]
+        (is (= ["a" "b"] (ih-tu/version-ids (search-param/ordered-index-handles search-param db patient-tid modifier compiled-values))))
+        (is (= ["b"] (ih-tu/version-ids (search-param/ordered-index-handles search-param db patient-tid modifier compiled-values "b"))))
+
+        (is (zero? (dtu/num-borrowed-iterators db)))))))

@@ -25,7 +25,7 @@
    [blaze.fhir.hash-spec]
    [blaze.fhir.spec.type :as type]
    [blaze.module.test-util :refer [with-system]]
-   [blaze.test-util :as tu :refer [satisfies-prop]]
+   [blaze.test-util :as tu :refer [given-thrown satisfies-prop]]
    [clojure.set :as set]
    [clojure.spec.test.alpha :as st]
    [clojure.test :as test :refer [are deftest is testing]]
@@ -110,7 +110,16 @@
           (is (= ["0" "1"] (ids (search-param/index-handles search-param db observation-tid nil compiled-values "0")))))
 
         (testing "starting at the second id"
-          (is (= ["1"] (ids (search-param/index-handles search-param db observation-tid nil compiled-values "1")))))))))
+          (is (= ["1"] (ids (search-param/index-handles search-param db observation-tid nil compiled-values "1")))))
+
+        (testing "the ordered index handles reject unsorted values"
+          (given-thrown (spt/ordered-index-handles
+                         (fn [_] []) (fn [_] []) (rseq compiled-values))
+            :clojure.spec.alpha/failure := :instrument)
+          (given-thrown (spt/ordered-index-handles
+                         db observation-tid (fn [_ _] []) (fn [_ _] [])
+                         (rseq compiled-values) "0")
+            :clojure.spec.alpha/failure := :instrument))))))
 
 (defn- counting-db
   "Returns `db` with a snapshot counting its iterators in the atom `counts`."
@@ -1222,3 +1231,58 @@
                               (= (ctu/expected-positions expected ops)
                                  (ctu/actual-positions coll ops))))))
             @result))))))
+
+(defn- observation-with-code [id code]
+  {:fhir/type :fhir/Observation :id id
+   :status #fhir/code "final"
+   :subject #fhir/Reference{:reference #fhir/string "Patient/0"}
+   :code (type/codeable-concept
+          {:coding [(type/coding {:system (type/uri "system-155301")
+                                  :code (type/code code)})
+                    (type/coding {:system (type/uri "system-155301")
+                                  :code (type/code (str "other-" code))})]})})
+
+(def ^:private requested-codes
+  "Codes of which some are present and some aren't."
+  (mapv #(str "system-155301|code-" %) [1 3 4 9 12]))
+
+(deftest value-order-test
+  (with-system-data [{:blaze.db/keys [node]} dtu/config]
+    [(into [[:put {:fhir/type :fhir/Patient :id "0"}]]
+           (map #(vector :put (observation-with-code (str %) (str "code-" %))))
+           (range 8))]
+
+    (with-db [db node]
+      (let [type-matcher (d/compile-type-matcher db "Observation" [(into ["code"] requested-codes)])]
+        (doseq [codes (take 10 (iterate shuffle requested-codes))
+                :let [code-clause (into ["code"] codes)]]
+          (testing (str "with codes in order " codes)
+            (testing "type queries"
+              (are [clauses ids] (= ids (query-ids db "Observation" clauses))
+                [code-clause] ["1" "3" "4"]
+                [["status" "final"] code-clause] ["1" "3" "4"]
+                [code-clause ["status" "final"]] ["1" "3" "4"])
+
+              (testing "with sort clause"
+                (is (= #{"1" "3" "4"} (set (query-ids db "Observation" [[:sort "_lastUpdated" :asc] code-clause])))))
+
+              (testing "every page starting at a result returns the rest"
+                (are [start-id ids] (= ids (query-ids db "Observation" [["status" "final"] code-clause] start-id))
+                  "1" ["1" "3" "4"]
+                  "3" ["3" "4"]
+                  "4" ["4"]))
+
+              (testing "counting"
+                (is (= 3 @(d/count-query db (d/compile-type-query db "Observation" [["status" "final"] code-clause]))))))
+
+            (testing "compartment queries"
+              (are [clauses ids] (= ids (compartment-query-ids db "Observation" clauses))
+                [code-clause] ["1" "3" "4"]
+                [["status" "final"] code-clause] ["1" "3" "4"]))
+
+            (testing "matchers"
+              (let [matcher (d/compile-type-matcher db "Observation" [code-clause])]
+                (is (= ["1" "3" "4"] (into [] (comp (d/matcher-transducer db matcher) (map :id))
+                                           (d/type-list db "Observation"))))
+                (is (= ["1" "3" "4"] (into [] (comp (d/matcher-transducer db type-matcher) (map :id))
+                                           (d/type-list db "Observation"))))))))))))

@@ -10,7 +10,9 @@
   (:require
    [blaze.byte-buffer :as bb]
    [blaze.byte-string :as bs]
-   [blaze.db.kv :as kv])
+   [blaze.coll.core :as coll]
+   [blaze.db.kv :as kv]
+   [blaze.util :refer [cond-else]])
   (:import
    [clojure.lang IReduceInit Sequential]
    [java.lang AutoCloseable]))
@@ -20,9 +22,9 @@
 
 (def ^:const ^long buffer-size 128)
 
-(defn- prefix-matches* [buf-1 buf-2 length]
+(defn- prefix-matches* [buf-1 buf-2 ^long length]
   (let [mismatch (bb/mismatch buf-1 buf-2)]
-    (or (<= (long length) mismatch) (neg? mismatch))))
+    (or (<= length mismatch) (neg? mismatch))))
 
 (defn- prefix-matches? [target prefix-length buf]
   (let [prefix-buf (bb/allocate prefix-length)]
@@ -163,8 +165,9 @@
   "Seeks `iter` to the key in the flipped `target-buf` and walks the keys from
   there while their first `prefix-length` bytes match the target.
 
-  Returns the first decision of `decide`, which gets each key byte buffer, the
-  `input` and the `value`, that isn't nil or nil if the walk ends undecided."
+  Returns the first decision of `decide`, which gets each key byte buffer,
+  `prefix-length`, the `input` and the `value`, that isn't nil or nil if the
+  walk ends undecided."
   [iter ^objects key-buf-state target-buf prefix-length decide input value]
   (bb/flip! target-buf)
   (kv/seek-buffer! iter target-buf)
@@ -173,7 +176,7 @@
       (let [key-buf (swap-buf! key-buf-state read-key! iter)]
         (bb/rewind! target-buf)
         (when (prefix-matches* target-buf key-buf prefix-length)
-          (let [decision (decide key-buf input value)]
+          (let [decision (decide key-buf prefix-length input value)]
             (if (nil? decision)
               (do (kv/next! iter) (recur))
               decision)))))))
@@ -194,7 +197,7 @@
 
   All walks of one reduction share one iterator."
   [snapshot column-family encode prefix-length decide]
-  (let [decide (fn [key-buf input _] (decide key-buf input))]
+  (let [decide (fn [key-buf _ input _] (decide key-buf input))]
     (fn [rf]
       (let [iter (kv/new-iterator snapshot column-family)
             encode (fn [target-buf input]
@@ -230,27 +233,113 @@
 
   All walks of one reduction share one iterator."
   [snapshot column-family encode prefix-length decide values]
-  (fn [rf]
-    (let [iter (kv/new-iterator snapshot column-family)
-          encode (fn [target-buf input value]
-                   (bb/clear! target-buf)
-                   (encode target-buf input value))
-          target-buf-state (buf-state)
-          key-buf-state (buf-state)]
-      (fn
-        ([result]
-         (.close ^AutoCloseable iter)
-         (rf result))
-        ([result input]
-         (let [prefix-length (prefix-length input)]
-           (if (some
-                (fn [value]
-                  (let [target-buf (swap-buf! target-buf-state encode input value)]
-                    (true? (walk! iter key-buf-state target-buf prefix-length
-                                  decide input value))))
-                values)
-             (rf result input)
-             result)))))))
+  (let [decide (fn [key-buf _ input value] (decide key-buf input value))]
+    (fn [rf]
+      (let [iter (kv/new-iterator snapshot column-family)
+            encode (fn [target-buf input value]
+                     (bb/clear! target-buf)
+                     (encode target-buf input value))
+            target-buf-state (buf-state)
+            key-buf-state (buf-state)]
+        (fn
+          ([result]
+           (.close ^AutoCloseable iter)
+           (rf result))
+          ([result input]
+           (let [prefix-length (prefix-length input)]
+             (if (some
+                  (fn [value]
+                    (let [target-buf (swap-buf! target-buf-state encode input value)]
+                      (true? (walk! iter key-buf-state target-buf prefix-length
+                                    decide input value))))
+                  values)
+               (rf result input)
+               result))))))))
+
+(defn- compare-value
+  "Compares `value` with the bytes of `key-buf` from `start` to its limit by
+  unsigned byte order, without copying them.
+
+  Returns a negative number, zero or a positive number if `value` is less than,
+  equal to or greater than the bytes of `key-buf`."
+  ^long [value key-buf ^long start]
+  (let [size (bs/size value)
+        key-size (- (bb/limit key-buf) start)
+        n (min size key-size)]
+    (loop [i 0]
+      (if (< i n)
+        (let [d (- (Byte/toUnsignedLong (bs/nth value i))
+                   (Byte/toUnsignedLong (bb/get-byte! key-buf (+ start i))))]
+          (if (zero? d) (recur (inc i)) d))
+        (- size key-size)))))
+
+(defn- binary-search
+  "Returns the index of the bytes of `key-buf` from `start` to its limit in the
+  sorted vector of `values` or `(- -1 insertion-point)` if they aren't one of
+  them, like `java.util.Arrays/binarySearch`."
+  ^long [values key-buf ^long start]
+  (loop [low 0
+         high (dec (coll/count values))]
+    (if (<= low high)
+      (let [mid (unsigned-bit-shift-right (+ low high) 1)
+            c (compare-value (coll/nth values mid) key-buf start)]
+        (cond-else
+          (neg? c) (recur (inc mid) high)
+          (pos? c) (recur low (dec mid))
+          mid))
+      (- -1 low))))
+
+(defn- lookup-decision
+  "Returns a function deciding a walk on each key byte buffer by looking its
+  bytes after the prefix of `prefix-length` up in the sorted vector of `values`.
+
+  Decides true if they are one of `values`, false if they are greater than the
+  greatest of `values`, because the bytes of the following keys are greater as
+  well, and nil to walk on otherwise."
+  [values]
+  (let [past-greatest (- -1 (coll/count values))]
+    (fn [key-buf ^long prefix-length _ _]
+      (let [idx (binary-search values key-buf prefix-length)]
+        (cond
+          (<= 0 idx) true
+          (= past-greatest idx) false)))))
+
+(defn lookup-walk-filter
+  "Returns a stateful transducer that filters its inputs by walking the keys of
+  `column-family` that start with the prefix `encode` fills for each input.
+
+  Keeps the inputs having a key whose bytes after the prefix are one of
+  `values`, which have to be a vector of byte strings, sorted by unsigned byte
+  order and distinct. The vector is used as it is, without copying it, because
+  matchers are created often, like once per patient in the CQL engine. The
+  `encode` function gets the cleared target byte buffer and the
+  input and returns a possibly enlarged target byte buffer.
+
+  Looks the bytes of each key up by binary search, without copying them, and
+  ends a walk at the first key whose bytes are greater than the greatest of
+  `values`. So a walk costs one seek and at most as many nexts as there are
+  keys with the prefix whose bytes are at most the greatest of `values`.
+
+  All walks of one reduction share one iterator."
+  [snapshot column-family encode values]
+  (let [decide (lookup-decision values)]
+    (fn [rf]
+      (let [iter (kv/new-iterator snapshot column-family)
+            encode (fn [target-buf input]
+                     (bb/clear! target-buf)
+                     (encode target-buf input))
+            target-buf-state (buf-state)
+            key-buf-state (buf-state)]
+        (fn
+          ([result]
+           (.close ^AutoCloseable iter)
+           (rf result))
+          ([result input]
+           (let [target-buf (swap-buf! target-buf-state encode input)]
+             (if (walk! iter key-buf-state target-buf (bb/position target-buf)
+                        decide input nil)
+               (rf result input)
+               result))))))))
 
 (defn target-length-matcher
   "Returns a matcher that can be used with `seek-key-filter` that calls the

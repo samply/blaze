@@ -17,7 +17,7 @@
    [clojure.string :as str])
   (:import
    [blaze.db.impl.index ByIdGrouper]
-   [java.util HashSet]
+   [java.util Arrays HashSet]
    [org.apache.commons.codec.language Soundex]))
 
 (set! *warn-on-reflection* true)
@@ -31,6 +31,16 @@
   [expression]
   (when-ok [form (fhir-path/parse expression)]
     (fhir-path/compile form)))
+
+(defn sort-values
+  "Returns a vector of the byte strings `values`, sorted by unsigned byte order,
+  their natural order.
+
+  Sorts with `Arrays/sort`, which calls `compareTo` of the values directly. The
+  function `sort` would call `compare` for each comparison instead, whose call
+  site is shared by all sorts in the process, so that it can't be inlined."
+  [values]
+  (vec (doto (to-array values) (Arrays/sort))))
 
 (defn separate-op
   "Ordered search parameters of type number, date and quantity allow prefixes in
@@ -249,6 +259,22 @@
          (halt-when ba/anomaly?)
          (distinct (count values)))
    conj values))
+
+(defn compile-sorted-distinct-values
+  "Compiles each of `values` with `p/-compile-value` of `search-param`.
+
+  Returns a vector of compiled values without duplicates, sorted by unsigned
+  byte order, or the first anomaly. The compiled values have to be byte
+  strings.
+
+  A single compiled value isn't sorted, because it's sorted already. That's the
+  common case of the clauses of compartment queries, which are compiled for each
+  compartment."
+  [search-param modifier values]
+  (when-ok [compiled-values (compile-distinct-values search-param modifier values)]
+    (cond-> compiled-values
+      (< 1 (count compiled-values))
+      (sort-values))))
 
 (defn- distinct-version-index-handles
   "Returns a reducible collection of index handles holding the versions of

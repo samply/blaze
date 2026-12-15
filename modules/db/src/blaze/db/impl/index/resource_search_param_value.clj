@@ -227,23 +227,46 @@
   [target-buf key-buf _ _]
   (neg? (bb/mismatch target-buf key-buf)))
 
+(defn- value-equals-filter*
+  "Returns a stateful transducer that filters inputs having one of the `values`
+  on a search param.
+
+  The `encode` function gets the target byte buffer, the input and a value and
+  encodes the key of the input with that value.
+
+  With a single value, seeks to the key of each input with that value, because
+  that's cheaper than a walk. With several values, walks the keys of each input
+  on the search param and looks their values up in `values`, so that an input
+  costs one seek, whatever the number of values."
+  [snapshot encode values]
+  (if (= 1 (count values))
+    (seek-filter snapshot key-equals-target? encode values)
+    (i/lookup-walk-filter
+     snapshot
+     :resource-value-index
+     (fn [target-buf input]
+       (encode target-buf input bs/empty))
+     values)))
+
 (defn value-equals-filter
   "Returns a stateful transducer that filters resource handles depending on
-  having one of the `values` on search param with `c-hash`."
+  having one of the `values` on search param with `c-hash`.
+
+  The `values` have to be a vector, sorted by unsigned byte order and distinct."
   [snapshot c-hash values]
-  (seek-filter
+  (value-equals-filter*
    snapshot
-   key-equals-target?
    (resource-handle-search-param-value-encoder c-hash)
    values))
 
 (defn single-version-id-value-equals-filter
   "Returns a stateful transducer that filters single-version-ids depending on
-  having one of the `values` on search param with `c-hash`."
+  having one of the `values` on search param with `c-hash`.
+
+  The `values` have to be a vector, sorted by unsigned byte order and distinct."
   [snapshot tid c-hash values]
-  (seek-filter
+  (value-equals-filter*
    snapshot
-   key-equals-target?
    (single-version-id-search-param-value-encoder tid c-hash)
    values))
 

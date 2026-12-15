@@ -183,7 +183,8 @@
 (defn ordered-index-handles
   "Returns a cursor collection of the union of the cursor collections
   `index-handles` returns for each of `compiled-values`, ordered by id,
-  starting at the resource of type `tid` with `start-id` (optional).
+  starting at the resource of type `tid` with `start-id` (optional). The
+  `compiled-values` have to be sorted by unsigned byte order and distinct.
 
   With several `compiled-values`, unions only the ones the function
   `present-values` returns, because a RocksDB iterator is opened for each
@@ -358,7 +359,7 @@
       (codec/v-hash value)))
 
   (-compile-values [search-param modifier values]
-    (u/compile-distinct-values search-param modifier values))
+    (u/compile-sorted-distinct-values search-param modifier values))
 
   (-estimated-scan-size [_ db tid modifier compiled-value]
     (sp-vr/estimated-scan-size (:kv-store db) (modifier-c-hash modifier)
@@ -467,7 +468,7 @@
     (codec/v-hash value))
 
   (-compile-values [search-param modifier values]
-    (u/compile-distinct-values search-param modifier values))
+    (u/compile-sorted-distinct-values search-param modifier values))
 
   (-estimated-scan-size [_ _ _ _ _]
     1)

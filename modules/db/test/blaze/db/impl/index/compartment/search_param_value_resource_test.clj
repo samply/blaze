@@ -63,11 +63,14 @@
                                                    id hash))
                             entries))))
 
+(defn- sorted-distinct [values]
+  (vec (sort (distinct values))))
+
 (defn- scanned-values
   "Returns the sorted distinct `values` whose scans with `scan` return index
   handles."
   [scan values]
-  (filterv (comp not coll/empty? scan) (sort (distinct values))))
+  (filterv (comp not coll/empty? scan) (sorted-distinct values)))
 
 (deftest present-values-test
   (let [compartment [(codec/c-hash "Patient") "0"]
@@ -77,7 +80,7 @@
       (satisfies-prop 100
         (prop/for-all [entries entries-gen
                        other-entries entries-gen
-                       values (gen/vector-distinct value-gen {:min-elements 1 :max-elements 20})
+                       values (gen/fmap sorted-distinct (gen/vector-distinct value-gen {:min-elements 1 :max-elements 20}))
                        start-id id-gen]
           (with-system [{kv-store ::kv/mem} config]
             (put-entries! kv-store compartment c-hash tid entries)
@@ -109,7 +112,7 @@
     (testing "uses one iterator"
       (with-system [{kv-store ::kv/mem} config]
         (let [hash #blaze/hash"C9ADE22457D5AD750735B6B166E3CE8D6878D09B64C2C2868DCB6DE4C9EFBD4F"
-              values (mapv #(codec/v-hash (str "code-" %)) (range 10000))]
+              values (sorted-distinct (map #(codec/v-hash (str "code-" %)) (range 10000)))]
           (put-entries! kv-store compartment c-hash tid [[(values 4711) "0" hash]
                                                          [(values 815) "1" hash]])
           (with-open [snapshot (kv/new-snapshot kv-store)]

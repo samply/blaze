@@ -117,19 +117,11 @@
                 (persistent! present)))
           (persistent! present))))))
 
-(defn- sorted-array
-  "Returns an array of `values`, sorted by their natural order.
-
-  Sorts with `Arrays/sort`, which calls `compareTo` of the values directly. The
-  function `sort` would call `compare` for each comparison instead, whose call
-  site is shared by all sorts in the process, so that it can't be inlined."
-  ^objects [values]
-  (doto (to-array values) (Arrays/sort)))
-
 (defn present-values
-  "Returns the sorted values of `values` having keys with `prefix` in
-  `column-family`, at or after the keys of the resource with `start-id`
-  (optional). The `values` have to be distinct.
+  "Returns the values of `values` having keys with `prefix` in `column-family`,
+  at or after the keys of the resource with `start-id` (optional), in the order
+  of `values`. The `values` have to be sorted by unsigned byte order, their
+  natural order, and distinct.
 
   A value has keys at or after the start id if its range holds a key at or
   after the key of the value followed by the start id, which is the key its
@@ -142,8 +134,8 @@
   so that its seeks are bounded by the values with keys, not by `values`."
   ([snapshot column-family prefix values]
    (present-values* snapshot column-family prefix
-                    (partial range-start prefix) (sorted-array values)))
+                    (partial range-start prefix) (to-array values)))
   ([snapshot column-family prefix values start-id]
    (present-values* snapshot column-family prefix
                     #(start-id-key prefix % start-id)
-                    (sorted-array values))))
+                    (to-array values))))

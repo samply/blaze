@@ -6,6 +6,7 @@
    [blaze.byte-string-spec]
    [blaze.coll.core-spec]
    [blaze.coll.spec :as cs]
+   [blaze.db.impl.index.spec]
    [blaze.db.impl.iterators :as i]
    [blaze.db.kv-spec]
    [clojure.spec.alpha :as s]))
@@ -46,6 +47,12 @@
   :args (s/cat :snapshot :blaze.db.kv/snapshot :column-family simple-keyword?
                :encode fn? :prefix-length fn? :decide fn?
                :values (s/coll-of some? :min-count 1))
+  :ret fn?)
+
+(s/fdef i/lookup-walk-filter
+  :args (s/cat :snapshot :blaze.db.kv/snapshot :column-family simple-keyword?
+               :encode fn?
+               :values :blaze.db.impl.index/non-empty-sorted-values)
   :ret fn?)
 
 (s/fdef i/target-length-matcher

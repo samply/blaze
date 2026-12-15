@@ -1,5 +1,6 @@
 (ns blaze.db.impl.search-param.util-spec
   (:require
+   [blaze.byte-string :refer [byte-string?]]
    [blaze.byte-string-spec]
    [blaze.coll.spec :as cs]
    [blaze.db.impl.codec.spec]
@@ -9,6 +10,7 @@
    [blaze.db.impl.index :as-alias index]
    [blaze.db.impl.index.index-handle.spec]
    [blaze.db.impl.index.resource-search-param-value-spec]
+   [blaze.db.impl.index.spec]
    [blaze.db.impl.iterators-spec]
    [blaze.db.impl.search-param.util :as u]
    [blaze.db.kv.spec]
@@ -27,6 +29,10 @@
   :args (s/cat :id string?)
   :ret (s/or :value :blaze.resource/id :anomaly ::anom/anomaly))
 
+(s/fdef u/sort-values
+  :args (s/cat :values (s/coll-of byte-string? :distinct true))
+  :ret :blaze.db.impl.index/sorted-values)
+
 (s/fdef u/separate-op
   :args (s/cat :value string?)
   :ret (s/tuple keyword? string?))
@@ -42,6 +48,13 @@
 (s/fdef u/distinct
   :args (s/cat :expected-size (s/? nat-int?))
   :ret ifn?)
+
+(s/fdef u/compile-sorted-distinct-values
+  :args (s/cat :search-param :blaze.db/search-param
+               :modifier (s/nilable string?)
+               :values (s/coll-of some?))
+  :ret (s/or :compiled-values :blaze.db.impl.index/sorted-values
+             :anomaly ::anom/anomaly))
 
 (s/fdef u/compile-distinct-values
   :args (s/cat :search-param :blaze.db/search-param

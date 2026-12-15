@@ -4,6 +4,7 @@
    [blaze.byte-string-spec]
    [blaze.db.impl.codec-spec]
    [blaze.db.impl.index.prescan :as prescan]
+   [blaze.db.impl.index.spec]
    [blaze.db.kv.spec]
    [blaze.fhir.hash.spec]
    [clojure.spec.alpha :as s]))
@@ -12,6 +13,6 @@
   :args (s/cat :snapshot :blaze.db.kv/snapshot
                :column-family simple-keyword?
                :prefix byte-string?
-               :values (s/coll-of byte-string? :distinct true)
+               :values :blaze.db.impl.index/sorted-values
                :start-id (s/? :blaze.resource/id))
   :ret (s/coll-of byte-string? :kind vector?))
