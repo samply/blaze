@@ -1214,6 +1214,72 @@
     (when-some [key (some #(when-not (keys (:key %)) (:key %)) definitions)]
       (ba/fault (format "The complex type `%s` has no field `%s`." type (name key))))))
 
+(defmulti ^:private type-handler
+  "Returns a type-handler of `kind` for `type`, which reads the properties with
+  `property-handlers` into a PropertyMap with `keys` as slots.
+
+  The `handle-null-elements` function removes or checks null elements of the
+  PropertyMap before it's turned into the value of `type`. Complex types with a
+  `construct` function use it to turn the PropertyMap into their value.
+
+  See `create-type-handler` for the contract of type-handlers and the meaning
+  of `fail-on-unknown-property` and `summary-only`."
+  {:arglists
+   '([kind {:keys [type keys property-handlers handle-null-elements construct
+                   fail-on-unknown-property summary-only]}])}
+  (fn [kind _] kind))
+
+(defmethod type-handler :resource
+  [_ {:keys [type ^objects keys property-handlers handle-null-elements
+             fail-on-unknown-property summary-only]}]
+  (let [num-slots (alength keys)
+        fhir-type-kw (keyword "fhir" type)
+        finalize (cond->> #(.toPersistentMap ^PropertyMap % keys fhir-type-kw)
+                   summary-only (comp fu/tag-subsetted))]
+    (fn resource-handler
+      ([] type)
+      ([parser locator]
+       (loop [resource (PropertyMap. num-slots)]
+         (cond-next-token parser locator
+           JsonToken/FIELD_NAME
+           (let [field-name (current-name parser)]
+             (if-some [handler (property-handlers field-name)]
+               (recur-ok (handler parser locator resource))
+               (if (= "resourceType" field-name)
+                 (when-ok [s (read-resource-type parser locator)]
+                   (if (= type s)
+                     (recur resource)
+                     (incorrect-type-anom locator s type)))
+                 (if fail-on-unknown-property
+                   (unknown-property-anom locator field-name)
+                   (do (skip-value! parser locator) (recur resource))))))
+           JsonToken/END_OBJECT
+           (when-ok [resource (handle-null-elements keys resource locator)]
+             (finalize resource))))))))
+
+(defmethod type-handler :complex-type
+  [_ {:keys [type ^objects keys property-handlers handle-null-elements construct
+             fail-on-unknown-property]}]
+  (let [num-slots (alength keys)
+        finalize (or construct
+                     (let [fhir-type-kw (fhir-type-keyword type)]
+                       #(.toPersistentMap ^PropertyMap % keys fhir-type-kw)))]
+    (fn complex-type-handler
+      ([] type)
+      ([parser locator]
+       (loop [value (PropertyMap. num-slots)]
+         (cond-next-token parser locator
+           JsonToken/FIELD_NAME
+           (let [field-name (current-name parser)]
+             (if-some [handler (property-handlers field-name)]
+               (recur-ok (handler parser locator value))
+               (if fail-on-unknown-property
+                 (unknown-property-anom locator field-name)
+                 (do (skip-value! parser locator) (recur value)))))
+           JsonToken/END_OBJECT
+           (when-ok [value (handle-null-elements keys value locator)]
+             (finalize value))))))))
+
 (defn- create-type-handler
   "Creates a handler for `type` using `element-definitions`.
 
@@ -1233,54 +1299,18 @@
   (let [handle-null-elements (if (= :internal mode) remove-null-elements check-null-elements)
         definitions (into [] (mapcat (partial property-handler-definitions type summary-only)) element-definitions)
         [constructor-keys construct] (when (= :complex-type kind) (complex-type-constructor type))
-        ^objects keys (or constructor-keys (object-array (distinct (map :key definitions))))
-        num-slots (alength keys)]
+        ^objects keys (or constructor-keys (object-array (distinct (map :key definitions))))]
     (when-ok [_ (check-keys type keys definitions)
               property-handlers (create-property-handlers opts (assoc-slots keys definitions))]
-      (condp = kind
-        :resource
-        (let [fhir-type-kw (keyword "fhir" type)
-              finalize (cond->> #(.toPersistentMap ^PropertyMap % keys fhir-type-kw)
-                         summary-only (comp fu/tag-subsetted))]
-          (fn resource-handler
-            ([] type)
-            ([parser locator]
-             (loop [resource (PropertyMap. num-slots)]
-               (cond-next-token parser locator
-                 JsonToken/FIELD_NAME
-                 (let [field-name (current-name parser)]
-                   (if-some [handler (property-handlers field-name)]
-                     (recur-ok (handler parser locator resource))
-                     (if (= "resourceType" field-name)
-                       (when-ok [s (read-resource-type parser locator)]
-                         (if (= type s)
-                           (recur resource)
-                           (incorrect-type-anom locator s type)))
-                       (if fail-on-unknown-property
-                         (unknown-property-anom locator field-name)
-                         (do (skip-value! parser locator) (recur resource))))))
-                 JsonToken/END_OBJECT
-                 (when-ok [resource (handle-null-elements keys resource locator)]
-                   (finalize resource)))))))
-        :complex-type
-        (let [finalize (or construct
-                           (let [fhir-type-kw (fhir-type-keyword type)]
-                             #(.toPersistentMap ^PropertyMap % keys fhir-type-kw)))]
-          (fn complex-type-handler
-            ([] type)
-            ([parser locator]
-             (loop [value (PropertyMap. num-slots)]
-               (cond-next-token parser locator
-                 JsonToken/FIELD_NAME
-                 (let [field-name (current-name parser)]
-                   (if-some [handler (property-handlers field-name)]
-                     (recur-ok (handler parser locator value))
-                     (if fail-on-unknown-property
-                       (unknown-property-anom locator field-name)
-                       (do (skip-value! parser locator) (recur value)))))
-                 JsonToken/END_OBJECT
-                 (when-ok [value (handle-null-elements keys value locator)]
-                   (finalize value)))))))))))
+      (type-handler
+       kind
+       {:type type
+        :keys keys
+        :property-handlers property-handlers
+        :handle-null-elements handle-null-elements
+        :construct construct
+        :fail-on-unknown-property fail-on-unknown-property
+        :summary-only summary-only}))))
 
 (defn- create-type-handlers*
   "Creates a map of keyword type names to unlinked type-handlers from the

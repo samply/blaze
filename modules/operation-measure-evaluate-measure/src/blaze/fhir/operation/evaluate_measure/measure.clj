@@ -393,6 +393,13 @@
 (defn- local-ref [handle]
   (str (name (:fhir/type handle)) "/" (:id handle)))
 
+(def ^:private measure-report-types
+  "Maps the `reportType` parameter of $evaluate-measure to the type of the
+  MeasureReport."
+  {"population" #fhir/code "summary"
+   "subject-list" #fhir/code "subject-list"
+   "subject" #fhir/code "individual"})
+
 (defn- measure-report
   [{:keys [now report-type subject-handle bloom-filters] :as context} measure
    {[start end] :period} [{:keys [result]} duration]]
@@ -401,11 +408,7 @@
     :extension
     (into (eval-duration duration) (bloom-filter-ratio bloom-filters))
     :status #fhir/code "complete"
-    :type
-    (case report-type
-      "population" #fhir/code "summary"
-      "subject-list" #fhir/code "subject-list"
-      "subject" #fhir/code "individual")
+    :type (measure-report-types report-type)
     :measure (type/canonical (canonical context measure))
     :date (type/dateTime now)
     :period

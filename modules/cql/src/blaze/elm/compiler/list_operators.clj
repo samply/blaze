@@ -264,25 +264,36 @@
     (slice-op source start-index end-index)))
 
 ;; 20.27. Sort
+(defmulti ^:private sort-expr
+  "Returns an expression sorting the result of the `source` expression by
+  `sort-by-item`."
+  {:arglists '([source sort-by-item])}
+  (fn [_ {:keys [type]}] type))
+
+(defmethod sort-expr "ByDirection"
+  [source {:keys [direction]}]
+  (let [comp (queries/comparator direction)]
+    (reify-expr core/Expression
+      ;; TODO: other methods
+      (-eval [_ context resource scopes]
+        (when-let [source (core/-eval source context resource scopes)]
+          (sort-by identity comp source)))
+      (-form [_]
+        (list 'sort (core/-form source) (keyword direction))))))
+
+(defmethod sort-expr :default
+  [_ {:keys [type]}]
+  (ba/throw-anom
+   (ba/unsupported
+    (format "Unsupported sort by item type `%s` in Sort expression." type)
+    :sort-by-item-type type)))
+
 (defmethod core/compile* :elm.compiler.type/sort
   [context {:keys [source] sort-by-items :by}]
   (let [source (core/compile* context source)
         xform #(queries/compile-sort-by-item context %)
         sort-by-items (mapv xform sort-by-items)]
-    (reduce
-     (fn [source {:keys [type direction]}]
-       (case type
-         "ByDirection"
-         (let [comp (queries/comparator direction)]
-           (reify-expr core/Expression
-             ;; TODO: other methods
-             (-eval [_ context resource scopes]
-               (when-let [source (core/-eval source context resource scopes)]
-                 (sort-by identity comp source)))
-             (-form [_]
-               (list 'sort (core/-form source) (keyword direction)))))))
-     source
-     sort-by-items)))
+    (reduce sort-expr source sort-by-items)))
 
 ;; 20.28. Times
 (defbinop times [list1 list2]

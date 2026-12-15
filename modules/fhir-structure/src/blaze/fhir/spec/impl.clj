@@ -56,10 +56,19 @@
   [value]
   (xml-node/element nil {:value value}))
 
-(defn id-string-spec [modifier]
-  (case modifier
-    nil `(s/and string? ~id-matcher-form)
-    :xml `(s/and xml/element? (s/conformer conform-xml-value unform-xml-value) ~id-matcher-form)))
+(defmulti ^:private id-string-spec
+  "Returns the spec form of id strings for `modifier`, which is nil for the
+  internal representation or :xml for the XML representation."
+  {:arglists '([modifier])}
+  identity)
+
+(defmethod id-string-spec nil
+  [_]
+  `(s/and string? ~id-matcher-form))
+
+(defmethod id-string-spec :xml
+  [_]
+  `(s/and xml/element? (s/conformer conform-xml-value unform-xml-value) ~id-matcher-form))
 
 (defn- string-spec [modifier type]
   (case (find-fhir-type type)

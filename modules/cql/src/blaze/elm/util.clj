@@ -30,13 +30,16 @@
   (when-let [[_ ns name] (some->> s (re-matches #"\{(.+)\}(.+)"))]
     [ns name]))
 
-(defn parse-type
+(defmulti parse-type
   "Transforms `type-specifier` into either the type name or a vector of the
   type name for list types."
   {:arglists '([type-specifier])}
-  [{:keys [type name] element-type :elementType}]
-  (condp = type
-    "NamedTypeSpecifier"
-    (second (parse-qualified-name name))
-    "ListTypeSpecifier"
-    [(parse-type element-type)]))
+  :type)
+
+(defmethod parse-type "NamedTypeSpecifier"
+  [{:keys [name]}]
+  (second (parse-qualified-name name)))
+
+(defmethod parse-type "ListTypeSpecifier"
+  [{element-type :elementType}]
+  [(parse-type element-type)])

@@ -179,11 +179,31 @@
         :system := "a"
         :code := "b")))
 
+  (testing "Static"
+    (testing "unsupported type namespace"
+      (given (ba/try-anomaly (c/compile {} #elm/instance["{foo}Bar" {"x" #elm/string "a"}]))
+        ::anom/category := ::anom/unsupported
+        ::anom/message := "Unsupported type namespace `foo` in instance expression."))
+
+    (testing "unsupported ELM type"
+      (given (ba/try-anomaly (c/compile {} #elm/instance["{urn:hl7-org:elm-types:r1}Foo" {"x" #elm/string "a"}]))
+        ::anom/category := ::anom/unsupported
+        ::anom/message := "Unsupported type `Foo` in instance expression."))
+
+    (testing "FHIR string"
+      (is (= #fhir/string "foo"
+             (c/compile {} #elm/instance["{http://hl7.org/fhir}string" {"value" #elm/string "foo"}])))))
+
   (testing "Dynamic"
     (testing "unsupported type namespace"
       (given (ba/try-anomaly (ctu/dynamic-compile #elm/instance["{foo}Bar" {"x" #elm/parameter-ref "a"}]))
         ::anom/category := ::anom/unsupported
         ::anom/message := "Unsupported type namespace `foo` in instance expression."))
+
+    (testing "unsupported ELM type"
+      (given (ba/try-anomaly (ctu/dynamic-compile #elm/instance["{urn:hl7-org:elm-types:r1}Foo" {"x" #elm/parameter-ref "a"}]))
+        ::anom/category := ::anom/unsupported
+        ::anom/message := "Unsupported type `Foo` in instance expression."))
 
     (testing "unsupported type"
       (given (ba/try-anomaly (ctu/dynamic-compile #elm/instance["{http://hl7.org/fhir}Foo" {"x" #elm/parameter-ref "a"}]))

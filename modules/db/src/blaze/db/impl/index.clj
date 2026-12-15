@@ -164,13 +164,10 @@
 
 (defn- sorted-index-handles
   ([db tid [search-param modifier]]
-   (condp = modifier
-     "asc" (search-param/sorted-index-handles search-param db tid :asc)
-     "desc" (search-param/sorted-index-handles search-param db tid :desc)))
+   (search-param/sorted-index-handles search-param db tid (keyword modifier)))
   ([db tid [search-param modifier] start-id]
-   (condp = modifier
-     "asc" (search-param/sorted-index-handles search-param db tid :asc start-id)
-     "desc" (search-param/sorted-index-handles search-param db tid :desc start-id))))
+   (search-param/sorted-index-handles search-param db tid (keyword modifier)
+                                      start-id)))
 
 (defn- ordered-index-handles**
   ([db tid [search-param modifier _ compiled-values]]

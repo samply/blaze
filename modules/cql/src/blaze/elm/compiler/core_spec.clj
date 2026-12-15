@@ -3,9 +3,12 @@
    [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.core.spec]
    [blaze.elm.compiler.library.spec]
+   [blaze.elm.spec]
    [blaze.util-spec]
    [clojure.spec.alpha :as s]
-   [cognitect.anomalies :as anom]))
+   [cognitect.anomalies :as anom])
+  (:import
+   [java.time.temporal ChronoUnit]))
 
 (s/fdef core/expr?
   :args (s/cat :x any?)
@@ -37,3 +40,7 @@
   :args (s/cat :context ::core/resolve-function-def-context :name string?
                :operands (s/coll-of core/expr?))
   :ret (s/or :expr core/expr? :anomaly ::anom/anomaly))
+
+(s/fdef core/to-chrono-unit
+  :args (s/cat :precision :elm.date/precision)
+  :ret (partial instance? ChronoUnit))

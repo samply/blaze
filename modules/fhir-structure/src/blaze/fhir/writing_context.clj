@@ -143,6 +143,27 @@
     "Quantity" "Range" "Ratio" "Reference" "RelatedArtifact" "SampledData"
     "Signature" "Timing" "Timing.repeat" "TriggerDefinition" "UsageContext"})
 
+(defmulti ^:private type-handler
+  "Returns a handler of `kind` for `type`, which writes the properties with
+  `property-handlers`."
+  {:arglists '([kind type property-handlers])}
+  (fn [kind _ _] kind))
+
+(defmethod type-handler :resource
+  [_ type property-handlers]
+  (fn resource-handler [type-handlers ^JsonGenerator gen resource]
+    (.writeStartObject gen)
+    (.writeStringField gen "resourceType" type)
+    (write-fields! type-handlers property-handlers gen resource)
+    (.writeEndObject gen)))
+
+(defmethod type-handler :complex-type
+  [_ _ property-handlers]
+  (fn complex-type-handler [type-handlers ^JsonGenerator gen value]
+    (.writeStartObject gen)
+    (write-fields! type-handlers property-handlers gen value)
+    (.writeEndObject gen)))
+
 (defn- create-type-handler
   "Creates a handler for `type` using `element-definitions`.
 
@@ -153,19 +174,7 @@
   (if (complex-types type)
     (fn complex-java-type-handler [_type-handlers gen value]
       (.serializeAsJsonValue ^Complex value gen))
-    (let [property-handlers (create-property-handlers type element-definitions)]
-      (condp = kind
-        :resource
-        (fn resource-handler [type-handlers ^JsonGenerator gen resource]
-          (.writeStartObject gen)
-          (.writeStringField gen "resourceType" type)
-          (write-fields! type-handlers property-handlers gen resource)
-          (.writeEndObject gen))
-        :complex-type
-        (fn complex-type-handler [type-handlers ^JsonGenerator gen value]
-          (.writeStartObject gen)
-          (write-fields! type-handlers property-handlers gen value)
-          (.writeEndObject gen))))))
+    (type-handler kind type (create-property-handlers type element-definitions))))
 
 (defn create-type-handlers
   "Creates a map of keyword type names to type-handlers from the snapshot

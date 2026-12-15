@@ -158,20 +158,42 @@
     (do-sync [response (handler request)]
       (fhir-output/handle-response writing-context {} request response))))
 
+(defmulti ^:private output-middleware
+  "Returns the output middleware of the route with `route-data`, which takes a
+  handler and a writing context.
+
+  Dispatches on the :response-type of `route-data`."
+  {:arglists '([route-data])}
+  :response-type)
+
+(defmethod output-middleware :json
+  [{:response-type.json/keys [opts]}]
+  (fn [handler _writing-context]
+    ((wrap-json-output opts) handler)))
+
+(defmethod output-middleware :fhir [_]
+  wrap-fhir-output)
+
 (def ^:private wrap-output
   {:name :output
-   :compile (fn [{:keys [response-type] :response-type.json/keys [opts]} _]
-              (condp = response-type
-                :json (fn [handler _writing-context]
-                        ((wrap-json-output opts) handler))
-                :fhir wrap-fhir-output))})
+   :compile (fn [route-data _] (output-middleware route-data))})
+
+(defmulti ^:private auth-guard-middleware
+  "Returns the auth guard middleware of the route with `route-data`.
+
+  Dispatches on the :response-type of `route-data`."
+  {:arglists '([route-data])}
+  :response-type)
+
+(defmethod auth-guard-middleware :json [_]
+  auth-guard/wrap-auth-guard)
+
+(defmethod auth-guard-middleware :fhir [_]
+  fhir-auth-guard/wrap-auth-guard)
 
 (def ^:private wrap-auth-guard
   {:name :auth-guard
-   :compile (fn [{:keys [response-type]} _]
-              (condp = response-type
-                :json auth-guard/wrap-auth-guard
-                :fhir fhir-auth-guard/wrap-auth-guard))})
+   :compile (fn [route-data _] (auth-guard-middleware route-data))})
 
 (def ^:private wrap-db
   {:name :db
