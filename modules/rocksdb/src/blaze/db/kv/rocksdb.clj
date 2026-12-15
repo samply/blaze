@@ -6,6 +6,7 @@
    [blaze.byte-string :as bs]
    [blaze.db.kv :as kv]
    [blaze.db.kv.protocols :as kv-p]
+   [blaze.db.kv.rocksdb.block-cache :as-alias block-cache]
    [blaze.db.kv.rocksdb.impl :as impl]
    [blaze.db.kv.rocksdb.metrics :as metrics]
    [blaze.db.kv.rocksdb.metrics.spec]
@@ -23,7 +24,7 @@
    [java.nio ByteBuffer]
    [java.util ArrayList List]
    [org.rocksdb
-    ColumnFamilyHandle Env FlushOptions LRUCache Priority Range ReadOptions RocksDB
+    ColumnFamilyHandle Env FlushOptions HyperClockCache LRUCache Priority Range ReadOptions RocksDB
     RocksDBException RocksIterator SizeApproximationFlag Slice Snapshot Statistics StatsLevel WriteBatch
     WriteOptions]))
 
@@ -325,10 +326,47 @@
 (defn- index-column-family-handles [column-family-handles]
   (reduce #(assoc %1 (cfh-key %2) %2) {} column-family-handles))
 
+(defmulti ^:private new-block-cache
+  "Creates a block cache of `type` with `capacity` in bytes.
+
+  The `lru` cache is split into shards, each protected by a mutex, which a
+  lookup and a release of a block take, because a hit has to update the LRU
+  list of the shard. So threads reading the same block contend for the mutex
+  of its shard.
+
+  The `hyper-clock` cache is lock-free and evicts blocks with a clock
+  algorithm, so a hit doesn't need a mutex. RocksDB generally recommends it
+  over the `lru` cache. It's created with the settings RocksDB recommends for
+  a block cache:
+
+   * an estimated entry charge of 0, which selects the variant with a
+     dynamically growing table. The cache holds not only data blocks of the
+     configured block size, but also index and filter blocks, whose size
+     grows with the size of the SST files. So the average entry size can't be
+     predicted well, and a table sized for a wrong estimate would either
+     waste slots or fill up before the cache reaches its capacity,
+   * -1 shard bits, which lets RocksDB choose the number of shards based on
+     the capacity, and
+   * no strict capacity limit, so that inserts never fail, like in the `lru`
+     cache."
+  {:arglists '([type capacity])}
+  (fn [type _] type))
+
+(defmethod new-block-cache "lru"
+  [_ capacity]
+  (LRUCache. capacity))
+
+(defmethod new-block-cache "hyper-clock"
+  [_ capacity]
+  (HyperClockCache. capacity 0 -1 false))
+
+(defmethod m/pre-init-spec ::block-cache [_]
+  (s/keys :opt-un [::block-cache/type]))
+
 (defmethod ig/init-key ::block-cache
-  [_ {:keys [size-in-mb] :or {size-in-mb 128}}]
-  (log/info (format "Init RocksDB block cache of %d MB" size-in-mb))
-  (LRUCache. (* size-in-mb u/mib)))
+  [_ {:keys [type size-in-mb] :or {type "lru" size-in-mb 128}}]
+  (log/info (format "Init RocksDB %s block cache of %d MiB" type size-in-mb))
+  (new-block-cache type (* size-in-mb u/mib)))
 
 (defmethod ig/halt-key! ::block-cache
   [_ cache]

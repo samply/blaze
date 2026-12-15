@@ -2,6 +2,7 @@
   (:require
    [blaze.db.kv :as-alias kv]
    [blaze.db.kv.rocksdb :as-alias rocksdb]
+   [blaze.db.kv.rocksdb.block-cache :as-alias block-cache]
    [blaze.db.kv.rocksdb.column-family-meta-data :as-alias column-family-meta-data]
    [blaze.db.kv.rocksdb.column-family-meta-data.level :as-alias column-family-meta-data-level]
    [blaze.db.kv.rocksdb.column-family-options :as-alias column-family-options]
@@ -22,6 +23,9 @@
 
 (s/def ::rocksdb/block-cache
   #(instance? Cache %))
+
+(s/def ::block-cache/type
+  #{"lru" "hyper-clock"})
 
 (s/def ::rocksdb/env
   #(instance? Env %))
@@ -65,67 +69,6 @@
 
 (s/def ::rocksdb/opts
   (s/merge ::rocksdb/db-options ::rocksdb/write-options))
-
-(s/def ::column-family-options/write-buffer-size-in-mb
-  pos-int?)
-
-(s/def ::column-family-options/max-write-buffer-number
-  pos-int?)
-
-(s/def ::column-family-options/level0-file-num-compaction-trigger
-  pos-int?)
-
-(s/def ::column-family-options/min-write-buffer-number-to-merge
-  pos-int?)
-
-(s/def ::column-family-options/max-bytes-for-level-base-in-mb
-  pos-int?)
-
-(s/def ::column-family-options/target-file-size-base-in-mb
-  pos-int?)
-
-(s/def ::column-family-options/block-size
-  pos-int?)
-
-(s/def ::column-family-options/bloom-filter?
-  boolean?)
-
-(s/def ::column-family-options/memtable-whole-key-filtering?
-  boolean?)
-
-(s/def ::column-family-options/optimize-filters-for-hits?
-  boolean?)
-
-(s/def ::column-family-options/reverse-comparator?
-  boolean?)
-
-(s/def ::column-family-options/merge-operator
-  #{:put :uint64add :stringappend})
-
-(s/def ::column-family-options/enable-blob-files?
-  boolean?)
-
-(s/def ::column-family-options/min-blob-size
-  pos-int?)
-
-(s/def ::rocksdb/column-family-options
-  (s/keys :opt-un [::column-family-options/write-buffer-size-in-mb
-                   ::column-family-options/max-write-buffer-number
-                   ::column-family-options/level0-file-num-compaction-trigger
-                   ::column-family-options/min-write-buffer-number-to-merge
-                   ::column-family-options/max-bytes-for-level-base-in-mb
-                   ::column-family-options/target-file-size-base-in-mb
-                   ::column-family-options/block-size
-                   ::column-family-options/bloom-filter?
-                   ::column-family-options/memtable-whole-key-filtering?
-                   ::column-family-options/optimize-filters-for-hits?
-                   ::column-family-options/reverse-comparator?
-                   ::column-family-options/merge-operator
-                   ::column-family-options/enable-blob-files?
-                   ::column-family-options/min-blob-size]))
-
-(s/def ::rocksdb/column-families
-  (s/map-of simple-keyword? (s/nilable ::rocksdb/column-family-options)))
 
 (s/def ::column-family-options/write-buffer-size-in-mb
   pos-int?)

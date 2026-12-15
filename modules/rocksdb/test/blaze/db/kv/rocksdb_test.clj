@@ -8,6 +8,7 @@
    [blaze.db.kv-spec]
    [blaze.db.kv.rocksdb :as rocksdb]
    [blaze.db.kv.rocksdb-spec]
+   [blaze.db.kv.rocksdb.block-cache :as-alias block-cache]
    [blaze.db.kv.rocksdb.column-family-meta-data :as-alias column-family-meta-data]
    [blaze.db.kv.rocksdb.column-family-meta-data.level :as-alias column-family-meta-data-level]
    [blaze.db.kv.rocksdb.impl :as impl]
@@ -29,7 +30,8 @@
    [java.lang AutoCloseable]
    [java.nio.file Files]
    [java.nio.file.attribute FileAttribute]
-   [java.util.concurrent CountDownLatch TimeUnit]))
+   [java.util.concurrent CountDownLatch TimeUnit]
+   [org.rocksdb HyperClockCache LRUCache]))
 
 (set! *warn-on-reflection* true)
 (st/instrument)
@@ -101,6 +103,26 @@
       :reason := ::ig/build-failed-spec
       [:cause-data ::s/problems 0 :pred] := `boolean?
       [:cause-data ::s/problems 0 :val] := ::invalid)))
+
+(deftest block-cache-init-test
+  (testing "invalid type"
+    (given-failed-system {::rocksdb/block-cache {:type ::invalid}}
+      :key := ::rocksdb/block-cache
+      :reason := ::ig/build-failed-spec
+      [:cause-data ::s/problems 0 :via] := [::block-cache/type]
+      [:cause-data ::s/problems 0 :val] := ::invalid))
+
+  (testing "defaults to LRU cache"
+    (with-system [{::rocksdb/keys [block-cache]} {::rocksdb/block-cache {}}]
+      (is (instance? LRUCache block-cache))))
+
+  (testing "LRU cache"
+    (with-system [{::rocksdb/keys [block-cache]} {::rocksdb/block-cache {:type "lru"}}]
+      (is (instance? LRUCache block-cache))))
+
+  (testing "HyperClockCache"
+    (with-system [{::rocksdb/keys [block-cache]} {::rocksdb/block-cache {:type "hyper-clock"}}]
+      (is (instance? HyperClockCache block-cache)))))
 
 (deftest stats-collector-init-test
   (testing "nil config"
@@ -623,7 +645,12 @@
       (is (bytes= (ba 0x01) (kv/get db :default (ba 0x00)))))
 
     (testing "errors on unknown column-family"
-      (is (ba/not-found? (ba/try-anomaly (kv/put! db [[:a (ba 0x00) (ba 0x01)]])))))))
+      (is (ba/not-found? (ba/try-anomaly (kv/put! db [[:a (ba 0x00) (ba 0x01)]]))))))
+
+  (testing "with HyperClockCache"
+    (with-system [{db ::kv/rocksdb} (assoc-in (config (new-temp-dir!)) [::rocksdb/block-cache :type] "hyper-clock")]
+      (kv/put! db [[:default (ba 0x00) (ba 0x01)]])
+      (is (bytes= (ba 0x01) (kv/get db :default (ba 0x00)))))))
 
 (deftest delete-test
   (with-system-data [{db ::kv/rocksdb} (config (new-temp-dir!))]
