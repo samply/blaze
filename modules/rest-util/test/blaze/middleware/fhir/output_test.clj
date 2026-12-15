@@ -210,14 +210,15 @@
         [:headers "Vary"] := "Prefer"
         [:body parse-json] := {:fhir/type :fhir/Patient :id "0"})))
 
-  (testing "invalid _format falls back to the accept header"
-    (given (call resource-handler-200-with-patient
-                 {:headers {"accept" "application/fhir+json"}
-                  :query-params {"_format" "foo"}})
-      :status := 200
-      [:headers "Content-Type"] := "application/fhir+json;charset=utf-8"
-      [:headers "Vary"] := "Prefer, Accept"
-      [:body parse-json] := {:fhir/type :fhir/Patient :id "0"}))
+  (testing "unsupported or empty _format falls back to the accept header"
+    (doseq [format ["foo" "application/pdf" ""]]
+      (given (call resource-handler-200-with-patient
+                   {:headers {"accept" "application/fhir+json"}
+                    :query-params {"_format" format}})
+        :status := 200
+        [:headers "Content-Type"] := "application/fhir+json;charset=utf-8"
+        [:headers "Vary"] := "Prefer, Accept"
+        [:body parse-json] := {:fhir/type :fhir/Patient :id "0"})))
 
   (testing "keeps the Vary and Preference-Applied headers of the handler"
     (given (call resource-handler-200-with-headers {})
@@ -356,12 +357,45 @@
           [:body body-parser :data] := (omitted-data 7)))))
 
   (testing "_format overrides the accept header"
+    (doseq [[format content-type body-parser]
+            [["application/fhir+json" "application/fhir+json;charset=utf-8" parse-json]
+             ["json" "application/fhir+json;charset=utf-8" parse-json]
+             ["*/*" "application/fhir+json;charset=utf-8" parse-json]
+             ["application/fhir+json;charset=utf-8" "application/fhir+json;charset=utf-8" parse-json]
+             ["Application/FHIR+JSON" "application/fhir+json;charset=utf-8" parse-json]
+             ["application/fhir+xml" "application/fhir+xml;charset=utf-8" parse-xml]
+             ["xml" "application/fhir+xml;charset=utf-8" parse-xml]
+             ["application/fhir+json;q=0.9, application/fhir+xml" "application/fhir+xml;charset=utf-8" parse-xml]]]
+      (given (call (binary-resource-handler-200 {:content-type "text/plain" :data "MTA1NjE0Cg=="})
+                   {:headers {"accept" "text/plain"}
+                    :query-params {"_format" format}})
+        :status := 200
+        [:headers "Content-Type"] := content-type
+        [:headers "Vary"] := "Prefer"
+        [:body body-parser] := {:fhir/type :fhir/Binary
+                                :contentType #fhir/code "text/plain"
+                                :data #fhir/base64Binary "MTA1NjE0Cg=="}))
+
+    (testing "with a non-FHIR _format, the raw binary data is returned"
+      (doseq [format ["text/plain" "application/pdf" "application/json" "text/xml" "text/*" "foo"
+                      "application/fhir+json;q=0" ["application/fhir+json" "application/fhir+xml"]]]
+        (given (call (binary-resource-handler-200 {:content-type "text/plain" :data "MTA1NjE0Cg=="})
+                     {:headers {"accept" "application/fhir+json"
+                                "prefer" "blaze.max-binary-size=0"}
+                      :query-params {"_format" format}})
+          :status := 200
+          [:headers "Content-Type"] := "text/plain"
+          [:headers "Vary"] := "Prefer"
+          [:headers "Preference-Applied"] := nil
+          [:body bs/from-byte-array] := #blaze/byte-string"3130353631340A"))))
+
+  (testing "empty _format falls back to the accept header"
     (given (call (binary-resource-handler-200 {:content-type "text/plain" :data "MTA1NjE0Cg=="})
-                 {:headers {"accept" "text/plain"}
-                  :query-params {"_format" "application/fhir+json"}})
+                 {:headers {"accept" "application/fhir+json"}
+                  :query-params {"_format" ""}})
       :status := 200
       [:headers "Content-Type"] := "application/fhir+json;charset=utf-8"
-      [:headers "Vary"] := "Prefer"
+      [:headers "Vary"] := "Prefer, Accept"
       [:body parse-json] := {:fhir/type :fhir/Binary
                              :contentType #fhir/code "text/plain"
                              :data #fhir/base64Binary "MTA1NjE0Cg=="}))
@@ -456,6 +490,15 @@
       :status := 200
       [:headers "Content-Type"] := "text/plain"
       [:headers "Vary"] := "Prefer, Accept"
+      [:body bs/from-byte-array] := #blaze/byte-string"3130353631340A"))
+
+  (testing "the summary doesn't apply to the raw binary data requested by _format"
+    (given (call binary-resource-handler-200-honoring-summary
+                 {:headers {"accept" "application/fhir+json"}
+                  :query-params {"_format" "text/plain" "_summary" "true"}})
+      :status := 200
+      [:headers "Content-Type"] := "text/plain"
+      [:headers "Vary"] := "Prefer"
       [:body bs/from-byte-array] := #blaze/byte-string"3130353631340A")))
 
 (deftest not-acceptable-test

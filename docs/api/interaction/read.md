@@ -39,7 +39,13 @@ The values `text` and `data` aren't supported, and `count` is only defined for s
 curl -H 'Accept: application/pdf' "http://localhost:8080/fhir/Binary/AT4S2E5FQTPTIQPP"
 ```
 
-The `Content-Type` header of such a binary response is taken from `Binary.contentType`, defaulting to `application/octet-stream` if that property is missing. Blaze doesn't match it against the media types requested in the `Accept` header. Because both kinds of response depend on the `Accept` header, they carry the header `Vary: Accept`, see [Content Negotiation](../../api.md#vary). <Badge type="warning" text="Since 1.15.0"/>
+The `_format` query parameter takes precedence over the `Accept` header. Blaze decides on its value in the same way as on the `Accept` header. In addition, the short forms `json` and `xml` return the `Binary` resource itself. So a client that can't set the `Accept` header, like a browser that follows a link, can download the raw content. <Badge type="warning" text="Since 1.15.0"/>
+
+```sh
+curl "http://localhost:8080/fhir/Binary/AT4S2E5FQTPTIQPP?_format=application/pdf"
+```
+
+The `Content-Type` header of such a binary response is taken from `Binary.contentType`, defaulting to `application/octet-stream` if that property is missing. Blaze doesn't match it against the media types requested in the `Accept` header or the `_format` parameter. If the `Accept` header decides, both kinds of response carry the header `Vary: Accept`, see [Content Negotiation](../../api.md#vary). <Badge type="warning" text="Since 1.15.0"/>
 
 The [`_summary`](#summary) parameter doesn't apply to the raw content and is ignored in that case. <Badge type="warning" text="Since 1.15.0"/>
 
