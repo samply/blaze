@@ -1,7 +1,7 @@
 # A deployment without login, as used for demo servers. Keycloak isn't needed.
 services:
   ingress:
-    image: "nginx:1.31.10@sha256:def91a3c286bb384ad54a3695000fbed704f4ae5cd799a8226785a6e2401184c"
+    image: "nginx:1.31.11@sha256:cacb487b866d9ff19a3c0080eff3cd5279eb9fdf7cb87a8d7b2a48670c558d05"
     environment:
       BLAZE_HOST: "blaze.localhost"
     ports:
