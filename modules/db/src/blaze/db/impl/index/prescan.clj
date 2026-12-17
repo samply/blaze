@@ -13,7 +13,8 @@
    [blaze.byte-string :as bs]
    [blaze.byte-string-builder :as bsb]
    [blaze.db.impl.codec :as codec]
-   [blaze.db.kv :as kv])
+   [blaze.db.kv :as kv]
+   [blaze.util :refer [cond-else]])
   (:import
    [java.util Arrays]))
 
@@ -64,13 +65,13 @@
         value-size (bs/size value)]
     (loop [i 0]
       (let [k (+ prefix-size i)]
-        (cond
+        (cond-else
           (<= key-size k) true
           (< i value-size)
           (let [d (- (bit-and (aget key k) 0xff)
                      (bit-and (bs/nth value i) 0xff))]
             (if (zero? d) (recur (inc i)) (neg? d)))
-          :else (zero? (aget key k)))))))
+          (zero? (aget key k)))))))
 
 (defn- first-range-ending-after
   "Returns the index of the first of the sorted array of `values`, starting at

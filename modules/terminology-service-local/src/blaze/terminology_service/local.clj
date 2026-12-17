@@ -21,7 +21,7 @@
    [blaze.terminology-service.local.value-set.expand :as vs-expand]
    [blaze.terminology-service.local.value-set.validate-code :as vs-validate-code]
    [blaze.terminology-service.protocols :as p]
-   [blaze.util :as u]
+   [blaze.util :as u :refer [cond-else]]
    [clojure.spec.alpha :as s]
    [integrant.core :as ig]
    [taoensso.timbre :as log])
@@ -161,19 +161,17 @@
     (ba/incorrect "Missing both parameters `url` and `valueSet`.")))
 
 (defn- find-code-system [context {:keys [url version code-system]}]
-  (if code-system
-    (ac/completed-future (cs/enhance context code-system))
-    (if version
-      (cs/find context url version)
-      (cs/find context url))))
+  (cond-else
+    code-system (ac/completed-future (cs/enhance context code-system))
+    version (cs/find context url version)
+    (cs/find context url)))
 
 (defn- find-value-set
   [context {:keys [url value-set] version :value-set-version}]
-  (if value-set
-    (ac/completed-future value-set)
-    (if version
-      (vs/find context url version)
-      (vs/find context url))))
+  (cond-else
+    value-set (ac/completed-future value-set)
+    version (vs/find context url version)
+    (vs/find context url)))
 
 (defn- context [{:keys [clock graph-cache loinc sct]}]
   (cond-> {:clock clock ::cs/graph-cache graph-cache}

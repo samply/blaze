@@ -4,7 +4,9 @@
   Records latencies in nanoseconds into 512 buckets growing geometrically by a
   factor of 2^(1/8), covering the full long range with a relative error of at
   most ~4.5 %. Uses constant memory (4 KiB) independent of the number of
-  recorded values.")
+  recorded values."
+  (:require
+   [blaze.util :refer [cond-else]]))
 
 (set! *warn-on-reflection* true)
 (set! *unchecked-math* :warn-on-boxed)
@@ -64,7 +66,7 @@
   empty."
   [^longs histogram]
   (loop [i (dec num-buckets)]
-    (cond
+    (cond-else
       (pos? (aget histogram i)) (bucket-value i)
       (zero? i) 0
-      :else (recur (dec i)))))
+      (recur (dec i)))))
