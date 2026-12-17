@@ -27,6 +27,14 @@
             </ModuleState>
           </value>
         </entry>
+        <entry key="auth">
+          <value>
+            <ModuleState>
+              <option name="buildSystemId" value="CLOJURE_DEPS" />
+              <option name="displayName" value="auth" />
+            </ModuleState>
+          </value>
+        </entry>
         <entry key="blaze">
           <value>
             <ModuleState>
@@ -208,6 +216,14 @@
             <ModuleState>
               <option name="buildSystemId" value="CLOJURE_DEPS" />
               <option name="displayName" value="http-client" />
+            </ModuleState>
+          </value>
+        </entry>
+        <entry key="http-util">
+          <value>
+            <ModuleState>
+              <option name="buildSystemId" value="CLOJURE_DEPS" />
+              <option name="displayName" value="http-util" />
             </ModuleState>
           </value>
         </entry>
