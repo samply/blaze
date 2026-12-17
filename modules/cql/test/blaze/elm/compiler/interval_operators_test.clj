@@ -17,7 +17,9 @@
    [blaze.elm.util-spec]
    [blaze.test-util :refer [given-thrown]]
    [clojure.spec.test.alpha :as st]
-   [clojure.test :as test :refer [are deftest is testing]]))
+   [clojure.test :as test :refer [are deftest is testing]]
+   [cognitect.anomalies :as anom]
+   [juxt.iota :refer [given]]))
 
 (st/instrument)
 (ctu/instrument-compile)
@@ -100,10 +102,10 @@
           '(interval #system/date-time"2020" #system/date-time"2021")))
 
       (testing "with ToDateTime"
-        (are [s e res] (= res (c/compile {} (elm/interval [(elm/to-date-time (elm/date s)) (elm/date-time e)])))
+        (are [s e res] (= res (ctu/compile {} (elm/interval [(elm/to-date-time (elm/date s)) (elm/date-time e)])))
           "2020" "2021" (interval #system/date-time"2020" #system/date-time"2021"))))
 
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/interval [:< #elm/as ["{urn:hl7-org:elm-types:r1}Integer" {:type "Null"}]
                      #elm/integer "1"]
       (interval nil 1)
@@ -137,8 +139,8 @@
           (has-form
            (ctu/dynamic-compile #elm/interval [#elm/function-ref ["ToDate" #elm/parameter-ref "fhir-date-2020"]
                                                #elm/function-ref ["ToDate" #elm/parameter-ref "fhir-date-2021"]])
-            '(interval (call "ToDate" (param-ref "fhir-date-2020"))
-                       (call "ToDate" (param-ref "fhir-date-2021"))))))
+            '(interval elm/date true (call "ToDate" (ref "fhir-date-2020"))
+                       (call "ToDate" (ref "fhir-date-2021")) true))))
 
       (testing "ToDateTime"
         (are [elm res] (= res (ctu/dynamic-compile-eval elm))
@@ -150,8 +152,8 @@
           (has-form
            (ctu/dynamic-compile #elm/interval [#elm/function-ref ["ToDateTime" #elm/parameter-ref "fhir-dateTime-2020"]
                                                #elm/function-ref ["ToDateTime" #elm/parameter-ref "fhir-dateTime-2021"]])
-            '(interval (call "ToDateTime" (param-ref "fhir-dateTime-2020"))
-                       (call "ToDateTime" (param-ref "fhir-dateTime-2021")))))))
+            '(interval elm/date-time true (call "ToDateTime" (ref "fhir-dateTime-2020"))
+                       (call "ToDateTime" (ref "fhir-dateTime-2021")) true)))))
 
     (testing "point type from result type specifier"
       ;; the translator emits no result type names on arithmetic bounds like
@@ -165,7 +167,7 @@
                (ctu/dynamic-compile-eval elm))))))
 
   (testing "Invalid interval"
-    (are [elm] (thrown? Exception (core/-eval (c/compile {} elm) {} nil nil))
+    (are [elm] (thrown? Exception (core/-eval (ctu/compile {} elm) {} nil nil))
       #elm/interval [#elm/integer "5" #elm/integer "3"]))
 
   (testing "attach-cache"
@@ -177,9 +179,43 @@
                               (elm/as ["{urn:hl7-org:elm-types:r1}Integer" #elm/parameter-ref "y"])])
           expr# (ctu/dynamic-compile elm#)]
       (has-form expr#
-        (list 'interval
-              (list 'as 'elm/integer (list 'param-ref "x"))
-              (list 'as 'elm/integer (list 'param-ref "y")))))))
+        '(interval elm/integer true (as elm/integer x) (as elm/integer y) true)))
+
+    (testing "with open bounds"
+      (let [elm (elm/interval [:< (elm/as ["{urn:hl7-org:elm-types:r1}Integer" #elm/parameter-ref "x"])
+                               (elm/as ["{urn:hl7-org:elm-types:r1}Integer" #elm/parameter-ref "y"]) :>])]
+        (has-form (ctu/dynamic-compile elm)
+          '(interval elm/integer false (as elm/integer x) (as elm/integer y) false))))
+
+    (testing "with closedness expressions"
+      (let [elm {:type "Interval"
+                 :low #elm/integer "1"
+                 :high #elm/integer "3"
+                 :lowClosedExpression #elm/parameter-ref "false"
+                 :highClosedExpression #elm/parameter-ref "true"
+                 :resultTypeSpecifier
+                 {:type "IntervalTypeSpecifier"
+                  :pointType {:type "NamedTypeSpecifier"
+                              :name "{urn:hl7-org:elm-types:r1}Integer"}}}
+            expr (ctu/dynamic-compile elm)]
+        (has-form expr '(interval elm/integer (ref "false") 1 3 (ref "true")))
+        (is (= (interval 2 3) (ctu/dynamic-eval expr))))))
+
+  (testing "value form"
+    (testing "with both bounds known"
+      (is (= (interval 1 2) (ctu/compile-form {} '(interval 1 2)))))
+
+    (testing "with unknown low bound"
+      (is (= (interval nil 2) (ctu/compile-form {} '(interval elm/long false nil 2 true)))))
+
+    (testing "with dynamic bounds"
+      (has-form (ctu/compile-form {} '(interval x y))
+        '(interval nil true x y true)))
+
+    (testing "with wrong number of operands"
+      (given (c/compile {} '(interval 1 2 3))
+        ::anom/category := ::anom/incorrect
+        ::anom/message := "Wrong number of operands in form `(interval 1 2 3)`."))))
 
 ;; 19.2. After
 ;;
@@ -485,7 +521,7 @@
 ;; If the source argument is null, the result is null.
 (deftest compile-collapse-test
   (testing "Integer"
-    (are [source per res] (= res (core/-eval (c/compile {} (elm/collapse [source per])) {} nil nil))
+    (are [source per res] (= res (core/-eval (ctu/compile {} (elm/collapse [source per])) {} nil nil))
       #elm/list [#elm/interval [#elm/integer "1" #elm/integer "2"]]
       {:type "Null"}
       [(interval 1 2)]
@@ -502,7 +538,7 @@
       {:type "Null"} {:type "Null"} nil))
 
   (testing "DateTime"
-    (are [source per res] (= res (core/-eval (c/compile {} (elm/collapse [source per])) {} nil nil))
+    (are [source per res] (= res (core/-eval (ctu/compile {} (elm/collapse [source per])) {} nil nil))
       #elm/list [#elm/interval [#elm/date-time"2012-01-01" #elm/date-time"2012-01-15"]
                  #elm/interval [#elm/date-time"2012-01-16" #elm/date-time"2012-05-25"]]
       {:type "Null"}
@@ -536,7 +572,7 @@
 (deftest compile-contains-test
   (testing "first argument null"
     (testing "Static"
-      (is (false? (c/compile {} (elm/contains [{:type "Null"} #elm/integer "1"])))))
+      (is (false? (ctu/compile {} (elm/contains [{:type "Null"} #elm/integer "1"])))))
 
     (testing "Dynamic"
       (is (false? (ctu/dynamic-compile-eval
@@ -544,13 +580,13 @@
 
   (testing "Interval"
     (testing "Integer"
-      (are [interval x pred] (pred (c/compile {} (elm/contains [interval x])))
+      (are [interval x pred] (pred (ctu/compile {} (elm/contains [interval x])))
         #elm/interval [#elm/integer "1" #elm/integer "1"] #elm/integer "1" true?
         #elm/interval [#elm/integer "1" #elm/integer "1"] #elm/integer "2" false?
         #elm/interval [#elm/integer "1" #elm/integer "1"] {:type "Null"} nil?))
 
     (testing "Date"
-      (are [interval x pred] (pred (c/compile {} (elm/contains [interval x])))
+      (are [interval x pred] (pred (ctu/compile {} (elm/contains [interval x])))
         #elm/interval [#elm/date "2019" #elm/date "2021"] #elm/date "2020" true?
         #elm/interval [#elm/date "2019" #elm/date "2021"] #elm/date-time "2020-05-15T17:12" true?
         #elm/interval [#elm/date-time "2019-05-15T17:12" #elm/date-time "2021-05-15T17:12"] #elm/date "2020" true?
@@ -559,7 +595,7 @@
 
     (testing "Date with precision"
       (testing "Static"
-        (are [interval x pred] (pred (c/compile {} (elm/contains [interval x "year"])))
+        (are [interval x pred] (pred (ctu/compile {} (elm/contains [interval x "year"])))
           #elm/interval [#elm/date "2019" #elm/date "2021"] #elm/date "2020" true?
           #elm/interval [#elm/date "2019" #elm/date "2021"] #elm/date "2022" false?
           #elm/interval [#elm/date "2019" #elm/date "2021"] {:type "Null"} nil?))
@@ -571,7 +607,7 @@
           #elm/interval [#elm/date "2019" #elm/parameter-ref "2021"] {:type "Null"} nil?))))
 
   (testing "List"
-    (are [list x pred] (pred (core/-eval (c/compile {} (elm/contains [list x])) {} nil nil))
+    (are [list x pred] (pred (core/-eval (ctu/compile {} (elm/contains [list x])) {} nil nil))
       #elm/list [] #elm/integer "1" false?
 
       #elm/list [#elm/integer "1"] #elm/integer "1" true?
@@ -1081,13 +1117,12 @@
         [#elm/integer "1" #elm/integer "1"] 1
         [#elm/integer "2" #elm/integer "2"] 2)
 
-      (given-thrown (ctu/compile-unop elm/point-from
-                                      (ctu/with-locator elm/interval "locator-214950")
-                                      [#elm/integer "1" #elm/integer "2"])
-        :message := "Invalid non-unit interval in `PointFrom` expression at locator-214950."
-        [:expression :type] := "PointFrom"
-        [:expression :operand :type] := "Interval"
-        [:expression :operand :locator] := "locator-214950")))
+      (given-thrown (core/-eval (ctu/compile-unop elm/point-from elm/interval
+                                                  [#elm/integer "1" #elm/integer "2"])
+                                {} nil nil)
+        ::anom/category := ::anom/conflict
+        :message := "Invalid non-unit interval in `PointFrom` expression `(point-from (interval 1 2))`."
+        :expression := '(point-from (interval 1 2)))))
 
   (testing "Dynamic"
     (testing "Integer"
@@ -1095,12 +1130,10 @@
         #elm/point-from #elm/interval [#elm/integer "1" #elm/parameter-ref "1"] 1
         #elm/point-from #elm/interval [#elm/integer "2" #elm/parameter-ref "2"] 2)
 
-      (given-thrown (ctu/dynamic-compile-eval (elm/point-from ((ctu/with-locator elm/interval "locator-161410")
-                                                               [#elm/integer "1" #elm/parameter-ref "2"])))
-        :message := "Invalid non-unit interval in `PointFrom` expression at locator-161410."
-        [:expression :type] := "PointFrom"
-        [:expression :operand :type] := "Interval"
-        [:expression :operand :locator] := "locator-161410")))
+      (given-thrown (ctu/dynamic-compile-eval (elm/point-from (elm/interval [#elm/integer "1" #elm/parameter-ref "2"])))
+        ::anom/category := ::anom/conflict
+        :message := "Invalid non-unit interval in `PointFrom` expression `(point-from (interval elm/integer true 1 (ref \"2\") true))`."
+        :expression := '(point-from (interval elm/integer true 1 (ref "2") true)))))
 
   (ctu/testing-unary-null elm/point-from)
 
@@ -1129,7 +1162,7 @@
 (deftest compile-proper-contains-test
   (testing "Interval"
     (testing "Integer"
-      (are [interval x pred] (pred (c/compile {} (elm/proper-contains [interval x])))
+      (are [interval x pred] (pred (ctu/compile {} (elm/proper-contains [interval x])))
         #elm/interval [#elm/integer "1" #elm/integer "3"] #elm/integer "2" true?
         #elm/interval [#elm/integer "1" #elm/integer "1"] #elm/integer "1" false?
         #elm/interval [#elm/integer "1" #elm/integer "1"] #elm/integer "2" false?))
@@ -1138,7 +1171,7 @@
 
   (testing "List"
     (testing "Integer"
-      (are [list x pred] (pred (core/-eval (c/compile {} (elm/proper-contains [list x])) {} nil nil))
+      (are [list x pred] (pred (core/-eval (ctu/compile {} (elm/proper-contains [list x])) {} nil nil))
         #elm/list [] #elm/integer "1" false?
 
         #elm/list [#elm/integer "1"] #elm/integer "1" false?

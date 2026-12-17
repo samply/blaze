@@ -22,5 +22,6 @@
 
 (s/fdef code-system/code-system
   :args (s/cat :terminology-service :blaze/terminology-service
-               :code-system-def :elm/code-system-def)
+               :system string?
+               :version (s/nilable string?))
   :ret :blaze.elm/code-system)

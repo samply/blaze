@@ -79,28 +79,33 @@
     true")
 
 (defn- compile-library
-  [{:blaze.db/keys [node] ::ts/keys [local] :blaze/keys [value-set-expander]} cql]
-  (when-ok [library (cql-translator/translate cql)]
+  [{:blaze.db/keys [node] ::ts/keys [local] :blaze/keys [value-set-expander]}
+   cql parameters]
+  (when-ok [library (cql-translator/translate cql)
+            parsed-library (library/parse-library library)]
     (library/compile-library {:node node :terminology-service local
                               :value-set-expander value-set-expander}
-                             library {})))
+                             parsed-library parameters)))
 
 (defn- failing-eval [msg]
   (fn [_ _ _] (throw (Exception. ^String msg))))
 
 (defn- context
-  [{::expr/keys [cache]
-    :blaze.test/keys [fixed-clock executor]
-    :as system}
-   db library]
-  (let [{:keys [expression-defs function-defs]} (compile-library system library)]
-    {:db db
-     :now (bt/offset-date-time fixed-clock)
-     ::expr/cache cache
-     :interrupted? (constantly nil)
-     :expression-defs expression-defs
-     :function-defs function-defs
-     :executor executor}))
+  ([system db library]
+   (context system db library {}))
+  ([{::expr/keys [cache]
+     :blaze.test/keys [fixed-clock executor]
+     :as system}
+    db library parameters]
+   (let [{:keys [expression-defs function-defs]}
+         (compile-library system library parameters)]
+     {:db db
+      :now (bt/offset-date-time fixed-clock)
+      ::expr/cache cache
+      :interrupted? (constantly nil)
+      :expression-defs expression-defs
+      :function-defs function-defs
+      :executor executor})))
 
 (def ^:private config
   (assoc
@@ -334,9 +339,8 @@
     (with-system-data [system config]
       [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
       (with-db [db (:blaze.db/node system)]
-        (let [context (-> (context system db library-error)
-                          (with-ops conj-reduce-op into)
-                          (assoc :parameters {"Numbers" [1 2]}))
+        (let [context (-> (context system db library-error {"Numbers" [1 2]})
+                          (with-ops conj-reduce-op into))
               patient (em-tu/resource db "Patient" "0")]
 
           (given-failed-future (cql/evaluate-individual-expression context patient "InInitialPopulation")

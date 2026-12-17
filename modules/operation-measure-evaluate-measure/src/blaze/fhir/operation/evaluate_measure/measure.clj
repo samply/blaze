@@ -44,10 +44,11 @@
 
    * `resolve-library` - finds the primary Library resource
    * `translate` - translates its CQL code into ELM
-   * `compile` - compiles the ELM
+   * `parse` - parses the ELM into forms
+   * `compile` - resolves the parameters in the forms and compiles them
    * `eval-unfiltered` - evaluates the expressions in the Unfiltered context
-   * `resolve-refs` - resolves expression references and parameters and
-     removes unused expressions
+   * `resolve-refs` - resolves expression references and removes unused
+     expressions
    * `optimize` - optimizes the expressions against the database
    * `attach-cache` - attaches the CQL expression cache, if enabled
    * `evaluate` - evaluates all groups over all subjects
@@ -116,14 +117,26 @@
                  :fhir/issue "value"
                  :fhir.issue/expression "Measure.library")))))
 
-(defn- compile-library
-  "Compiles the CQL code from the first attachment in the `library` resource
-  using `context`.
+(defn- compile-library*
+  "Compiles `parsed-library` using `context` with the `parameters` of the
+  request.
 
   Returns an anomaly on errors."
-  [context library opts]
-  (when-ok [library (observe "translate" translate library)]
-    (observe "compile" library/compile-library context library opts)))
+  {:arglists '([context parsed-library parameters])}
+  [context {:keys [parameter-defs] :as parsed-library} parameters]
+  (when-ok [parameters (cql-params/effective-parameters parameter-defs parameters)]
+    (library/compile-library context parsed-library parameters)))
+
+(defn- compile-library
+  "Translates the CQL code from the first attachment in the `library` resource,
+  parses it and compiles it using `context` with the `parameters` of the
+  request.
+
+  Returns an anomaly on errors."
+  [context library parameters]
+  (when-ok [library (observe "translate" translate library)
+            parsed-library (observe "parse" library/parse-library library)]
+    (observe "compile" compile-library* context parsed-library parameters)))
 
 (defn- canonical-clauses
   "Splits `library-ref` into a `url` search clause and, when present, a
@@ -227,22 +240,22 @@
 
 (defn- compile-primary-library
   "Compiles the CQL code from the first library resource which is referenced
-  from `measure`.
+  from `measure` with the `parameters` of the request.
 
   The `db` is used to load the library resource and its node is used for
   compilation, together with the `terminology-service` and the
   `value-set-expander` of `context`.
 
   Returns an anomaly on errors."
-  {:arglists '([db context measure opts])}
-  [db {:keys [terminology-service value-set-expander]} measure opts]
+  {:arglists '([db context measure parameters])}
+  [db {:keys [terminology-service value-set-expander]} measure parameters]
   (if-let [library-ref (-> measure :library first :value)]
     (do-sync [library (resolve-library db measure library-ref)]
       (let [context (cond-> {:node (d/node db)
                              :value-set-expander value-set-expander}
                       terminology-service
                       (assoc :terminology-service terminology-service))]
-        (compile-library context library opts)))
+        (compile-library context library parameters)))
     (ac/completed-future
      (ba/unsupported
       "Missing primary library. Currently only CQL expressions together with one primary library are supported."
@@ -520,17 +533,16 @@
   (observe "attach-cache" attach-cache* context cache))
 
 (defn- resolve-refs*
-  "Resolves all references and the `parameters` in `expression-defs` and
-  removes the expression definitions not referenced by `measure`.
+  "Resolves all references in `expression-defs` and removes the expression
+  definitions not referenced by `measure`.
 
   Returns an anomaly on errors."
-  [expression-defs measure parameters]
+  [expression-defs measure]
   (when-ok [expression-defs (library/resolve-all-refs expression-defs)]
-    (-> (remove-unused-defs expression-defs measure)
-        (library/resolve-params parameters))))
+    (remove-unused-defs expression-defs measure)))
 
-(defn- resolve-refs [expression-defs measure parameters]
-  (observe "resolve-refs" resolve-refs* expression-defs measure parameters))
+(defn- resolve-refs [expression-defs measure]
+  (observe "resolve-refs" resolve-refs* expression-defs measure))
 
 (defn timeout-eclipsed-fn [clock now timeout]
   (let [timeout-instant (bt/to-instant (bt/plus now timeout))]
@@ -549,11 +561,9 @@
   (let [subject-type (subject-type measure)
         now (bt/offset-date-time clock)
         timeout-eclipsed? (timeout-eclipsed-fn clock now timeout)]
-    (do-sync [{:keys [expression-defs function-defs parameter-default-values]}
-              (compile-primary-library db context measure {})]
-      (when-ok [subject-handle (some->> subject-ref (subject-handle db subject-type))
-                parameters (cql-params/effective-parameters
-                            parameter-default-values in-parameters)]
+    (do-sync [{:keys [expression-defs function-defs]}
+              (compile-primary-library db context measure in-parameters)]
+      (when-ok [subject-handle (some->> subject-ref (subject-handle db subject-type))]
         (let [context
               (cond->
                (assoc
@@ -563,14 +573,13 @@
                 ;; if a cancelled? function is available we don't use timeout
                 :interrupted? (if cancelled? cancelled? timeout-eclipsed?)
                 :expression-defs expression-defs
-                :parameters parameters
                 :subject-type subject-type
                 :report-type report-type
                 ::luid/generator (m/luid-generator context))
                 function-defs
                 (assoc :function-defs function-defs))]
           (when-ok [expression-defs (eval-unfiltered context expression-defs)
-                    expression-defs (resolve-refs expression-defs measure parameters)]
+                    expression-defs (resolve-refs expression-defs measure)]
             (cond-> (assoc
                      context
                      :expression-defs

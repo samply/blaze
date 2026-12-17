@@ -42,7 +42,7 @@
 ;; not prescribe short-circuit evaluation.
 (deftest compile-and-test
   (testing "Static"
-    (are [x y pred] (pred (c/compile {} (elm/and [x y])))
+    (are [x y pred] (pred (ctu/compile {} (elm/and [x y])))
       #elm/boolean "true" #elm/boolean "true" true?
       #elm/boolean "true" #elm/boolean "false" false?
       #elm/boolean "true" {:type "Null"} nil?
@@ -80,7 +80,7 @@
       #elm/boolean "true" #elm/boolean "true" true
       #elm/boolean "true" #elm/boolean "false" false
       #elm/boolean "true" {:type "Null"} nil
-      #elm/boolean "true" #elm/parameter-ref "b" '(param-ref "b")
+      #elm/boolean "true" #elm/parameter-ref "b" 'b
 
       #elm/boolean "false" #elm/boolean "true" false
       #elm/boolean "false" #elm/boolean "false" false
@@ -90,12 +90,12 @@
       {:type "Null"} #elm/boolean "true" nil
       {:type "Null"} #elm/boolean "false" false
       {:type "Null"} {:type "Null"} nil
-      {:type "Null"} #elm/parameter-ref "b" '(and nil (param-ref "b"))
+      {:type "Null"} #elm/parameter-ref "b" '(and nil b)
 
-      #elm/parameter-ref "a" #elm/boolean "true" '(param-ref "a")
+      #elm/parameter-ref "a" #elm/boolean "true" 'a
       #elm/parameter-ref "a" #elm/boolean "false" false
-      #elm/parameter-ref "a" {:type "Null"} '(and nil (param-ref "a"))
-      #elm/parameter-ref "a" #elm/parameter-ref "b" '(and (param-ref "a") (param-ref "b"))))
+      #elm/parameter-ref "a" {:type "Null"} '(and nil a)
+      #elm/parameter-ref "a" #elm/parameter-ref "b" '(and a b)))
 
   (testing "Static"
     (are [x y pred] (pred (core/-static (ctu/dynamic-compile (elm/and [x y]))))
@@ -123,38 +123,38 @@
     (testing "only one bloom filter available"
       (with-redefs [ec/get (fn [cache expr]
                              (assert (= ::cache cache))
-                             (when-not (= '(exists (retrieve "Observation")) (c/form expr))
+                             (when-not (= '(exists (retrieve-related "Patient" (context-resource) "Observation")) (c/form expr))
                                (bloom-filter/build-bloom-filter expr 0 nil)))]
         (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
           (let [elm #elm/and [#elm/exists #elm/retrieve{:type "Observation"}
                               #elm/exists #elm/retrieve{:type "Condition"}]
                 ctx {:node node :eval-context "Patient"}
-                expr (c/compile ctx elm)]
+                expr (ctu/compile ctx elm)]
             (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
               count := 2
-              [0 c/form] := '(and (exists (retrieve "Condition"))
-                                  (exists (retrieve "Observation")))
+              [0 c/form] := '(and (exists (retrieve-related "Patient" (context-resource) "Condition"))
+                                  (exists (retrieve-related "Patient" (context-resource) "Observation")))
               [1 count] := 2
-              [1 0 ::bloom-filter/expr-form] := "(exists (retrieve \"Condition\"))"
+              [1 0 ::bloom-filter/expr-form] := "(exists (retrieve-related \"Patient\" (context-resource) \"Condition\"))"
               [1 1] := (ba/unavailable "No Bloom filter available."))))))
 
     (testing "both bloom filters available with first having more patients"
       (with-redefs [ec/get (fn [cache expr]
                              (assert (= ::cache cache))
                              (cond
-                               (= (c/form expr) '(exists (retrieve "Observation")))
+                               (= (c/form expr) '(exists (retrieve-related "Patient" (context-resource) "Observation")))
                                (bloom-filter/build-bloom-filter expr 0 ["0" "1"])
-                               (= (c/form expr) '(exists (retrieve "Condition")))
+                               (= (c/form expr) '(exists (retrieve-related "Patient" (context-resource) "Condition")))
                                (bloom-filter/build-bloom-filter expr 0 ["0"])))]
         (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
           (let [elm #elm/and [#elm/exists #elm/retrieve{:type "Condition"}
                               #elm/exists #elm/retrieve{:type "Observation"}]
                 ctx {:node node :eval-context "Patient"}
-                expr (c/compile ctx elm)]
+                expr (ctu/compile ctx elm)]
             (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
               count := 2
-              [0 c/form] := '(and (exists (retrieve "Condition"))
-                                  (exists (retrieve "Observation")))
+              [0 c/form] := '(and (exists (retrieve-related "Patient" (context-resource) "Condition"))
+                                  (exists (retrieve-related "Patient" (context-resource) "Observation")))
               [1 count] := 2
               [1 0 ::bloom-filter/patient-count] := 1
               [1 1 ::bloom-filter/patient-count] := 2)))))
@@ -163,23 +163,23 @@
       (with-redefs [ec/get (fn [cache expr]
                              (assert (= ::cache cache))
                              (condp = (c/form expr)
-                               '(exists (retrieve "Observation"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Observation"))
                                (bloom-filter/build-bloom-filter expr 0 ["0" "1"])
-                               '(exists (retrieve "Condition"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Condition"))
                                (bloom-filter/build-bloom-filter expr 0 ["0"])
-                               '(exists (retrieve "Specimen"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Specimen"))
                                nil))]
         (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
           (let [elm #elm/and [#elm/exists #elm/retrieve{:type "Observation"}
                               #elm/and [#elm/exists #elm/retrieve{:type "Condition"}
                                         #elm/exists #elm/retrieve{:type "Specimen"}]]
                 ctx {:node node :eval-context "Patient"}
-                expr (c/compile ctx elm)]
+                expr (ctu/compile ctx elm)]
             (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
               count := 2
-              [0 c/form] := '(and (exists (retrieve "Condition"))
-                                  (exists (retrieve "Observation"))
-                                  (exists (retrieve "Specimen")))
+              [0 c/form] := '(and (exists (retrieve-related "Patient" (context-resource) "Condition"))
+                                  (exists (retrieve-related "Patient" (context-resource) "Observation"))
+                                  (exists (retrieve-related "Patient" (context-resource) "Specimen")))
               [1 count] := 3
               [1 0 ::bloom-filter/patient-count] := 1
               [1 1 ::bloom-filter/patient-count] := 2
@@ -189,13 +189,13 @@
       (with-redefs [ec/get (fn [cache expr]
                              (assert (= ::cache cache))
                              (condp = (c/form expr)
-                               '(exists (retrieve "Observation"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Observation"))
                                nil
-                               '(exists (retrieve "Condition"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Condition"))
                                (bloom-filter/build-bloom-filter expr 0 ["0" "1" "2"])
-                               '(exists (retrieve "Specimen"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Specimen"))
                                (bloom-filter/build-bloom-filter expr 0 ["0" "1"])
-                               '(exists (retrieve "MedicationAdministration"))
+                               '(exists (retrieve-related "Patient" (context-resource) "MedicationAdministration"))
                                (bloom-filter/build-bloom-filter expr 0 ["0"])))]
         (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
           (let [elm #elm/and [#elm/and [#elm/exists #elm/retrieve{:type "MedicationAdministration"}
@@ -203,13 +203,13 @@
                               #elm/and [#elm/exists #elm/retrieve{:type "Condition"}
                                         #elm/exists #elm/retrieve{:type "Observation"}]]
                 ctx {:node node :eval-context "Patient"}
-                expr (c/compile ctx elm)]
+                expr (ctu/compile ctx elm)]
             (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
               count := 2
-              [0 c/form] := '(and (exists (retrieve "MedicationAdministration"))
-                                  (exists (retrieve "Specimen"))
-                                  (exists (retrieve "Condition"))
-                                  (exists (retrieve "Observation")))
+              [0 c/form] := '(and (exists (retrieve-related "Patient" (context-resource) "MedicationAdministration"))
+                                  (exists (retrieve-related "Patient" (context-resource) "Specimen"))
+                                  (exists (retrieve-related "Patient" (context-resource) "Condition"))
+                                  (exists (retrieve-related "Patient" (context-resource) "Observation")))
               [1 count] := 4
               [1 0 ::bloom-filter/patient-count] := 1
               [1 1 ::bloom-filter/patient-count] := 2
@@ -220,15 +220,15 @@
       (with-redefs [ec/get (fn [cache expr]
                              (assert (= ::cache cache))
                              (condp = (c/form expr)
-                               '(exists (retrieve "Observation"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Observation"))
                                nil
-                               '(exists (retrieve "Condition"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Condition"))
                                (bloom-filter/build-bloom-filter expr 0 ["0" "1" "2"])
-                               '(exists (retrieve "Specimen"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Specimen"))
                                (bloom-filter/build-bloom-filter expr 0 ["0" "1"])
-                               '(exists (retrieve "MedicationAdministration"))
+                               '(exists (retrieve-related "Patient" (context-resource) "MedicationAdministration"))
                                (bloom-filter/build-bloom-filter expr 0 ["0"])
-                               '(exists (retrieve "Procedure"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Procedure"))
                                nil))]
         (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
           (let [elm #elm/and [#elm/and [#elm/exists #elm/retrieve{:type "MedicationAdministration"}
@@ -237,14 +237,14 @@
                               #elm/and [#elm/exists #elm/retrieve{:type "Condition"}
                                         #elm/exists #elm/retrieve{:type "Observation"}]]
                 ctx {:node node :eval-context "Patient"}
-                expr (c/compile ctx elm)]
+                expr (ctu/compile ctx elm)]
             (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
               count := 2
-              [0 c/form] := '(and (exists (retrieve "MedicationAdministration"))
-                                  (exists (retrieve "Specimen"))
-                                  (exists (retrieve "Condition"))
-                                  (exists (retrieve "Procedure"))
-                                  (exists (retrieve "Observation")))
+              [0 c/form] := '(and (exists (retrieve-related "Patient" (context-resource) "MedicationAdministration"))
+                                  (exists (retrieve-related "Patient" (context-resource) "Specimen"))
+                                  (exists (retrieve-related "Patient" (context-resource) "Condition"))
+                                  (exists (retrieve-related "Patient" (context-resource) "Procedure"))
+                                  (exists (retrieve-related "Patient" (context-resource) "Observation")))
               [1 count] := 5
               [1 0 ::bloom-filter/patient-count] := 1
               [1 1 ::bloom-filter/patient-count] := 2
@@ -349,7 +349,7 @@
 ;; is true; otherwise, the result is null.
 (deftest compile-not-test
   (testing "Static"
-    (are [x pred] (pred (c/compile {} (elm/not x)))
+    (are [x pred] (pred (ctu/compile {} (elm/not x)))
       #elm/boolean "true" false?
       #elm/boolean "false" true?))
 
@@ -384,7 +384,7 @@
 ;; prescribe short-circuit evaluation.
 (deftest compile-or-test
   (testing "Static"
-    (are [x y pred] (pred (c/compile {} (elm/or [x y])))
+    (are [x y pred] (pred (ctu/compile {} (elm/or [x y])))
       #elm/boolean "true" #elm/boolean "true" true?
       #elm/boolean "true" #elm/boolean "false" true?
       #elm/boolean "true" {:type "Null"} true?
@@ -428,17 +428,17 @@
       #elm/boolean "false" #elm/boolean "true" true
       #elm/boolean "false" #elm/boolean "false" false
       #elm/boolean "false" {:type "Null"} nil
-      #elm/boolean "false" #elm/parameter-ref "b" '(param-ref "b")
+      #elm/boolean "false" #elm/parameter-ref "b" 'b
 
       {:type "Null"} #elm/boolean "true" true
       {:type "Null"} #elm/boolean "false" nil
       {:type "Null"} {:type "Null"} nil
-      {:type "Null"} #elm/parameter-ref "b" '(or nil (param-ref "b"))
+      {:type "Null"} #elm/parameter-ref "b" '(or nil b)
 
       #elm/parameter-ref "a" #elm/boolean "true" true
-      #elm/parameter-ref "a" #elm/boolean "false" '(param-ref "a")
-      #elm/parameter-ref "a" {:type "Null"} '(or nil (param-ref "a"))
-      #elm/parameter-ref "a" #elm/parameter-ref "b" '(or (param-ref "a") (param-ref "b"))))
+      #elm/parameter-ref "a" #elm/boolean "false" 'a
+      #elm/parameter-ref "a" {:type "Null"} '(or nil a)
+      #elm/parameter-ref "a" #elm/parameter-ref "b" '(or a b)))
 
   (testing "Static"
     (are [x y pred] (pred (core/-static (ctu/dynamic-compile (elm/or [x y]))))
@@ -468,37 +468,37 @@
     (testing "only one bloom filter available"
       (with-redefs [ec/get (fn [cache expr]
                              (assert (= ::cache cache))
-                             (when-not (= '(exists (retrieve "Observation")) (c/form expr))
+                             (when-not (= '(exists (retrieve-related "Patient" (context-resource) "Observation")) (c/form expr))
                                (bloom-filter/build-bloom-filter expr 0 nil)))]
         (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
           (let [elm #elm/or [#elm/exists #elm/retrieve{:type "Observation"}
                              #elm/exists #elm/retrieve{:type "Condition"}]
                 ctx {:node node :eval-context "Patient"}
-                expr (c/compile ctx elm)]
+                expr (ctu/compile ctx elm)]
             (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
               count := 2
               [0] := expr
               [1 count] := 2
               [1 0] := (ba/unavailable "No Bloom filter available.")
-              [1 1 ::bloom-filter/expr-form] := "(exists (retrieve \"Condition\"))")))))
+              [1 1 ::bloom-filter/expr-form] := "(exists (retrieve-related \"Patient\" (context-resource) \"Condition\"))")))))
 
     (testing "both bloom filters available with second having more patients"
       (with-redefs [ec/get (fn [cache expr]
                              (assert (= ::cache cache))
                              (cond
-                               (= (c/form expr) '(exists (retrieve "Observation")))
+                               (= (c/form expr) '(exists (retrieve-related "Patient" (context-resource) "Observation")))
                                (bloom-filter/build-bloom-filter expr 0 ["0"])
-                               (= (c/form expr) '(exists (retrieve "Condition")))
+                               (= (c/form expr) '(exists (retrieve-related "Patient" (context-resource) "Condition")))
                                (bloom-filter/build-bloom-filter expr 0 ["0" "1"])))]
         (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
           (let [elm #elm/or [#elm/exists #elm/retrieve{:type "Observation"}
                              #elm/exists #elm/retrieve{:type "Condition"}]
                 ctx {:node node :eval-context "Patient"}
-                expr (c/compile ctx elm)]
+                expr (ctu/compile ctx elm)]
             (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
               count := 2
-              [0 c/form] := '(or (exists (retrieve "Condition"))
-                                 (exists (retrieve "Observation")))
+              [0 c/form] := '(or (exists (retrieve-related "Patient" (context-resource) "Condition"))
+                                 (exists (retrieve-related "Patient" (context-resource) "Observation")))
               [1 count] := 2
               [1 0 ::bloom-filter/patient-count] := 2
               [1 1 ::bloom-filter/patient-count] := 1)))))
@@ -507,23 +507,23 @@
       (with-redefs [ec/get (fn [cache expr]
                              (assert (= ::cache cache))
                              (condp = (c/form expr)
-                               '(exists (retrieve "Observation"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Observation"))
                                (bloom-filter/build-bloom-filter expr 0 ["0" "1"])
-                               '(exists (retrieve "Condition"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Condition"))
                                (bloom-filter/build-bloom-filter expr 0 ["0"])
-                               '(exists (retrieve "Specimen"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Specimen"))
                                nil))]
         (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
           (let [elm #elm/or [#elm/exists #elm/retrieve{:type "Observation"}
                              #elm/or [#elm/exists #elm/retrieve{:type "Condition"}
                                       #elm/exists #elm/retrieve{:type "Specimen"}]]
                 ctx {:node node :eval-context "Patient"}
-                expr (c/compile ctx elm)]
+                expr (ctu/compile ctx elm)]
             (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
               count := 2
-              [0 c/form] := '(or (exists (retrieve "Specimen"))
-                                 (exists (retrieve "Observation"))
-                                 (exists (retrieve "Condition")))
+              [0 c/form] := '(or (exists (retrieve-related "Patient" (context-resource) "Specimen"))
+                                 (exists (retrieve-related "Patient" (context-resource) "Observation"))
+                                 (exists (retrieve-related "Patient" (context-resource) "Condition")))
               [1 count] := 3
               [1 0 ::bloom-filter/patient-count] := nil
               [1 1 ::bloom-filter/patient-count] := 2
@@ -533,13 +533,13 @@
       (with-redefs [ec/get (fn [cache expr]
                              (assert (= ::cache cache))
                              (condp = (c/form expr)
-                               '(exists (retrieve "Observation"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Observation"))
                                (bloom-filter/build-bloom-filter expr 0 ["0" "1" "2" "3"])
-                               '(exists (retrieve "Condition"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Condition"))
                                (bloom-filter/build-bloom-filter expr 0 ["0" "1" "2"])
-                               '(exists (retrieve "Specimen"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Specimen"))
                                nil
-                               '(exists (retrieve "MedicationAdministration"))
+                               '(exists (retrieve-related "Patient" (context-resource) "MedicationAdministration"))
                                (bloom-filter/build-bloom-filter expr 0 ["0"])))]
         (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
           (let [elm #elm/or [#elm/or [#elm/exists #elm/retrieve{:type "MedicationAdministration"}
@@ -547,13 +547,13 @@
                              #elm/or [#elm/exists #elm/retrieve{:type "Condition"}
                                       #elm/exists #elm/retrieve{:type "Observation"}]]
                 ctx {:node node :eval-context "Patient"}
-                expr (c/compile ctx elm)]
+                expr (ctu/compile ctx elm)]
             (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
               count := 2
-              [0 c/form] := '(or (exists (retrieve "Specimen"))
-                                 (exists (retrieve "Observation"))
-                                 (exists (retrieve "Condition"))
-                                 (exists (retrieve "MedicationAdministration")))
+              [0 c/form] := '(or (exists (retrieve-related "Patient" (context-resource) "Specimen"))
+                                 (exists (retrieve-related "Patient" (context-resource) "Observation"))
+                                 (exists (retrieve-related "Patient" (context-resource) "Condition"))
+                                 (exists (retrieve-related "Patient" (context-resource) "MedicationAdministration")))
               [1 count] := 4
               [1 0 ::bloom-filter/patient-count] := nil
               [1 1 ::bloom-filter/patient-count] := 4
@@ -564,15 +564,15 @@
       (with-redefs [ec/get (fn [cache expr]
                              (assert (= ::cache cache))
                              (condp = (c/form expr)
-                               '(exists (retrieve "Observation"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Observation"))
                                (bloom-filter/build-bloom-filter expr 0 ["0" "1" "2" "3"])
-                               '(exists (retrieve "Condition"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Condition"))
                                (bloom-filter/build-bloom-filter expr 0 ["0" "1" "2"])
-                               '(exists (retrieve "Specimen"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Specimen"))
                                nil
-                               '(exists (retrieve "Procedure"))
+                               '(exists (retrieve-related "Patient" (context-resource) "Procedure"))
                                nil
-                               '(exists (retrieve "MedicationAdministration"))
+                               '(exists (retrieve-related "Patient" (context-resource) "MedicationAdministration"))
                                (bloom-filter/build-bloom-filter expr 0 ["0"])))]
         (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
           (let [elm #elm/or [#elm/or [#elm/exists #elm/retrieve{:type "MedicationAdministration"}
@@ -581,14 +581,14 @@
                                       #elm/or [#elm/exists #elm/retrieve{:type "Observation"}
                                                #elm/exists #elm/retrieve{:type "Procedure"}]]]
                 ctx {:node node :eval-context "Patient"}
-                expr (c/compile ctx elm)]
+                expr (ctu/compile ctx elm)]
             (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
               count := 2
-              [0 c/form] := '(or (exists (retrieve "Specimen"))
-                                 (exists (retrieve "Procedure"))
-                                 (exists (retrieve "Observation"))
-                                 (exists (retrieve "Condition"))
-                                 (exists (retrieve "MedicationAdministration")))
+              [0 c/form] := '(or (exists (retrieve-related "Patient" (context-resource) "Specimen"))
+                                 (exists (retrieve-related "Patient" (context-resource) "Procedure"))
+                                 (exists (retrieve-related "Patient" (context-resource) "Observation"))
+                                 (exists (retrieve-related "Patient" (context-resource) "Condition"))
+                                 (exists (retrieve-related "Patient" (context-resource) "MedicationAdministration")))
               [1 count] := 5
               [1 0 ::bloom-filter/patient-count] := nil
               [1 1 ::bloom-filter/patient-count] := nil
@@ -597,8 +597,6 @@
               [1 4 ::bloom-filter/patient-count] := 1))))))
 
   (ctu/testing-binary-resolve-refs elm/or)
-
-  (ctu/testing-binary-resolve-params elm/or)
 
   (ctu/testing-binary-optimize elm/or)
 
@@ -696,7 +694,7 @@
 ;; null.
 (deftest compile-xor-test
   (testing "Static"
-    (are [x y pred] (pred (c/compile {} (elm/xor [x y])))
+    (are [x y pred] (pred (ctu/compile {} (elm/xor [x y])))
       #elm/boolean "true" #elm/boolean "true" false?
       #elm/boolean "true" #elm/boolean "false" true?
       #elm/boolean "true" {:type "Null"} nil?
@@ -740,22 +738,22 @@
       #elm/boolean "true" #elm/boolean "true" false
       #elm/boolean "true" #elm/boolean "false" true
       #elm/boolean "true" {:type "Null"} nil
-      #elm/boolean "true" #elm/parameter-ref "b" '(not (param-ref "b"))
+      #elm/boolean "true" #elm/parameter-ref "b" '(not b)
 
       #elm/boolean "false" #elm/boolean "true" true
       #elm/boolean "false" #elm/boolean "false" false
       #elm/boolean "false" {:type "Null"} nil
-      #elm/boolean "false" #elm/parameter-ref "b" '(param-ref "b")
+      #elm/boolean "false" #elm/parameter-ref "b" 'b
 
       {:type "Null"} #elm/boolean "true" nil
       {:type "Null"} #elm/boolean "false" nil
       {:type "Null"} {:type "Null"} nil
       {:type "Null"} #elm/parameter-ref "b" nil
 
-      #elm/parameter-ref "a" #elm/boolean "true" '(not (param-ref "a"))
-      #elm/parameter-ref "a" #elm/boolean "false" '(param-ref "a")
+      #elm/parameter-ref "a" #elm/boolean "true" '(not a)
+      #elm/parameter-ref "a" #elm/boolean "false" 'a
       #elm/parameter-ref "a" {:type "Null"} nil
-      #elm/parameter-ref "a" #elm/parameter-ref "b" '(xor (param-ref "a") (param-ref "b"))))
+      #elm/parameter-ref "a" #elm/parameter-ref "b" '(xor a b)))
 
   (testing "Static"
     (are [x y pred] (pred (core/-static (ctu/dynamic-compile (elm/xor [x y]))))

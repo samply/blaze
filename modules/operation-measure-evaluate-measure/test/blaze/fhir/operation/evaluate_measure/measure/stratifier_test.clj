@@ -28,10 +28,11 @@
 
 (defn- compile-library
   [{:blaze.db/keys [node] ::ts/keys [local] :blaze/keys [value-set-expander]} cql]
-  (when-ok [library (cql-translator/translate cql)]
+  (when-ok [library (cql-translator/translate cql)
+            parsed-library (library/parse-library library)]
     (library/compile-library {:node node :terminology-service local
                               :value-set-expander value-set-expander}
-                             library {})))
+                             parsed-library {})))
 
 (def empty-library
   "library Retrieve

@@ -8,7 +8,6 @@
    '-attach-cache 2
    '-patient-count 1
    '-resolve-refs 2
-   '-resolve-params 2
    '-optimize 2
    '-eval 4})
 

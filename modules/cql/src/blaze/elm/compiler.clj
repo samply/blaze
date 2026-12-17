@@ -1,6 +1,6 @@
 (ns blaze.elm.compiler
-  "Compiles ELM expressions to expressions defined by the `Expression`
-  protocol in this namespace.
+  "Parses ELM expressions into forms and compiles forms into expressions
+  defined by the `Expression` protocol of `blaze.elm.compiler.core`.
 
   Section numbers are according to
   https://cql.hl7.org/04-logicalspecification.html.
@@ -11,6 +11,7 @@
     zone of the :now timestamp in the evaluation context."
   (:refer-clojure :exclude [compile])
   (:require
+   [blaze.anomaly :as ba]
    [blaze.elm.boolean]
    [blaze.elm.compiler.aggregate-operators]
    [blaze.elm.compiler.clinical-operators]
@@ -25,6 +26,7 @@
    [blaze.elm.compiler.logical-operators]
    [blaze.elm.compiler.nullological-operators]
    [blaze.elm.compiler.parameters]
+   [blaze.elm.compiler.queries]
    [blaze.elm.compiler.reusing-logic]
    [blaze.elm.compiler.simple-values]
    [blaze.elm.compiler.string-operators]
@@ -35,12 +37,31 @@
    [blaze.elm.spec]
    [blaze.elm.tuple]))
 
-(defn compile
-  "Compiles `expression` in `context`.
+(defn parse
+  "Parses the ELM `expression` in `context` into a form.
 
-  Use `compile-library` to compile a whole library."
+  The context holds the normalized ELM `:library` and the `:eval-context` of
+  the expression definition the expression belongs to. Parsing is pure. It
+  resolves the names of the library but does no I/O.
+
+  Returns an anomaly on errors.
+
+  Use `blaze.elm.compiler.library/parse-library` to parse a whole library."
   [context expression]
-  (core/compile* context expression))
+  (ba/try-anomaly (core/parse* context expression)))
+
+(defn compile
+  "Compiles `form` in `context` into an expression.
+
+  The context holds the database `:node`, the `:eval-context` and the
+  `:terminology-service` and `:value-set-expander` if `form` holds value sets
+  or code systems.
+
+  Returns an anomaly on errors.
+
+  Use `blaze.elm.compiler.library/compile-library` to compile a whole library."
+  [context form]
+  (ba/try-anomaly (core/compile* context form)))
 
 (defn attach-cache
   "Attaches expression `cache` to `expression` returning a tuple of expression
@@ -57,17 +78,14 @@
   [expression expression-defs]
   (core/-resolve-refs expression expression-defs))
 
-(defn resolve-params
-  "Resolves `parameters` in `expression`."
-  [expression parameters]
-  (core/-resolve-params expression parameters))
-
 (defn optimize
   "Carries out various optimizations on `expression` using `db`."
   [expression db]
   (core/-optimize expression db))
 
-(defn form [expression]
+(defn form
+  "Returns the form of `expression`."
+  [expression]
   (core/-form expression))
 
 (defn display-form

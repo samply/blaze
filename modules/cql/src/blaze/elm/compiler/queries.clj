@@ -5,7 +5,7 @@
   https://cql.hl7.org/04-logicalspecification.html."
   (:refer-clojure :exclude [comparator sort-by str])
   (:require
-   [blaze.anomaly :refer [if-ok]]
+   [blaze.anomaly :as ba :refer [if-ok throw-anom]]
    [blaze.coll.core :as coll]
    [blaze.db.api :as d]
    [blaze.elm.compiler.core :as core]
@@ -25,7 +25,6 @@
   (-create [_ context resource scope]
     "Creates a xform which filters and/or shapes query sources.")
   (-resolve-refs [_ expression-defs])
-  (-resolve-params [_ parameters])
   (-form [_]))
 
 (defn- where-xform-factory [alias expr]
@@ -34,10 +33,8 @@
       (filter #(core/-eval expr context resource (assoc scope alias %))))
     (-resolve-refs [_ expression-defs]
       (where-xform-factory alias (core/-resolve-refs expr expression-defs)))
-    (-resolve-params [_ parameters]
-      (where-xform-factory alias (core/-resolve-params expr parameters)))
     (-form [_]
-      `(~'filter (~'fn [~(symbol alias)] ~(core/-form expr))))))
+      `(~'filter (~'fn [~(core/identifier-form alias)] ~(core/-form expr))))))
 
 (defn- where-search-param-xform-factory [matcher]
   (reify XformFactory
@@ -46,19 +43,19 @@
       (comp (map cr/handle)
             (d/matcher-transducer db matcher)
             (cr/resource-mapper db)))
+    (-resolve-refs [this _]
+      this)
     (-form [_]
       `(~'matcher ~(d/matcher-clauses matcher)))))
 
-(defn- return-xform-factory* [alias expr]
+(defn- return-xform-factory [alias expr]
   (reify XformFactory
     (-create [_ context resource scope]
       (map #(core/-eval expr context resource (assoc scope alias %))))
     (-resolve-refs [_ expression-defs]
-      (return-xform-factory* alias (core/-resolve-refs expr expression-defs)))
-    (-resolve-params [_ parameters]
-      (return-xform-factory* alias (core/-resolve-params expr parameters)))
+      (return-xform-factory alias (core/-resolve-refs expr expression-defs)))
     (-form [_]
-      `(~'map (~'fn [~(symbol alias)] ~(core/-form expr))))))
+      `(~'map (~'fn [~(core/identifier-form alias)] ~(core/-form expr))))))
 
 (defn- distinct-xform-factory []
   (reify XformFactory
@@ -66,29 +63,8 @@
       (distinct))
     (-resolve-refs [this _]
       this)
-    (-resolve-params [this _]
-      this)
     (-form [_]
       'distinct)))
-
-(defn- composed-distinct-xform-factory [xform-factory]
-  (reify XformFactory
-    (-create [_ context resource scope]
-      (comp
-       (-create xform-factory context resource scope)
-       (distinct)))
-    (-resolve-refs [_ expression-defs]
-      (composed-distinct-xform-factory (-resolve-refs xform-factory expression-defs)))
-    (-resolve-params [_ parameters]
-      (composed-distinct-xform-factory (-resolve-params xform-factory parameters)))
-    (-form [_]
-      `(~'comp ~(-form xform-factory) ~'distinct))))
-
-(defn- return-xform-factory [alias distinct expr]
-  (if distinct
-    (-> (return-xform-factory* alias expr)
-        (composed-distinct-xform-factory))
-    (return-xform-factory* alias expr)))
 
 (defn- composed-xform-factory [factories]
   (reify XformFactory
@@ -96,42 +72,28 @@
       (transduce (map #(-create % context resource scope)) comp factories))
     (-resolve-refs [_ expression-defs]
       (composed-xform-factory (mapv #(-resolve-refs % expression-defs) factories)))
-    (-resolve-params [_ parameters]
-      (composed-xform-factory (mapv #(-resolve-params % parameters) factories)))
     (-form [_]
       `(~'comp ~@(map -form factories)))))
 
-(defn- xform-factory
-  ([relationship-xform-factories where-xform-factory]
-   (if (some? where-xform-factory)
-     (if (seq relationship-xform-factories)
-       (composed-xform-factory
-        (into [where-xform-factory] relationship-xform-factories))
-       where-xform-factory)
-     (cond
-       (< 1 (count relationship-xform-factories))
-       (composed-xform-factory relationship-xform-factories)
-       (seq relationship-xform-factories)
-       (first relationship-xform-factories))))
-  ([relationship-xform-factories where-xform-factory return-xform-factory]
-   (if (some? where-xform-factory)
-     (if (seq relationship-xform-factories)
-       (composed-xform-factory
-        (conj
-         (into [where-xform-factory] relationship-xform-factories)
-         return-xform-factory))
-       (composed-xform-factory [where-xform-factory return-xform-factory]))
-     (if (seq relationship-xform-factories)
-       (composed-xform-factory (conj relationship-xform-factories return-xform-factory))
-       return-xform-factory))))
+(defn- retrieve-data-type
+  "Returns the data type of the `source` form, if it is a retrieve without
+  clauses of the Unfiltered or Patient context, or nil otherwise."
+  [source]
+  (when (seq? source)
+    (let [[name & args] source]
+      (condp = name
+        'retrieve
+        (when (= 1 (count args))
+          (first args))
+        'retrieve-related
+        (when (and (= ["Patient" '(context-resource)] (take 2 args))
+                   (= 3 (count args)))
+          (nth args 2))
+        nil))))
 
-(defn- medication-source-type [[name & args]]
-  (when (and (= 'retrieve name)
-             (= 1 (count args))
-             (#{"MedicationAdministration"
-                "MedicationStatement"}
-              (first args)))
-    (first args)))
+(defn- medication-source-type [source]
+  (#{"MedicationAdministration" "MedicationStatement"}
+   (retrieve-data-type source)))
 
 (defn- contains-medication-refs [scope lhs rhs]
   (when (and (every? string? lhs)
@@ -146,17 +108,14 @@
   (when (= 'filter name)
     (filter-medication-refs arg)))
 
-(defn- compile-medication-matcher [db source-type medication-refs]
-  (d/compile-type-matcher db source-type [(into ["medication"] medication-refs)]))
+(defn- compile-medication-matcher [node-or-db source-type medication-refs]
+  (d/compile-type-matcher node-or-db source-type [(into ["medication"] medication-refs)]))
 
 (defn- eduction-expr [xform-factory source]
   (reify-expr core/Expression
     (-resolve-refs [_ expression-defs]
       (eduction-expr (-resolve-refs xform-factory expression-defs)
                      (core/-resolve-refs source expression-defs)))
-    (-resolve-params [_ parameters]
-      (eduction-expr (-resolve-params xform-factory parameters)
-                     (core/-resolve-params source parameters)))
     (-optimize [expr db]
       (let [source (core/-optimize source db)]
         (if (= [] source)
@@ -184,9 +143,6 @@
     (-resolve-refs [_ expression-defs]
       (into-vector-expr (-resolve-refs xform-factory expression-defs)
                         (core/-resolve-refs source expression-defs)))
-    (-resolve-params [_ parameters]
-      (into-vector-expr (-resolve-params xform-factory parameters)
-                        (core/-resolve-params source parameters)))
     (-eval [_ context resource scope]
       (into
        []
@@ -225,21 +181,19 @@
 (defn sort-by [f direction coll]
   (clojure.core/sort-by f (comparator direction) coll))
 
-(defn sort-by-item-form [sort-by-item]
-  (if-let [expr (:expression sort-by-item)]
-    [(symbol (:direction sort-by-item)) (core/-form expr)]
-    (symbol (:direction sort-by-item))))
+(defn- sort-by-item-form [{:keys [direction expression]}]
+  (if expression
+    [(symbol direction) (core/-form expression)]
+    (symbol direction)))
 
 (defn- xform-sort-expr [xform-factory source sort-by-item]
   (reify-expr core/Expression
     (-resolve-refs [_ expression-defs]
       (xform-sort-expr (-resolve-refs xform-factory expression-defs)
                        (core/-resolve-refs source expression-defs)
-                       (update sort-by-item :expression core/-resolve-refs expression-defs)))
-    (-resolve-params [_ parameters]
-      (xform-sort-expr (-resolve-params xform-factory parameters)
-                       (core/-resolve-params source parameters)
-                       (update sort-by-item :expression core/-resolve-params parameters)))
+                       (cond-> sort-by-item
+                         (:expression sort-by-item)
+                         (update :expression core/-resolve-refs expression-defs))))
     (-eval [_ context resource scope]
      ;; TODO: build a comparator of all sort by items
       (->> (into
@@ -256,20 +210,42 @@
       `(~'sorted-vector-query ~(-form xform-factory) ~(core/-form source)
                               ~(sort-by-item-form sort-by-item)))))
 
-(declare compile-relationship-clause)
-
 ;; 10.1. Query
-(defmulti compile-sort-by-item (fn [_ {:keys [type]}] type))
+(defn- fn-form
+  "Returns the form of an anonymous function of the identifier with `name`
+  returning `body`."
+  [name body]
+  (list 'fn [(core/identifier-form name)] body))
 
-(defmethod compile-sort-by-item "ByExpression"
-  [context sort-by-item]
-  (update sort-by-item :expression #(core/compile* context %)))
+(defn- parse-relationship-clause
+  "We use the terms `lhs` and `rhs` for left-hand-side and right-hand-side of
+  the semi-join here."
+  {:arglists '([context lhs-alias clause])}
+  [context lhs-alias {:keys [type] rhs-alias :alias rhs :expression such-that :suchThat}]
+  (list 'filter
+        (fn-form lhs-alias
+                 (list (if (= "With" type) 'exists 'not-exists)
+                       (fn-form rhs-alias (core/parse* context such-that))
+                       (core/parse* context rhs)))))
 
-(defmethod compile-sort-by-item :default
-  [_ sort-by-item]
-  sort-by-item)
+(defn- parse-sort-by-item [context {:keys [direction expression]}]
+  (if expression
+    [(symbol direction) (core/parse* context expression)]
+    (symbol direction)))
 
-(defmethod core/compile* :elm.compiler.type/query
+(defn- xform-form
+  "Returns the transducer form of the `factory-forms` of the where clause, the
+  relationships and the return clause, or nil if there is none."
+  [factory-forms]
+  (case (count factory-forms)
+    0 nil
+    1 (first factory-forms)
+    (apply list 'comp factory-forms)))
+
+(defn- unsupported-sources-anom [sources]
+  (ba/unsupported (str "Unsupported number of " (count sources) " sources in query.")))
+
+(defmethod core/parse* :elm.compiler.type/query
   [{:keys [optimizations] :as context}
    {sources :source
     relationships :relationship
@@ -279,46 +255,41 @@
   (if (= 1 (count sources))
     (let [{:keys [expression alias]} (first sources)
           context (dissoc context :optimizations)
-          source (core/compile* context expression)
-          relationship-xform-factories (mapv #(compile-relationship-clause context alias %) relationships)
-          where-xform-factory (some->> where (core/compile* context) (where-xform-factory alias))
+          source (core/parse* context expression)
+          relationships (mapv (partial parse-relationship-clause context alias) relationships)
+          where (some->> where (core/parse* context) (fn-form alias) (list 'filter))
           distinct (if (contains? optimizations :non-distinct) false distinct)
-          return-xform-factory (or (some->> return (core/compile* context) (return-xform-factory alias distinct))
-                                   (when distinct (distinct-xform-factory)))
-          xform-factory (if return-xform-factory
-                          (xform-factory relationship-xform-factories where-xform-factory return-xform-factory)
-                          (xform-factory relationship-xform-factories where-xform-factory))
-          sort-by-items (mapv #(compile-sort-by-item context %) sort-by-items)]
+          return (some->> return (core/parse* context) (fn-form alias) (list 'map))
+          return (cond
+                   (and return distinct) (list 'comp return 'distinct)
+                   return return
+                   distinct 'distinct)
+          xform (xform-form (cond-> (cond-> [] where (conj where))
+                              true (into relationships)
+                              return (conj return)))]
       (if (empty? sort-by-items)
-        (if xform-factory
-          (if (contains? optimizations :first)
-            (eduction-expr xform-factory source)
-            (into-vector-expr xform-factory source))
+        (if xform
+          (list (if (contains? optimizations :first) 'eduction-query 'vector-query)
+                xform source)
           source)
-        (xform-sort-expr (or xform-factory (distinct-xform-factory)) source (first sort-by-items))))
-    (throw (Exception. (str "Unsupported number of " (count sources) " sources in query.")))))
+        (list 'sorted-vector-query (or xform 'distinct) source
+              (parse-sort-by-item context (first sort-by-items)))))
+    (throw-anom (unsupported-sources-anom sources))))
 
-;; 10.3. AliasRef
-(defmethod core/compile* :elm.compiler.type/alias-ref
-  [_ {:keys [name]}]
-  (reify-expr core/Expression
-    (-eval [_ _ _ scopes]
-      (get scopes name))
-    (-form [_]
-      `(~'alias-ref ~(symbol name)))))
+(defn- invalid-xform-anom [form]
+  (ba/incorrect (format "Invalid transducer form `%s` in query." (pr-str form))
+                :form form))
 
-;; 10.7 IdentifierRef
-(defmethod core/compile* :elm.compiler.type/identifier-ref
-  [_ {:keys [name]}]
-  (let [key (keyword name)]
-    (reify-expr core/Expression
-      (-eval [_ _ _ value]
-        (p/get value key))
-      (-form [_]
-        `(~key ~'default)))))
+(defn- fn-form-parts
+  "Returns the name of the identifier and the body of the anonymous function
+  `form` of one identifier."
+  [form]
+  (if (and (seq? form) (= 'fn (first form)) (vector? (second form))
+           (= 1 (count (second form))) (= 3 (count form)))
+    (let [[_ [binding-form] body] form]
+      [(core/identifier-name binding-form) body])
+    (throw-anom (invalid-xform-anom form))))
 
-;; 10.14. With
-;; 10.15. Without
 (defn- relationship-clause-xform-factory [lhs-alias rhs-alias rhs such-that exists-fn form-sym]
   (reify XformFactory
     (-create [_ context resource scope]
@@ -332,27 +303,112 @@
       (relationship-clause-xform-factory
        lhs-alias rhs-alias (core/-resolve-refs rhs expression-defs)
        (core/-resolve-refs such-that expression-defs) exists-fn form-sym))
-    (-resolve-params [_ parameters]
-      (relationship-clause-xform-factory
-       lhs-alias rhs-alias (core/-resolve-params rhs parameters)
-       (core/-resolve-params such-that parameters) exists-fn form-sym))
     (-form [_]
       `(~'filter
-        (~'fn [~(symbol lhs-alias)]
+        (~'fn [~(core/identifier-form lhs-alias)]
               (~form-sym
-               (~'fn [~(symbol rhs-alias)]
+               (~'fn [~(core/identifier-form rhs-alias)]
                      ~(core/-form such-that))
                ~(core/-form rhs)))))))
 
-(defn compile-relationship-clause
-  "We use the terms `lhs` and `rhs` for left-hand-side and right-hand-side of
-  the semi-join here.
+(defn- relationship-clause
+  "Returns the head, the function and the right-hand-side of `body` of a filter
+  transducer, if `body` is the semi-join of a relationship clause, like
+  `(exists (fn [R] such-that) rhs)`."
+  [body]
+  (when (and (seq? body) (#{'exists 'not-exists} (first body)) (= 3 (count body))
+             (seq? (second body)) (= 'fn (first (second body))))
+    body))
 
-  Returns an XformFactory."
-  {:arglists '([context lhs-alias clause])}
-  [context lhs-alias {:keys [type] rhs-alias :alias rhs :expression such-that :suchThat}]
-  (let [rhs (core/compile* context rhs)
-        such-that (core/compile* context such-that)
-        exists-fn (if (= "With" type) coll/some (comp not coll/some))
-        form-sym (if (= "With" type) 'exists 'not-exists)]
-    (relationship-clause-xform-factory lhs-alias rhs-alias rhs such-that exists-fn form-sym)))
+(defn- compile-filter-xform [context function]
+  (let [[lhs-alias body] (fn-form-parts function)]
+    (if-let [[form-sym rhs-fn rhs] (relationship-clause body)]
+      (let [[rhs-alias such-that] (fn-form-parts rhs-fn)]
+        (relationship-clause-xform-factory
+         lhs-alias rhs-alias (core/compile* context rhs)
+         (core/compile* context such-that)
+         (if (= 'exists form-sym) coll/some (comp not coll/some))
+         form-sym))
+      (where-xform-factory lhs-alias (core/compile* context body)))))
+
+(defn- compile-map-xform [context function]
+  (let [[alias body] (fn-form-parts function)]
+    (return-xform-factory alias (core/compile* context body))))
+
+(defn- source-data-type
+  "Returns the data type of the retrieve `source` form of a query with a
+  matcher."
+  [source]
+  (or (retrieve-data-type source)
+      (throw-anom (ba/incorrect (format "Invalid source `%s` of a query with a matcher." (pr-str source))
+                                :form source))))
+
+(defn- compile-matcher-xform [{:keys [node]} source clauses]
+  (where-search-param-xform-factory
+   (ba/throw-when (d/compile-type-matcher node (source-data-type source) clauses))))
+
+(defn- compile-xform-factory
+  "Compiles the transducer `form` of a query with the `source` form."
+  [context source form]
+  (if (= 'distinct form)
+    (distinct-xform-factory)
+    (if (seq? form)
+      (let [[head & args] form]
+        (condp = head
+          'comp (composed-xform-factory (mapv (partial compile-xform-factory context source) args))
+          'filter (compile-filter-xform context (first args))
+          'map (compile-map-xform context (first args))
+          'matcher (compile-matcher-xform context source (first args))
+          (throw-anom (invalid-xform-anom form))))
+      (throw-anom (invalid-xform-anom form)))))
+
+(defmethod core/compile-op 'eduction-query
+  [context form]
+  (let [[xform source] (core/operands form 2)]
+    (eduction-expr (compile-xform-factory context source xform)
+                   (core/compile* context source))))
+
+(defmethod core/compile-op 'vector-query
+  [context form]
+  (let [[xform source] (core/operands form 2)]
+    (into-vector-expr (compile-xform-factory context source xform)
+                      (core/compile* context source))))
+
+(defn- compile-sort-by-item [context form]
+  (if (vector? form)
+    (let [[direction expression] form]
+      {:direction (name direction) :expression (core/compile* context expression)})
+    {:direction (name form)}))
+
+(defmethod core/compile-op 'sorted-vector-query
+  [context form]
+  (let [[xform source sort-by-item] (core/operands form 3)]
+    (xform-sort-expr (compile-xform-factory context source xform)
+                     (core/compile* context source)
+                     (compile-sort-by-item context sort-by-item))))
+
+;; 10.3. AliasRef
+(defn- identifier-ref-expr [name]
+  (reify-expr core/Expression
+    (-eval [_ _ _ scope]
+      (get scope name))
+    (-form [_]
+      (core/identifier-ref-form name))))
+
+(defmethod core/parse* :elm.compiler.type/alias-ref
+  [_ {:keys [name]}]
+  (core/identifier-ref-form name))
+
+(defmethod core/compile* ::core/identifier
+  [_ form]
+  (identifier-ref-expr (name form)))
+
+(defmethod core/compile-op 'ref
+  [_ form]
+  (let [[name] (core/operands form 1)]
+    (identifier-ref-expr name)))
+
+;; 10.7 IdentifierRef
+(defmethod core/parse* :elm.compiler.type/identifier-ref
+  [_ {:keys [name]}]
+  (list (keyword name) (list 'current)))

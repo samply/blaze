@@ -9,7 +9,9 @@
   (:refer-clojure :exclude [abs get]))
 
 (defprotocol StructuredType
-  (get [x key]))
+  (get [x key]
+    "Returns the value of the element `key` of `x`, or nil if `x` is a scalar
+    value without elements, like a string."))
 
 ;; 12. Comparison Operators
 

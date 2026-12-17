@@ -47,8 +47,14 @@
 ;; result is null. If the argument is not of the specified type and the strict
 ;; attribute is true an exception is thrown.
 (deftest compile-as-test
+  (testing "Null is null for every type, also for unsupported types"
+    (are [type] (nil? (ctu/compile {} (elm/as [type {:type "Null"}])))
+      "{urn:hl7-org:elm-types:r1}String"
+      "{urn:hl7-org:elm-types:r1}Any"
+      "{foo}Bar"))
+
   (testing "FHIR types"
-    (are [elm resource res] (= res (core/-eval (c/compile {} elm) {} nil {"R" resource}))
+    (are [elm resource res] (= res (core/-eval (ctu/compile {} elm) {} nil {"R" resource}))
       #elm/as ["{http://hl7.org/fhir}boolean"
                #elm/scope-property ["R" "deceased"]]
       {:fhir/type :fhir/Patient :id "0" :deceased #fhir/boolean true}
@@ -90,7 +96,7 @@
       nil))
 
   (testing "ELM types"
-    (are [elm res] (= res (core/-eval (c/compile {} elm) {} nil nil))
+    (are [elm res] (= res (core/-eval (ctu/compile {} elm) {} nil nil))
       #elm/as ["{urn:hl7-org:elm-types:r1}Boolean" #elm/boolean "true"]
       true
 
@@ -119,18 +125,14 @@
             expr-def {:type "ExpressionDef" :name "x" :expression "y"
                       :context "Patient"}
             ctx {:library {:statements {:def [expr-def]}}}
-            expr (c/resolve-refs (c/compile ctx elm) {"x" expr-def})]
-        (has-form expr '(as elm/integer "y"))))
-
-    (testing "resolve parameters"
-      (let [expr (c/resolve-params expr {"x" "y"})]
+            expr (c/resolve-refs (ctu/compile ctx elm) {"x" expr-def})]
         (has-form expr '(as elm/integer "y")))))
 
   (ctu/testing-equals-hash-code #elm/as["{urn:hl7-org:elm-types:r1}Integer"
                                         #elm/parameter-ref "x"])
 
   (testing "form"
-    (are [elm form] (= form (c/form (c/compile {} elm)))
+    (are [elm form] (= form (c/form (ctu/compile {} elm)))
       #elm/as ["{urn:hl7-org:elm-types:r1}Integer" {:type "Null"}]
       nil
 
@@ -214,7 +216,7 @@
 ;; If the source is null, the result is null.
 (deftest compile-children-test
   (testing "Code"
-    (are [elm res] (= res (core/-eval (c/compile {} #elm/children elm)
+    (are [elm res] (= res (core/-eval (ctu/compile {} #elm/children elm)
                                       {:now ctu/now} nil nil))
       (ctu/code "system-134534" "code-134551")
       ["code-134551" nil "system-134534" nil]))
@@ -273,10 +275,10 @@
 ;;
 ;; If either argument is null, the result is null.
 (deftest compile-convert-quantity-test
-  (are [argument unit res] (p/equal res (core/-eval (c/compile {} (elm/convert-quantity [argument unit])) {} nil nil))
+  (are [argument unit res] (p/equal res (core/-eval (ctu/compile {} (elm/convert-quantity [argument unit])) {} nil nil))
     #elm/quantity [5 "mg"] #elm/string "g" (quantity 0.005M "g"))
 
-  (are [argument unit] (nil? (core/-eval (c/compile {} (elm/convert-quantity [argument unit])) {} nil nil))
+  (are [argument unit] (nil? (core/-eval (ctu/compile {} (elm/convert-quantity [argument unit])) {} nil nil))
     #elm/quantity [5 "mg"] #elm/string "m")
 
   (ctu/testing-binary-null elm/convert-quantity #elm/quantity [5 "mg"] #elm/string "m")
@@ -871,7 +873,7 @@
       [[1M "m"] [1M "m"]]))
 
   (testing "Tuple"
-    (are [x] (false? (c/compile {} (elm/converts-to-string (elm/tuple x))))
+    (are [x] (false? (ctu/compile {} (elm/converts-to-string (elm/tuple x))))
       {"foo" #elm/integer "1"}))
 
   (testing "Dynamic"
@@ -965,7 +967,7 @@
 ;; If the source is null, the result is null.
 (deftest compile-to-descendents-test
   (testing "Code"
-    (are [x res] (= res (c/compile {} (elm/descendents x)))
+    (are [x res] (= res (ctu/compile {} (elm/descendents x)))
       (ctu/code "system-134534" "code-134551")
       ["code-134551" nil "system-134534" nil]))
 
@@ -988,7 +990,7 @@
 ;; otherwise, the result is false.
 (deftest compile-is-test
   (testing "FHIR types"
-    (are [elm resource] (true? (core/-eval (c/compile {} elm) {} nil {"R" resource}))
+    (are [elm resource] (true? (core/-eval (ctu/compile {} elm) {} nil {"R" resource}))
       #elm/is ["{http://hl7.org/fhir}boolean"
                #elm/scope-property ["R" "deceased"]]
       {:fhir/type :fhir/Patient :id "0" :deceased #fhir/boolean true}
@@ -1017,7 +1019,7 @@
                #elm/scope-property ["R" "value"]]
       {:fhir/type :fhir/Observation :value #fhir/dateTime #system/date-time "2019-09-04"})
 
-    (are [elm resource] (false? (core/-eval (c/compile {} elm) {} nil {"R" resource}))
+    (are [elm resource] (false? (core/-eval (ctu/compile {} elm) {} nil {"R" resource}))
       #elm/is ["{http://hl7.org/fhir}boolean"
                #elm/scope-property ["R" "deceased"]]
       {:fhir/type :fhir/Patient :id "0" :deceased #fhir/string "foo"}
@@ -1051,7 +1053,7 @@
       {:fhir/type :fhir/Observation :value #fhir/dateTime #system/date-time "2019-09-04"}))
 
   (testing "ELM types"
-    (are [elm] (true? (core/-eval (c/compile {} elm) {} nil nil))
+    (are [elm] (true? (core/-eval (ctu/compile {} elm) {} nil nil))
       #elm/is ["{urn:hl7-org:elm-types:r1}Boolean" #elm/boolean "true"]
 
       #elm/is ["{urn:hl7-org:elm-types:r1}Integer" #elm/integer "1"]
@@ -1068,7 +1070,7 @@
 
       #elm/is ["{urn:hl7-org:elm-types:r1}DateTime" #elm/date-time"2019-09-04"])
 
-    (are [elm] (false? (core/-eval (c/compile {} elm) {} nil nil))
+    (are [elm] (false? (core/-eval (ctu/compile {} elm) {} nil nil))
       #elm/is ["{urn:hl7-org:elm-types:r1}Boolean" #elm/integer "1"]
       #elm/is ["{urn:hl7-org:elm-types:r1}Boolean" {:type "Null"}]
 
@@ -1094,7 +1096,7 @@
       #elm/is ["{urn:hl7-org:elm-types:r1}DateTime" {:type "Null"}]))
 
   (testing "list types"
-    (are [elm res] (= res (core/-eval (c/compile {} elm) {} nil nil))
+    (are [elm res] (= res (core/-eval (ctu/compile {} elm) {} nil nil))
       {:type "Is"
        :isTypeSpecifier
        {:type "ListTypeSpecifier"
@@ -1114,20 +1116,20 @@
       false))
 
   (testing "unsupported ELM type"
-    (given (ba/try-anomaly (c/compile {} #elm/is ["{urn:hl7-org:elm-types:r1}Time" #elm/integer "1"]))
+    (given (ba/try-anomaly (ctu/compile {} #elm/is ["{urn:hl7-org:elm-types:r1}Time" #elm/integer "1"]))
       ::anom/category := ::anom/unsupported
       ::anom/message := "Unsupported ELM type `Time` in Is expression."
       :type-name := "Time"))
 
   (testing "unsupported type namespace"
-    (given (ba/try-anomaly (c/compile {} #elm/is ["{foo}Bar" #elm/integer "1"]))
+    (given (ba/try-anomaly (ctu/compile {} #elm/is ["{foo}Bar" #elm/integer "1"]))
       ::anom/category := ::anom/unsupported
       ::anom/message := "Unsupported type namespace `foo` in Is expression."
       :type-ns := "foo"))
 
   (testing "unsupported type specifier"
     (given (ba/try-anomaly
-            (c/compile
+            (ctu/compile
              {}
              {:type "Is"
               :isTypeSpecifier
@@ -1157,18 +1159,14 @@
             expr-def {:type "ExpressionDef" :name "x" :expression "y"
                       :context "Patient"}
             ctx {:library {:statements {:def [expr-def]}}}
-            expr (c/resolve-refs (c/compile ctx elm) {"x" expr-def})]
-        (has-form expr '(is elm/integer "y"))))
-
-    (testing "resolve parameters"
-      (let [expr (c/resolve-params expr {"x" "y"})]
+            expr (c/resolve-refs (ctu/compile ctx elm) {"x" expr-def})]
         (has-form expr '(is elm/integer "y")))))
 
   (ctu/testing-equals-hash-code #elm/is["{urn:hl7-org:elm-types:r1}Integer"
                                         #elm/parameter-ref "x"])
 
   (testing "form"
-    (are [elm form] (= form (c/form (c/compile {} elm)))
+    (are [elm form] (= form (c/form (ctu/compile {} elm)))
       #elm/is ["{urn:hl7-org:elm-types:r1}Integer" {:type "Null"}]
       '(is elm/integer nil)
 
@@ -1342,7 +1340,7 @@
 ;; If the argument is null, the result is null.
 (deftest compile-to-concept-test
   (testing "Code"
-    (are [x res] (= res (core/-eval (c/compile {} (elm/to-concept x))
+    (are [x res] (= res (core/-eval (ctu/compile {} (elm/to-concept x))
                                     {:now ctu/now} nil nil))
 
       (ctu/code "system-134534" "code-134551")
@@ -1423,9 +1421,9 @@
       (testing "Dynamic"
         (let [compile-ctx {:library {:parameters {:def [{:name "x"}]}}}
               elm #elm/to-date #elm/parameter-ref "x"
-              expr (c/compile compile-ctx elm)
-              eval-ctx (fn [x] {:now ctu/now :parameters {"x" x}})]
-          (are [date-time date] (= date (core/-eval expr (eval-ctx date-time) nil nil))
+              expr (ctu/compile compile-ctx elm)
+              eval (fn [x] (core/-eval expr {:now ctu/now} nil {"x" x}))]
+          (are [date-time date] (= date (eval date-time))
             #system/date-time"2023" #system/date"2023"
             #system/date-time"2023-05" #system/date"2023-05"
             #system/date-time"2023-05-07" #system/date"2023-05-07"
@@ -1624,7 +1622,7 @@
         "1" [1]))
 
     (testing "Null"
-      (is (= [] (c/compile {} #elm/to-list{:type "Null"})))))
+      (is (= [] (ctu/compile {} #elm/to-list{:type "Null"})))))
 
   (testing "Dynamic"
     (are [x res] (= res (ctu/dynamic-compile-eval (elm/to-list x)))
@@ -1965,3 +1963,10 @@
   (ctu/testing-unary-null elm/to-time)
 
   (ctu/testing-unary-op elm/to-time))
+
+(deftest compile-as-form-test
+  (testing "unknown type"
+    (given (ba/try-anomaly (ctu/compile-form {} '(as foo 1)))
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "Unknown type `foo`."
+      :type := 'foo)))

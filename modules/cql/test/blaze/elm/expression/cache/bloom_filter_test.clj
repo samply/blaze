@@ -2,8 +2,6 @@
   (:require
    [blaze.db.api :as d]
    [blaze.db.api-stub :as api-stub :refer [with-db with-system-data]]
-   [blaze.elm.compiler :as c]
-   [blaze.elm.compiler.function :as function]
    [blaze.elm.compiler.test-util :as ctu]
    [blaze.elm.expression.cache.bloom-filter :as bloom-filter]
    [blaze.elm.expression.cache.bloom-filter-spec]
@@ -43,7 +41,7 @@
         [:put {:fhir/type :fhir/Patient :id "1"}]]]
 
       (let [elm #elm/exists #elm/retrieve{:type "Observation"}
-            expr (c/compile {:node node :eval-context "Patient"} elm)]
+            expr (ctu/compile {:node node :eval-context "Patient"} elm)]
         (with-db [db node]
           (let [bloom-filter (bloom-filter/create node expr)]
 
@@ -63,7 +61,7 @@
         [:put {:fhir/type :fhir/Specimen :id "1"}]]]
 
       (let [elm #elm/exists #elm/retrieve{:type "Observation"}
-            expr (c/compile {:node node :eval-context "Patient"} elm)]
+            expr (ctu/compile {:node node :eval-context "Patient"} elm)]
         (with-db [db node]
           (let [bloom-filter (bloom-filter/create node expr)
                 handle (d/resource-handle db "Specimen" "1")]
@@ -81,7 +79,7 @@
       [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
 
       (let [elm #elm/exists #elm/retrieve{:type "Observation"}
-            expr (c/compile {:node node :eval-context "Patient"} elm)
+            expr (ctu/compile {:node node :eval-context "Patient"} elm)
             bloom-filter (bloom-filter/create node expr)]
 
         @(d/transact node [[:put {:fhir/type :fhir/Observation :id "0"
@@ -99,7 +97,7 @@
                :subject #fhir/Reference{:reference #fhir/string "Patient/0"}}]]]
 
       (let [elm #elm/exists #elm/retrieve{:type "Observation"}
-            expr (c/compile {:node node :eval-context "Patient"} elm)]
+            expr (ctu/compile {:node node :eval-context "Patient"} elm)]
         (with-db [db node]
 
           @(d/transact node [[:delete "Observation" "0"]])
@@ -113,11 +111,11 @@
   (testing "with empty database"
     (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
       (let [elm #elm/exists #elm/retrieve{:type "Observation"}
-            expr (c/compile {:node node :eval-context "Patient"} elm)]
+            expr (ctu/compile {:node node :eval-context "Patient"} elm)]
 
         (given (bloom-filter/create node expr)
           ::bloom-filter/t := 0
-          ::bloom-filter/expr-form := "(exists (retrieve \"Observation\"))"
+          ::bloom-filter/expr-form := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"
           ::bloom-filter/patient-count := 0
           ::bloom-filter/mem-size := 11981))))
 
@@ -128,11 +126,11 @@
                :subject #fhir/Reference{:reference #fhir/string "Patient/0"}}]]]
 
       (let [elm #elm/exists #elm/retrieve{:type "Observation"}
-            expr (c/compile {:node node :eval-context "Patient"} elm)]
+            expr (ctu/compile {:node node :eval-context "Patient"} elm)]
 
         (given (bloom-filter/create node expr)
           ::bloom-filter/t := 1
-          ::bloom-filter/expr-form := "(exists (retrieve \"Observation\"))"
+          ::bloom-filter/expr-form := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"
           ::bloom-filter/patient-count := 1
           ::bloom-filter/mem-size := 11981))))
 
@@ -144,11 +142,11 @@
         [:put {:fhir/type :fhir/Patient :id "1"}]]]
 
       (let [elm #elm/exists #elm/retrieve{:type "Observation"}
-            expr (c/compile {:node node :eval-context "Patient"} elm)]
+            expr (ctu/compile {:node node :eval-context "Patient"} elm)]
 
         (given (bloom-filter/create node expr)
           ::bloom-filter/t := 1
-          ::bloom-filter/expr-form := "(exists (retrieve \"Observation\"))"
+          ::bloom-filter/expr-form := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"
           ::bloom-filter/patient-count := 1
           ::bloom-filter/mem-size := 11981))))
 
@@ -158,15 +156,15 @@
         [:put {:fhir/type :fhir/Observation :id "0"
                :subject #fhir/Reference{:reference #fhir/string "Patient/0"}}]]]
 
-      (let [ctx {:node node :eval-context "Patient"}
-            fn-expr (c/compile ctx #elm/retrieve{:type "Observation"})
-            ctx (assoc ctx :function-defs [{:name "F" :context "Patient"
-                                            :function (partial function/arity-0 "F" fn-expr)}])
-            expr (c/compile ctx #elm/exists #elm/function-ref ["F"])]
+      (let [ctx {:node node :eval-context "Patient"
+                 :library {:statements
+                           {:def [{:type "FunctionDef" :name "F" :context "Patient"
+                                   :expression #elm/retrieve{:type "Observation"}}]}}}
+            expr (ctu/compile ctx #elm/exists #elm/function-ref ["F"])]
 
         (testing "the hash is calculated from the form containing the function body"
           (given (bloom-filter/create node expr)
-            ::bloom-filter/hash := (form/hash "(exists ((fn [] (retrieve \"Observation\"))))")))
+            ::bloom-filter/hash := (form/hash "(exists ((fn [] (retrieve-related \"Patient\" (context-resource) \"Observation\"))))")))
 
         (testing "the expression form contains the function name for display"
           (given (bloom-filter/create node expr)
@@ -177,19 +175,19 @@
   (testing "with empty database"
     (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
       (let [elm #elm/exists #elm/retrieve{:type "Observation"}
-            expr (c/compile {:node node :eval-context "Patient"} elm)
+            expr (ctu/compile {:node node :eval-context "Patient"} elm)
             bloom-filter (bloom-filter/create node expr)]
 
         (given (bloom-filter/recreate node bloom-filter expr)
           ::bloom-filter/t := 0
-          ::bloom-filter/expr-form := "(exists (retrieve \"Observation\"))"
+          ::bloom-filter/expr-form := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"
           ::bloom-filter/patient-count := 0
           ::bloom-filter/mem-size := 11981))))
 
   (testing "with one Patient with one Observation added"
     (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
       (let [elm #elm/exists #elm/retrieve{:type "Observation"}
-            expr (c/compile {:node node :eval-context "Patient"} elm)
+            expr (ctu/compile {:node node :eval-context "Patient"} elm)
             bloom-filter (bloom-filter/create node expr)]
 
         @(d/transact node [[:put {:fhir/type :fhir/Patient :id "0"}]
@@ -198,7 +196,7 @@
 
         (given (bloom-filter/recreate node bloom-filter expr)
           ::bloom-filter/t := 1
-          ::bloom-filter/expr-form := "(exists (retrieve \"Observation\"))"
+          ::bloom-filter/expr-form := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"
           ::bloom-filter/patient-count := 1
           ::bloom-filter/mem-size := 11981))))
 
@@ -207,7 +205,7 @@
       [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
 
       (let [elm #elm/exists #elm/retrieve{:type "Observation"}
-            expr (c/compile {:node node :eval-context "Patient"} elm)
+            expr (ctu/compile {:node node :eval-context "Patient"} elm)
             bloom-filter (bloom-filter/create node expr)]
 
         @(d/transact node [[:put {:fhir/type :fhir/Patient :id "1"}]
@@ -216,6 +214,6 @@
 
         (given (bloom-filter/recreate node bloom-filter expr)
           ::bloom-filter/t := 2
-          ::bloom-filter/expr-form := "(exists (retrieve \"Observation\"))"
+          ::bloom-filter/expr-form := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"
           ::bloom-filter/patient-count := 1
           ::bloom-filter/mem-size := 11981)))))

@@ -48,28 +48,21 @@
 ;; the result of evaluating the referenced NamedExpression.
 (deftest compile-expression-ref-test
   (testing "Throws error on missing expression"
-    (given (ba/try-anomaly (c/compile {} #elm/expression-ref "name-170312"))
+    (given (ba/try-anomaly (ctu/compile {} #elm/expression-ref "name-170312"))
       ::anom/category := ::anom/incorrect
       ::anom/message := "Expression definition `name-170312` not found."
-      :context := {}))
-
-  (testing "Result Type"
-    (let [library {:statements {:def [{:type "ExpressionDef"
-                                       :name "name-170312"
-                                       :resultTypeName "result-type-name-173029"}]}}
-          expr (c/compile {:library library} #elm/expression-ref "name-170312")]
-      (is (= "result-type-name-173029" (:result-type-name (meta expr))))))
+      :name := "name-170312"))
 
   (testing "Eval"
     (let [library {:statements {:def [{:type "ExpressionDef"
                                        :name "name-170312"}]}}
-          expr (c/compile {:library library} #elm/expression-ref "name-170312")]
+          expr (ctu/compile {:library library} #elm/expression-ref "name-170312")]
       (is (= ::result (core/-eval expr {:expression-defs {"name-170312" {:expression ::result}}} nil nil)))))
 
   (testing "form and static"
     (let [library {:statements {:def [{:type "ExpressionDef"
                                        :name "name-170312"}]}}
-          expr (c/compile {:library library} #elm/expression-ref "name-170312")]
+          expr (ctu/compile {:library library} #elm/expression-ref "name-170312")]
 
       (has-form expr '(expr-ref "name-170312"))
 
@@ -80,8 +73,8 @@
       (let [library {:statements {:def [{:type "ExpressionDef"
                                          :name "name-170312"
                                          :context "Unfiltered"}]}}
-            expr (c/compile {:library library :eval-context "Unfiltered"}
-                            #elm/expression-ref "name-170312")]
+            expr (ctu/compile {:library library :eval-context "Unfiltered"}
+                              #elm/expression-ref "name-170312")]
 
         (testing "eval"
           (is (= ::result (core/-eval expr {:expression-defs {"name-170312" {:expression ::result}}} nil nil))))
@@ -102,9 +95,9 @@
               [:put {:fhir/type :fhir/Patient :id "1"}]]]
 
             (with-db [db node]
-              (let [expr (c/compile ctx elm)
-                    patient-expr (c/compile {:node node :eval-context "Patient" :library {}}
-                                            ctu/patient-retrieve-elm)
+              (let [expr (ctu/compile ctx elm)
+                    patient-expr (ctu/compile {:node node :eval-context "Patient" :library {}}
+                                              ctu/patient-retrieve-elm)
                     eval-ctx {:db db
                               :expression-defs {"name-170312" {:expression patient-expr}}}]
                 (given (core/-eval expr eval-ctx nil nil)
@@ -113,35 +106,38 @@
                   [1 0 :id] := "1"))))
 
           (testing "with missing expression definition"
-            (given (ba/try-anomaly (core/-eval (c/compile ctx elm) {:expression-defs {}} nil nil))
+            (given (ba/try-anomaly (core/-eval (ctu/compile ctx elm) {:expression-defs {}} nil nil))
               ::anom/category := ::anom/incorrect
               ::anom/message := "Expression definition `name-170312` not found.")))
 
         (testing "equals/hashCode"
-          (let [expr-1 (c/compile ctx elm)
-                expr-2 (c/compile ctx elm)]
+          (let [expr-1 (ctu/compile ctx elm)
+                expr-2 (ctu/compile ctx elm)]
             (is (.equals ^Object expr-1 expr-2))
             (is (= (.hashCode ^Object expr-1) (.hashCode ^Object expr-2)))))
 
         (testing "form"
-          (has-form (c/compile ctx elm) '(expr-ref-each "Patient" "name-170312")))))))
+          (has-form (ctu/compile ctx elm) '(expr-ref-each "Patient" "name-170312")))))))
 
 ;; 9.4. FunctionRef
 ;;
 ;; The FunctionRef type defines an expression that invokes a previously defined
 ;; function. The result of evaluating each operand is passed to the function.
+(defn- retrieve-form [type]
+  (list 'exists (list 'retrieve-related "Patient" '(context-resource) type)))
+
 (defmacro testing-function-ref-attach-cache [name]
   `(testing "attach cache"
      (with-redefs [ec/get #(do (assert (= ::cache %1)) (c/form %2))]
        (with-system [{node# :blaze.db/node} api-stub/mem-node-config]
          (let [elm# #elm/function-ref [~name #elm/exists #elm/retrieve{:type "Observation"}]
                ctx# {:node node# :eval-context "Patient"}
-               expr# (c/compile ctx# elm#)]
+               expr# (ctu/compile ctx# elm#)]
            (given (st/with-instrument-disabled (c/attach-cache expr# ::cache))
              count := 2
              [0] := expr#
              [1 count] := 1
-             [1 0] := '(~'exists (~'retrieve "Observation"))))))))
+             [1 0] := (retrieve-form "Observation")))))))
 
 (defmacro testing-function-ref-resolve-refs [name]
   `(testing "resolve expression references"
@@ -149,89 +145,146 @@
            expr-def# {:type "ExpressionDef" :name "x" :expression "y"
                       :context "Unfiltered"}
            ctx# {:library {:statements {:def [expr-def#]}}}
-           expr# (c/resolve-refs (c/compile ctx# elm#) {"x" expr-def#})]
+           expr# (c/resolve-refs (ctu/compile ctx# elm#) {"x" expr-def#})]
        (has-form expr# '(~'call ~name "y")))))
 
 (defmacro testing-function-ref-optimize [name]
   `(testing "optimize"
      (let [elm# #elm/function-ref [~name #ctu/optimizeable "x"]
-           expr# (st/with-instrument-disabled (c/optimize (c/compile {} elm#) nil))]
+           expr# (st/with-instrument-disabled (c/optimize (ctu/compile {} elm#) nil))]
        (has-form expr# (list '~'call ~name '~'(optimized "x"))))))
+
+(defn- function-def
+  "Returns a Patient FunctionDef with `name`, `operand-names` and the ELM
+  `expression` as body."
+  [name operand-names expression]
+  {:type "FunctionDef"
+   :name name
+   :context "Patient"
+   :operand (mapv (partial hash-map :name) operand-names)
+   :expression expression})
+
+(defn- function-compile-ctx
+  "Returns a compile context with a library holding the `defs` and the
+  parameters `a`, `b` and `c`."
+  [node & defs]
+  {:library {:parameters {:def [{:name "a"} {:name "b"} {:name "c"}]}
+             :statements {:def (vec defs)}}
+   :node node
+   :eval-context "Patient"})
 
 (deftest compile-function-ref-test
   (testing "Throws error on missing function"
-    (given (ba/try-anomaly (c/compile {} #elm/function-ref ["name-175844"]))
+    (given (ba/try-anomaly (ctu/compile {} #elm/function-ref ["name-175844"]))
       ::anom/category := ::anom/incorrect
       ::anom/message := "Function definition with name `name-175844` and arity 0 not found."
-      :context := {}))
+      :name := "name-175844"
+      :arity := 0))
 
-  (testing "Custom function with arity 0"
-    (let [function-name "name-210650"
-          fn-expr (c/compile {} #elm/integer "1")
-          fn-form '(fn [] 1)
-          compile-ctx {:function-defs
-                       [{:name function-name
-                         :context "Patient"
-                         :function (partial function/arity-0 function-name fn-expr)}]}
-          elm (elm/function-ref [function-name])
-          expr (c/compile compile-ctx elm)]
+  (testing "Throws error on recursive function"
+    (let [def (function-def "name-180000" ["x"] (elm/function-ref ["name-180000" #elm/operand-ref "x"]))]
+      (given (ba/try-anomaly (ctu/compile {:library {:statements {:def [def]}}}
+                                          (elm/function-ref ["name-180000" #elm/integer "1"])))
+        ::anom/category := ::anom/unsupported
+        ::anom/message := "Unsupported recursive call of the function `name-180000`."
+        :name := "name-180000")))
+
+  (testing "Throws error on functions of different arities calling each other"
+    (let [def-1 (function-def "name-184000" ["x"] (elm/function-ref ["name-184000" #elm/operand-ref "x" #elm/integer "1"]))
+          def-2 (function-def "name-184000" ["x" "y"] (elm/function-ref ["name-184000" #elm/operand-ref "x"]))]
+      (given (ba/try-anomaly (ctu/compile {:library {:statements {:def [def-1 def-2]}}}
+                                          (elm/function-ref ["name-184000" #elm/integer "1"])))
+        ::anom/category := ::anom/unsupported
+        ::anom/message := "Unsupported recursive call of the function `name-184000`."
+        :name := "name-184000")))
+
+  (testing "Function body is parsed in the context of the function definition"
+    (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
+      (let [def (assoc (function-def "name-183000" [] #elm/retrieve{:type "Observation"})
+                       :context "Unfiltered")
+            expr (ctu/compile (function-compile-ctx node def)
+                              (elm/function-ref ["name-183000"]))]
+        (has-form expr '((fn [] (retrieve "Observation")))))))
+
+  (testing "Function calling another function"
+    (let [def-1 (function-def "name-181000" ["x"] #elm/negate #elm/operand-ref "x")
+          def-2 (function-def "name-182000" ["y"] (elm/function-ref ["name-181000" #elm/operand-ref "y"]))
+          expr (ctu/compile {:library {:statements {:def [def-1 def-2]}}}
+                            (elm/function-ref ["name-182000" #elm/integer "1"]))]
 
       (testing "eval"
-        (is (= 1 (core/-eval expr {} nil nil))))
-
-      (testing "expression is dynamic"
-        (is (false? (core/-static expr))))
-
-      (testing "attach cache"
-        (is (= [expr nil] (st/with-instrument-disabled (c/attach-cache expr ::cache)))))
-
-      (ctu/testing-constant-patient-count expr)
-
-      (testing "resolve expression references"
-        (let [expr (c/resolve-refs expr {})]
-          (has-form expr (list fn-form))))
-
-      (testing "resolve parameters"
-        (has-form (core/-resolve-params expr {})
-          (list fn-form)))
-
-      (testing "optimize"
-        (has-form (core/-optimize expr nil)
-          (list fn-form)))
+        (is (= -1 (core/-eval expr {} nil nil))))
 
       (testing "form"
-        (has-form expr (list fn-form)))
+        (has-form expr '((fn [y] ((fn [x] (negate x)) y)) 1)))
 
       (testing "display form"
-        (is (= (list 'call function-name) (c/display-form expr))))
+        (is (= '(call "name-182000" 1) (c/display-form expr))))))
 
-      (testing "equals"
-        (is (= expr (function/arity-0 function-name fn-expr)))
+  (testing "Function calling a function with the same name but a different arity"
+    (let [def-1 (function-def "name-185000" ["x" "y"] #elm/add [#elm/operand-ref "x" #elm/operand-ref "y"])
+          def-2 (function-def "name-185000" ["x"] (elm/function-ref ["name-185000" #elm/operand-ref "x" #elm/integer "1"]))
+          expr (ctu/compile {:library {:statements {:def [def-1 def-2]}}}
+                            (elm/function-ref ["name-185000" #elm/integer "41"]))]
 
-        (testing "a function with a different name but the same body is equal"
-          (is (= expr (function/arity-0 "other-name" fn-expr))))
+      (testing "eval"
+        (is (= 42 (core/-eval expr {} nil nil))))
 
-        (testing "a function with the same name but a different body is different"
-          (is (not= expr (function/arity-0 function-name (c/compile {} #elm/integer "2"))))))))
+      (testing "form"
+        (has-form expr '((fn [x] ((fn [x y] (add x y)) x 1)) 41)))))
+
+  (testing "Custom function with arity 0"
+    (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
+      (let [function-name "name-210650"
+            fn-expr (ctu/compile {} #elm/integer "1")
+            compile-ctx (function-compile-ctx node (function-def function-name [] #elm/integer "1"))
+            elm (elm/function-ref [function-name])
+            expr (ctu/compile compile-ctx elm)]
+
+        (testing "eval"
+          (is (= 1 (core/-eval expr {} nil nil))))
+
+        (testing "expression is dynamic"
+          (is (false? (core/-static expr))))
+
+        (testing "attach cache"
+          (is (= [expr nil] (st/with-instrument-disabled (c/attach-cache expr ::cache)))))
+
+        (ctu/testing-constant-patient-count expr)
+
+        (testing "resolve expression references"
+          (has-form (c/resolve-refs expr {}) '((fn [] 1))))
+
+        (testing "optimize"
+          (has-form (core/-optimize expr nil) '((fn [] 1))))
+
+        (testing "form"
+          (has-form expr '((fn [] 1))))
+
+        (testing "display form"
+          (is (= (list 'call function-name) (c/display-form expr))))
+
+        (testing "equals"
+          (is (= expr (function/arity-0 function-name fn-expr)))
+
+          (testing "a function with a different name but the same body is equal"
+            (is (= expr (function/arity-0 "other-name" fn-expr))))
+
+          (testing "a function with the same name but a different body is different"
+            (is (not= expr (function/arity-0 function-name (ctu/compile {} #elm/integer "2")))))))))
 
   (testing "Custom function with arity 1"
     (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
       (let [function-name "name-180815"
-            fn-expr (c/compile {} #elm/negate #elm/operand-ref"x")
-            fn-form '(fn ["x"] (negate (operand-ref "x")))
-            compile-ctx {:library {:parameters {:def [{:name "a"}]}}
-                         :node node
-                         :eval-context "Patient"
-                         :function-defs
-                         [{:name function-name
-                           :context "Patient"
-                           :operand [{:name "x"}]
-                           :function (partial function/arity-1 function-name fn-expr "x")}]}
+            fn-def (function-def function-name ["x"] #elm/negate #elm/operand-ref "x")
+            fn-expr (ctu/compile {} #elm/negate #elm/operand-ref "x")
+            fn-form '(fn [x] (negate x))
+            compile-ctx (function-compile-ctx node fn-def)
             elm (elm/function-ref [function-name #elm/parameter-ref "a"])
-            expr (c/compile compile-ctx elm)]
+            expr (ctu/compile compile-ctx elm)]
 
         (testing "eval"
-          (are [a res] (= res (core/-eval expr {:parameters {"a" a}} nil nil))
+          (are [a res] (= res (core/-eval expr {} nil {"a" a}))
             1 -1
             -1 1
             0 0))
@@ -242,12 +295,12 @@
         (testing "attach cache"
           (with-redefs [ec/get #(do (assert (= ::cache %1)) (c/form %2))]
             (let [elm (elm/function-ref [function-name #elm/exists #elm/retrieve{:type "Observation"}])
-                  expr (c/compile compile-ctx elm)]
+                  expr (ctu/compile compile-ctx elm)]
               (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
                 count := 2
                 [0] := expr
                 [1 count] := 1
-                [1 0] := '(exists (retrieve "Observation"))))))
+                [1 0] := (retrieve-form "Observation")))))
 
         (ctu/testing-constant-patient-count expr)
 
@@ -255,37 +308,30 @@
           (let [elm (elm/function-ref [function-name #elm/expression-ref "x"])
                 expr-def {:type "ExpressionDef" :name "x" :expression "a"
                           :context "Unfiltered"}
-                ctx (assoc compile-ctx :library {:statements {:def [expr-def]}})
-                expr (c/resolve-refs (c/compile ctx elm) {"x" expr-def})]
+                ctx (function-compile-ctx node fn-def expr-def)
+                expr (c/resolve-refs (ctu/compile ctx elm) {"x" expr-def})]
             (has-form expr (list fn-form "a"))))
-
-        (testing "resolve parameters"
-          (has-form (core/-resolve-params expr {"a" 1})
-            (list fn-form 1))
-
-          (has-form (core/-resolve-params expr {})
-            (list fn-form '(param-ref "a"))))
 
         (testing "optimize"
           (let [elm (elm/function-ref [function-name #ctu/optimizeable "x"])
-                expr (st/with-instrument-disabled (c/optimize (c/compile compile-ctx elm) nil))]
+                expr (st/with-instrument-disabled (c/optimize (ctu/compile compile-ctx elm) nil))]
             (has-form expr (list fn-form '(optimized "x")))))
 
         (testing "form"
-          (has-form expr (list fn-form '(param-ref "a"))))
+          (has-form expr (list fn-form 'a)))
 
         (testing "display form"
-          (is (= (list 'call function-name '(param-ref "a")) (c/display-form expr))))
+          (is (= (list 'call function-name 'a) (c/display-form expr))))
 
         (testing "equals"
-          (let [op (c/compile compile-ctx #elm/parameter-ref "a")]
+          (let [op (ctu/compile compile-ctx #elm/parameter-ref "a")]
             (is (= expr (function/arity-1 function-name fn-expr "x" op)))
 
             (testing "a function with a different name but the same body is equal"
               (is (= expr (function/arity-1 "other-name" fn-expr "x" op))))
 
             (testing "a function with the same name but a different body is different"
-              (let [fn-expr (c/compile {} #elm/operand-ref"x")]
+              (let [fn-expr (ctu/compile {} #elm/operand-ref "x")]
                 (is (not= expr (function/arity-1 function-name fn-expr "x" op)))))
 
             (testing "a function with the same name and body but a different operand name is different"
@@ -294,21 +340,15 @@
   (testing "Custom function with arity 2"
     (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
       (let [function-name "name-184652"
-            fn-expr (c/compile {} #elm/add [#elm/operand-ref"x" #elm/operand-ref"y"])
-            fn-form '(fn ["x" "y"] (add (operand-ref "x") (operand-ref "y")))
-            compile-ctx {:library {:parameters {:def [{:name "a"} {:name "b"}]}}
-                         :node node
-                         :eval-context "Patient"
-                         :function-defs
-                         [{:name function-name
-                           :context "Patient"
-                           :operand [{:name "x"} {:name "y"}]
-                           :function (partial function/arity-2 function-name fn-expr "x" "y")}]}
+            fn-def (function-def function-name ["x" "y"] #elm/add [#elm/operand-ref "x" #elm/operand-ref "y"])
+            fn-expr (ctu/compile {} #elm/add [#elm/operand-ref "x" #elm/operand-ref "y"])
+            fn-form '(fn [x y] (add x y))
+            compile-ctx (function-compile-ctx node fn-def)
             elm (elm/function-ref [function-name #elm/parameter-ref "a" #elm/parameter-ref "b"])
-            expr (c/compile compile-ctx elm)]
+            expr (ctu/compile compile-ctx elm)]
 
         (testing "eval"
-          (are [a b res] (= res (core/-eval expr {:parameters {"a" a "b" b}} nil nil))
+          (are [a b res] (= res (core/-eval expr {} nil {"a" a "b" b}))
             1 1 2
             1 0 1
             0 1 1))
@@ -321,13 +361,13 @@
             (let [elm (elm/function-ref [function-name
                                          #elm/exists #elm/retrieve{:type "Observation"}
                                          #elm/exists #elm/retrieve{:type "Condition"}])
-                  expr (c/compile compile-ctx elm)]
+                  expr (ctu/compile compile-ctx elm)]
               (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
                 count := 2
                 [0] := expr
                 [1 count] := 2
-                [1 0] := '(exists (retrieve "Observation"))
-                [1 1] := '(exists (retrieve "Condition"))))))
+                [1 0] := (retrieve-form "Observation")
+                [1 1] := (retrieve-form "Condition")))))
 
         (ctu/testing-constant-patient-count expr)
 
@@ -339,46 +379,33 @@
                             :context "Unfiltered"}
                            {:type "ExpressionDef" :name "y" :expression "b"
                             :context "Unfiltered"}]
-                ctx (assoc compile-ctx :library {:statements {:def expr-defs}})
-                expr (c/resolve-refs (c/compile ctx elm) (zipmap ["x" "y"] expr-defs))]
+                ctx (apply function-compile-ctx node fn-def expr-defs)
+                expr (c/resolve-refs (ctu/compile ctx elm) (zipmap ["x" "y"] expr-defs))]
             (has-form expr (list fn-form "a" "b"))))
-
-        (testing "resolve parameters"
-          (has-form (core/-resolve-params expr {"a" 1 "b" 2})
-            (list fn-form 1 2))
-
-          (has-form (core/-resolve-params expr {"a" 1})
-            (list fn-form 1 '(param-ref "b")))
-
-          (has-form (core/-resolve-params expr {"b" 1})
-            (list fn-form '(param-ref "a") 1))
-
-          (has-form (core/-resolve-params expr {})
-            (list fn-form '(param-ref "a") '(param-ref "b"))))
 
         (testing "optimize"
           (let [elm (elm/function-ref [function-name #ctu/optimizeable "x"
                                        #ctu/optimizeable "y"])
-                expr (st/with-instrument-disabled (c/optimize (c/compile compile-ctx elm) nil))]
+                expr (st/with-instrument-disabled (c/optimize (ctu/compile compile-ctx elm) nil))]
             (has-form expr (list fn-form '(optimized "x") '(optimized "y")))))
 
         (testing "form"
-          (has-form expr (list fn-form '(param-ref "a") '(param-ref "b"))))
+          (has-form expr (list fn-form 'a 'b)))
 
         (testing "display form"
-          (is (= (list 'call function-name '(param-ref "a") '(param-ref "b"))
+          (is (= (list 'call function-name 'a 'b)
                  (c/display-form expr))))
 
         (testing "equals"
-          (let [op-1 (c/compile compile-ctx #elm/parameter-ref "a")
-                op-2 (c/compile compile-ctx #elm/parameter-ref "b")]
+          (let [op-1 (ctu/compile compile-ctx #elm/parameter-ref "a")
+                op-2 (ctu/compile compile-ctx #elm/parameter-ref "b")]
             (is (= expr (function/arity-2 function-name fn-expr "x" "y" op-1 op-2)))
 
             (testing "a function with a different name but the same body is equal"
               (is (= expr (function/arity-2 "other-name" fn-expr "x" "y" op-1 op-2))))
 
             (testing "a function with the same name but a different body is different"
-              (let [fn-expr (c/compile {} #elm/subtract [#elm/operand-ref"x" #elm/operand-ref"y"])]
+              (let [fn-expr (ctu/compile {} #elm/subtract [#elm/operand-ref "x" #elm/operand-ref "y"])]
                 (is (not= expr (function/arity-2 function-name fn-expr "x" "y" op-1 op-2)))))
 
             (testing "a function with the same name and body but swapped operand names is different"
@@ -387,21 +414,16 @@
   (testing "Custom function with arity 3"
     (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
       (let [function-name "name-184652"
-            fn-expr (c/compile {} #elm/add [#elm/operand-ref"x" #elm/add [#elm/operand-ref"y" #elm/operand-ref"z"]])
-            fn-form '(fn ["x" "y" "z"] (add (operand-ref "x") (add (operand-ref "y") (operand-ref "z"))))
-            compile-ctx {:library {:parameters {:def [{:name "a"} {:name "b"} {:name "c"}]}}
-                         :node node
-                         :eval-context "Patient"
-                         :function-defs
-                         [{:name function-name
-                           :context "Patient"
-                           :operand [{:name "x"} {:name "y"} {:name "z"}]
-                           :function (partial function/arity-n function-name fn-expr ["x" "y" "z"])}]}
+            body #elm/add [#elm/operand-ref "x" #elm/add [#elm/operand-ref "y" #elm/operand-ref "z"]]
+            fn-def (function-def function-name ["x" "y" "z"] body)
+            fn-expr (ctu/compile {} body)
+            fn-form '(fn [x y z] (add x (add y z)))
+            compile-ctx (function-compile-ctx node fn-def)
             elm (elm/function-ref [function-name #elm/parameter-ref "a" #elm/parameter-ref "b" #elm/parameter-ref "c"])
-            expr (c/compile compile-ctx elm)]
+            expr (ctu/compile compile-ctx elm)]
 
         (testing "eval"
-          (are [a b c res] (= res (core/-eval expr {:parameters {"a" a "b" b "c" c}} nil nil))
+          (are [a b c res] (= res (core/-eval expr {} nil {"a" a "b" b "c" c}))
             1 1 1 3
             1 1 0 2
             1 0 0 1
@@ -416,14 +438,14 @@
                                          #elm/exists #elm/retrieve{:type "Observation"}
                                          #elm/exists #elm/retrieve{:type "Condition"}
                                          #elm/exists #elm/retrieve{:type "Encounter"}])
-                  expr (c/compile compile-ctx elm)]
+                  expr (ctu/compile compile-ctx elm)]
               (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
                 count := 2
                 [0] := expr
                 [1 count] := 3
-                [1 0] := '(exists (retrieve "Observation"))
-                [1 1] := '(exists (retrieve "Condition"))
-                [1 2] := '(exists (retrieve "Encounter"))))))
+                [1 0] := (retrieve-form "Observation")
+                [1 1] := (retrieve-form "Condition")
+                [1 2] := (retrieve-form "Encounter")))))
 
         (ctu/testing-constant-patient-count expr)
 
@@ -438,42 +460,32 @@
                             :context "Unfiltered"}
                            {:type "ExpressionDef" :name "z" :expression "c"
                             :context "Unfiltered"}]
-                ctx (assoc compile-ctx :library {:statements {:def expr-defs}})
-                expr (c/resolve-refs (c/compile ctx elm) (zipmap ["x" "y" "z"] expr-defs))]
+                ctx (apply function-compile-ctx node fn-def expr-defs)
+                expr (c/resolve-refs (ctu/compile ctx elm) (zipmap ["x" "y" "z"] expr-defs))]
             (has-form expr (list fn-form "a" "b" "c"))))
-
-        (testing "resolve parameters"
-          (has-form (core/-resolve-params expr {"a" 1 "b" 2 "c" 3})
-            (list fn-form 1 2 3))
-
-          (has-form (core/-resolve-params expr {"a" 1 "c" 3})
-            (list fn-form 1 '(param-ref "b") 3))
-
-          (has-form (core/-resolve-params expr {})
-            (list fn-form '(param-ref "a") '(param-ref "b") '(param-ref "c"))))
 
         (testing "optimize"
           (let [elm (elm/function-ref [function-name #ctu/optimizeable "x"
                                        #ctu/optimizeable "y" #ctu/optimizeable "z"])
-                expr (st/with-instrument-disabled (c/optimize (c/compile compile-ctx elm) nil))]
+                expr (st/with-instrument-disabled (c/optimize (ctu/compile compile-ctx elm) nil))]
             (has-form expr (list fn-form '(optimized "x") '(optimized "y") '(optimized "z")))))
 
         (testing "form"
-          (has-form expr (list fn-form '(param-ref "a") '(param-ref "b") '(param-ref "c"))))
+          (has-form expr (list fn-form 'a 'b 'c)))
 
         (testing "display form"
-          (is (= (list 'call function-name '(param-ref "a") '(param-ref "b") '(param-ref "c"))
+          (is (= (list 'call function-name 'a 'b 'c)
                  (c/display-form expr))))
 
         (testing "equals"
-          (let [ops (map #(c/compile compile-ctx (elm/parameter-ref %)) ["a" "b" "c"])]
+          (let [ops (map #(ctu/compile compile-ctx (elm/parameter-ref %)) ["a" "b" "c"])]
             (is (= expr (apply function/arity-n function-name fn-expr ["x" "y" "z"] ops)))
 
             (testing "a function with a different name but the same body is equal"
               (is (= expr (apply function/arity-n "other-name" fn-expr ["x" "y" "z"] ops))))
 
             (testing "a function with the same name but a different body is different"
-              (let [fn-expr (c/compile {} #elm/list [#elm/operand-ref"x" #elm/operand-ref"y" #elm/operand-ref"z"])]
+              (let [fn-expr (ctu/compile {} #elm/list [#elm/operand-ref "x" #elm/operand-ref "y" #elm/operand-ref "z"])]
                 (is (not= expr (apply function/arity-n function-name fn-expr ["x" "y" "z"] ops)))))
 
             (testing "a function with the same name and body but swapped operand names is different"
@@ -482,16 +494,16 @@
   (testing "ToQuantity"
     (let [compile-ctx {:library {:parameters {:def [{:name "x"}]}}}
           elm #elm/function-ref ["ToQuantity" #elm/parameter-ref "x"]
-          expr (c/compile compile-ctx elm)]
+          expr (ctu/compile compile-ctx elm)]
 
       (testing "eval"
-        (are [x res] (= res (core/-eval expr {:parameters {"x" x}} nil nil))
+        (are [x res] (= res (core/-eval expr {} nil {"x" x}))
           #fhir/Quantity{:value #fhir/decimal 23M :code #fhir/code "kg"} (quantity 23M "kg")
           #fhir/Quantity{:value #fhir/decimal 42M} (quantity 42M "1")
           #fhir/Quantity{} nil))
 
       (testing "eval keeps more than 8 decimal places"
-        (is (p/greater (core/-eval expr {:parameters {"x" #fhir/Quantity{:value #fhir/decimal 5E-11M :code #fhir/code "mol/L"}}} nil nil)
+        (is (p/greater (core/-eval expr {} nil {"x" #fhir/Quantity{:value #fhir/decimal 5E-11M :code #fhir/code "mol/L"}})
                        (quantity 1M "pmol/L"))))
 
       (testing "expression is dynamic"
@@ -501,23 +513,19 @@
 
       (testing-function-ref-resolve-refs "ToQuantity")
 
-      (testing "resolve parameters"
-        (has-form (core/-resolve-params expr {})
-          '(call "ToQuantity" (param-ref "x"))))
-
       (testing-function-ref-optimize "ToQuantity")
 
       (testing "form"
-        (has-form expr '(call "ToQuantity" (param-ref "x"))))))
+        (has-form expr '(call "ToQuantity" x)))))
 
   (testing "ToDate"
     (let [compile-ctx {:library {:parameters {:def [{:name "x"}]}}}
           elm #elm/function-ref ["ToDate" #elm/parameter-ref "x"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx (fn [x] {:now ctu/now :parameters {"x" x}})]
+          expr (ctu/compile compile-ctx elm)
+          eval-ctx {:now ctu/now}]
 
       (testing "eval"
-        (are [x res] (= res (core/-eval expr (eval-ctx x) nil nil))
+        (are [x res] (= res (core/-eval expr eval-ctx nil {"x" x}))
           #fhir/date{:id "foo"} nil
           #fhir/date{:extension [#fhir/Extension{:url "foo"}]} nil
           #fhir/date #system/date "2023" #system/date"2023"
@@ -531,23 +539,19 @@
 
       (testing-function-ref-resolve-refs "ToDate")
 
-      (testing "resolve parameters"
-        (has-form (core/-resolve-params expr {})
-          '(call "ToDate" (param-ref "x"))))
-
       (testing-function-ref-optimize "ToDate")
 
       (testing "form"
-        (has-form expr '(call "ToDate" (param-ref "x"))))))
+        (has-form expr '(call "ToDate" x)))))
 
   (testing "ToDateTime"
     (let [compile-ctx {:library {:parameters {:def [{:name "x"}]}}}
           elm #elm/function-ref ["ToDateTime" #elm/parameter-ref "x"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx (fn [x] {:now ctu/now :parameters {"x" x}})]
+          expr (ctu/compile compile-ctx elm)
+          eval-ctx {:now ctu/now}]
 
       (testing "eval"
-        (are [x res] (= res (core/-eval expr (eval-ctx x) nil nil))
+        (are [x res] (= res (core/-eval expr eval-ctx nil {"x" x}))
           #fhir/dateTime{:id "foo"} nil
           #fhir/dateTime{:extension [#fhir/Extension{:url "foo"}]} nil
           #fhir/dateTime #system/date-time "2022" #system/date-time"2022"
@@ -567,25 +571,18 @@
 
       (testing-function-ref-resolve-refs "ToDateTime")
 
-      (testing "resolve parameters"
-        (has-form (core/-resolve-params expr {"x" #fhir/dateTime #system/date-time "2022-02"})
-          '(call "ToDateTime" #fhir/dateTime #system/date-time "2022-02"))
-
-        (has-form (core/-resolve-params expr {})
-          '(call "ToDateTime" (param-ref "x"))))
-
       (testing-function-ref-optimize "ToDateTime")
 
       (testing "form"
-        (has-form expr '(call "ToDateTime" (param-ref "x"))))))
+        (has-form expr '(call "ToDateTime" x)))))
 
   (testing "ToString"
     (let [compile-ctx {:library {:parameters {:def [{:name "x"}]}}}
           elm #elm/function-ref ["ToString" #elm/parameter-ref "x"]
-          expr (c/compile compile-ctx elm)]
+          expr (ctu/compile compile-ctx elm)]
 
       (testing "eval"
-        (are [x res] (= res (core/-eval expr {:parameters {"x" x}} nil nil))
+        (are [x res] (= res (core/-eval expr {} nil {"x" x}))
           #fhir/string "string-195733" "string-195733"
           #fhir/uri "uri-195924" "uri-195924"
           #fhir/code{:id "foo" :value "code-211914"} "code-211914"
@@ -598,22 +595,18 @@
 
       (testing-function-ref-resolve-refs "ToString")
 
-      (testing "resolve parameters"
-        (has-form (core/-resolve-params expr {})
-          '(call "ToString" (param-ref "x"))))
-
       (testing-function-ref-optimize "ToString")
 
       (testing "form"
-        (has-form expr '(call "ToString" (param-ref "x"))))))
+        (has-form expr '(call "ToString" x)))))
 
   (testing "ToCode"
     (let [compile-ctx {:library {:parameters {:def [{:name "x"}]}}}
           elm #elm/function-ref ["ToCode" #elm/parameter-ref "x"]
-          expr (c/compile compile-ctx elm)]
+          expr (ctu/compile compile-ctx elm)]
 
       (testing "eval"
-        (are [x res] (= res (core/-eval expr {:parameters {"x" x}} nil nil))
+        (are [x res] (= res (core/-eval expr {} nil {"x" x}))
           nil
           nil
           #fhir/Coding{:system #fhir/uri "system-140820"
@@ -628,29 +621,25 @@
 
       (testing-function-ref-resolve-refs "ToCode")
 
-      (testing "resolve parameters"
-        (has-form (core/-resolve-params expr {})
-          '(call "ToCode" (param-ref "x"))))
-
       (testing-function-ref-optimize "ToCode")
 
       (testing "form"
-        (has-form expr '(call "ToCode" (param-ref "x"))))))
+        (has-form expr '(call "ToCode" x)))))
 
   (testing "ToDecimal"
     (let [compile-ctx {:library {:parameters {:def [{:name "x"}]}}}
           elm #elm/function-ref ["ToDecimal" #elm/parameter-ref "x"]
-          expr (c/compile compile-ctx elm)]
+          expr (ctu/compile compile-ctx elm)]
 
       (testing "eval"
-        (are [x res] (= res (core/-eval expr {:parameters {"x" x}} nil nil))
+        (are [x res] (= res (core/-eval expr {} nil {"x" x}))
           nil nil
           #fhir/decimal{:id "foo"} nil
           #fhir/decimal 123M 123M
           #fhir/decimal 5E-11M 5E-11M))
 
       (testing "eval of a user-defined function with the same name"
-        (is (= 5 (core/-eval expr {:parameters {"x" #fhir/integer 5}} nil nil))))
+        (is (= 5 (core/-eval expr {} nil {"x" #fhir/integer 5}))))
 
       (testing "expression is dynamic"
         (is (false? (core/-static expr))))
@@ -659,23 +648,19 @@
 
       (testing-function-ref-resolve-refs "ToDecimal")
 
-      (testing "resolve parameters"
-        (has-form (core/-resolve-params expr {})
-          '(call "ToDecimal" (param-ref "x"))))
-
       (testing-function-ref-optimize "ToDecimal")
 
       (testing "form"
-        (has-form expr '(call "ToDecimal" (param-ref "x"))))))
+        (has-form expr '(call "ToDecimal" x)))))
 
   (testing "ToInterval"
     (let [compile-ctx {:library {:parameters {:def [{:name "x"}]}}}
           elm #elm/function-ref ["ToInterval" #elm/parameter-ref "x"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx (fn [x] {:now ctu/now :parameters {"x" x}})]
+          expr (ctu/compile compile-ctx elm)
+          eval-ctx {:now ctu/now}]
 
       (testing "eval"
-        (are [x res] (= res (core/-eval expr (eval-ctx x) nil nil))
+        (are [x res] (= res (core/-eval expr eval-ctx nil {"x" x}))
           #fhir/Period
            {:start #fhir/dateTime #system/date-time "2021-02-23T15:12:45+01:00"
             :end #fhir/dateTime #system/date-time "2021-02-23T16:00:00+01:00"}
@@ -710,30 +695,17 @@
 
       (testing-function-ref-resolve-refs "ToInterval")
 
-      (testing "resolve parameters"
-        (has-form (core/-resolve-params expr {"x" #fhir/Period
-                                                   {:start #fhir/dateTime #system/date-time "2021-02-23T15:12:45+01:00"
-                                                    :end #fhir/dateTime #system/date-time "2021-02-23T16:00:00+01:00"}})
-          '(call "ToInterval" #fhir/Period
-                               {:start #fhir/dateTime #system/date-time "2021-02-23T15:12:45+01:00"
-                                :end #fhir/dateTime #system/date-time "2021-02-23T16:00:00+01:00"}))
-
-        (testing-function-ref-optimize "ToInterval")
-
-        (has-form (core/-resolve-params expr {})
-          '(call "ToInterval" (param-ref "x"))))
-
       (testing "form"
-        (has-form expr '(call "ToInterval" (param-ref "x"))))))
+        (has-form expr '(call "ToInterval" x)))))
 
   (testing "ToConcept"
     (let [compile-ctx {:library {:parameters {:def [{:name "x"}]}}}
           elm #elm/function-ref ["ToConcept" #elm/parameter-ref "x"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx (fn [x] {:now ctu/now :parameters {"x" x}})]
+          expr (ctu/compile compile-ctx elm)
+          eval-ctx {:now ctu/now}]
 
       (testing "eval"
-        (are [x res] (= res (core/-eval expr (eval-ctx x) nil nil))
+        (are [x res] (= res (core/-eval expr eval-ctx nil {"x" x}))
           nil
           nil
           #fhir/CodeableConcept
@@ -751,25 +723,8 @@
 
       (testing-function-ref-resolve-refs "ToConcept")
 
-      (testing "resolve parameters"
-        (has-form (core/-resolve-params expr {"x" #fhir/CodeableConcept
-                                                   {:coding
-                                                    [#fhir/Coding{:system #fhir/uri "system-172740"
-                                                                  :version #fhir/string "version-172819"
-                                                                  :code #fhir/code "code-172745"}]}})
-          '(call "ToConcept" #fhir/CodeableConcept
-                              {:coding
-                               [#fhir/Coding{:system #fhir/uri "system-172740"
-                                             :version #fhir/string "version-172819"
-                                             :code #fhir/code "code-172745"}]}))
-
-        (testing-function-ref-optimize "ToConcept")
-
-        (has-form (core/-resolve-params expr {})
-          '(call "ToConcept" (param-ref "x"))))
-
       (testing "form"
-        (has-form expr '(call "ToConcept" (param-ref "x")))))))
+        (has-form expr '(call "ToConcept" x))))))
 
 ;; The value of a FHIR decimal can have an exponent of up to +/-2147483647.
 ;; Calculating with such values would expand the exponent into digits.
@@ -784,8 +739,8 @@
   Returns ::timeout if that takes more than a second."
   [elm value]
   (let [context {:library {:parameters {:def [{:name "x"}]}}}
-        expr (c/compile context elm)]
-    (deref (future (core/-eval expr {:parameters {"x" value}} nil nil))
+        expr (ctu/compile context elm)]
+    (deref (future (core/-eval expr {} nil {"x" value}))
            1000 ::timeout)))
 
 (deftest extreme-decimal-test
@@ -879,6 +834,19 @@
 ;; part of an expression within the body of a function definition.
 (deftest compile-operand-ref-test
   (testing "form and static"
-    (let [expr (c/compile {} #elm/operand-ref"x")]
-      (has-form expr '(operand-ref "x"))
+    (let [expr (ctu/compile {} #elm/operand-ref"x")]
+      (has-form expr 'x)
       (is (false? (core/-static expr))))))
+
+(deftest compile-call-form-test
+  (testing "unknown native function"
+    (given (ba/try-anomaly (ctu/compile-form {} '(call "Foo" 1)))
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "Unknown native function `Foo`."
+      :name := "Foo")))
+
+(deftest compile-function-call-form-test
+  (testing "invalid function"
+    (given (ba/try-anomaly (ctu/compile-form {} '((foo [x] x) 1)))
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "Invalid function in form `((foo [x] x) 1)`.")))

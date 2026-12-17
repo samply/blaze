@@ -8,5 +8,6 @@
   :ret boolean?)
 
 (s/fdef code/code
-  :args (s/cat :system string? :version (s/nilable string?) :code string?)
+  :args (s/cat :system (s/nilable string?) :version (s/nilable string?)
+               :code (s/nilable string?))
   :ret code/code?)

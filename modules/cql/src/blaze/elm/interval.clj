@@ -3,7 +3,13 @@
   (:require
    [blaze.elm.compiler.core :as core]
    [blaze.elm.date-time :refer [temporal?]]
-   [blaze.elm.protocols :as p]))
+   [blaze.elm.protocols :as p]
+   [blaze.fhir.spec.type.system :as system]))
+
+(defn- bound-type
+  "Returns the type symbol of the interval bound `x`, like `elm/long`."
+  [x]
+  (some->> (system/type x) name (symbol "elm")))
 
 (defrecord Interval [low high]
   p/Equal
@@ -111,14 +117,15 @@
     nil)
   (-resolve-refs [expr _]
     expr)
-  (-resolve-params [expr _]
-    expr)
   (-optimize [expr _]
     expr)
   (-eval [this _ _ _]
     this)
   (-form [_]
-    (list 'interval (core/-form low) (core/-form high))))
+    (if (and (some? low) (some? high))
+      (list 'interval (core/-form low) (core/-form high))
+      (list 'interval (bound-type (or low high)) (some? low) (core/-form low)
+            (core/-form high) (some? high)))))
 
 (defn interval
   "Returns an interval with the given `low` and `high` bounds."

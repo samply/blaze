@@ -81,7 +81,7 @@
               {:node node
                :eval-context "Patient"
                :library {}}
-              expr (c/compile context ctu/patient-retrieve-elm)]
+              expr (ctu/compile context ctu/patient-retrieve-elm)]
           (with-db [db node]
             (let [patient (ctu/resource db "Patient" "0")]
 
@@ -99,8 +99,6 @@
 
               (ctu/testing-constant-resolve-refs expr)
 
-              (ctu/testing-constant-resolve-params expr)
-
               (ctu/testing-constant-optimize expr)
 
               (testing "form"
@@ -109,7 +107,7 @@
     (testing "non-existing type"
       (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
         (let [context {:node node :eval-context "Patient" :library {}}]
-          (given (ba/try-anomaly (c/compile context #elm/retrieve{:type "Foo"}))
+          (given (ba/try-anomaly (ctu/compile context #elm/retrieve{:type "Foo"}))
             ::anom/category := ::anom/unsupported
             ::anom/message := "Unsupported `Patient` compartment query of type `Foo`."))))
 
@@ -123,7 +121,7 @@
               {:node node
                :eval-context "Patient"
                :library {}}
-              expr (c/compile context #elm/retrieve{:type "Observation"})]
+              expr (ctu/compile context #elm/retrieve{:type "Observation"})]
           (with-db [db node]
             (let [patient (ctu/resource db "Patient" "0")]
 
@@ -141,12 +139,10 @@
 
               (ctu/testing-constant-resolve-refs expr)
 
-              (ctu/testing-constant-resolve-params expr)
-
               (ctu/testing-constant-optimize expr)
 
               (testing "form"
-                (has-form expr '(retrieve "Observation")))))))
+                (has-form expr '(retrieve-related "Patient" (context-resource) "Observation")))))))
 
       (testing "with one code"
         (with-system-data [{:blaze.db/keys [node] terminology-service ::ts/local :blaze/keys [value-set-expander]} api-stub/mem-node-config]
@@ -176,7 +172,7 @@
                      {:type "Observation"
                       :codes #elm/list [#elm/code ["sys-def-131750"
                                                    "code-192300"]]}
-                expr (c/compile context elm)]
+                expr (ctu/compile context elm)]
             (with-db [db node]
               (let [patient (ctu/resource db "Patient" "0")]
 
@@ -195,14 +191,12 @@
 
                 (ctu/testing-constant-resolve-refs expr)
 
-                (ctu/testing-constant-resolve-params expr)
-
                 (testing "optimize"
                   (is (= expr (c/optimize expr db))))
 
                 (testing "form"
                   (has-form expr
-                    '(retrieve "Observation" [["code" "system-192253|code-192300"]])))))))
+                    '(retrieve-related "Patient" (context-resource) "Observation" [["code" "system-192253|code-192300"]])))))))
 
         (testing "optimizing into an empty list because Observation isn't available"
           (with-system [{:blaze.db/keys [node] terminology-service ::ts/local :blaze/keys [value-set-expander]} api-stub/mem-node-config]
@@ -220,7 +214,7 @@
                        {:type "Observation"
                         :codes #elm/list [#elm/code ["sys-def-131750"
                                                      "code-192300"]]}
-                  expr (c/compile context elm)]
+                  expr (ctu/compile context elm)]
               (with-db [db node]
 
                 (has-form (c/optimize expr db) []))))))
@@ -262,7 +256,7 @@
                       :codes
                       #elm/list [#elm/code ["sys-def-131750" "code-192300"]
                                  #elm/code ["sys-def-131750" "code-140541"]]}
-                expr (c/compile context elm)]
+                expr (ctu/compile context elm)]
             (with-db [db node]
               (let [patient (ctu/resource db "Patient" "0")]
 
@@ -283,18 +277,16 @@
 
                 (ctu/testing-constant-resolve-refs expr)
 
-                (ctu/testing-constant-resolve-params expr)
-
                 (testing "optimize"
                   (is (= expr (c/optimize expr db))))
 
                 (testing "form"
                   (has-form expr
-                    '(retrieve
-                      "Observation"
-                      [["code"
-                        "system-192253|code-192300"
-                        "system-192253|code-140541"]]))))))))
+                    '(retrieve-related "Patient" (context-resource)
+                                       "Observation"
+                                       [["code"
+                                         "system-192253|code-192300"
+                                         "system-192253|code-140541"]]))))))))
 
       (testing "with one concept"
         (with-system-data [{:blaze.db/keys [node]} api-stub/mem-node-config]
@@ -334,7 +326,7 @@
                          [[#elm/code ["sys-def-131750" "code-192300"]
                            #elm/code ["sys-def-131750" "code-140541"]]]
                         "codes"]}
-                expr (c/compile context elm)]
+                expr (ctu/compile context elm)]
             (with-db [db node]
               (let [patient (ctu/resource db "Patient" "0")]
 
@@ -355,18 +347,16 @@
 
                 (ctu/testing-constant-resolve-refs expr)
 
-                (ctu/testing-constant-resolve-params expr)
-
                 (testing "optimize"
                   (is (= expr (c/optimize expr db))))
 
                 (testing "form"
                   (has-form expr
-                    '(retrieve
-                      "Observation"
-                      [["code"
-                        "system-192253|code-192300"
-                        "system-192253|code-140541"]]))))))))
+                    '(retrieve-related "Patient" (context-resource)
+                                       "Observation"
+                                       [["code"
+                                         "system-192253|code-192300"
+                                         "system-192253|code-140541"]]))))))))
 
       (testing "with value set reference"
         (with-system-data [{:blaze.db/keys [node] terminology-service ::ts/local :blaze/keys [value-set-expander]} api-stub/mem-node-config]
@@ -412,7 +402,7 @@
                      {:type "Observation"
                       :codes #elm/value-set-ref "vs1"
                       :codeComparator "in"}
-                expr (c/compile context elm)]
+                expr (ctu/compile context elm)]
             (with-db [db node]
               (let [patient (ctu/resource db "Patient" "0")]
 
@@ -433,25 +423,23 @@
 
                 (ctu/testing-constant-resolve-refs expr)
 
-                (ctu/testing-constant-resolve-params expr)
-
                 (testing "optimize"
                   (is (= expr (c/optimize expr db))))
 
                 (testing "form"
                   (has-form expr
-                    '(retrieve
-                      "Observation"
-                      [["code"
-                        "http://system-115910|code-115927"
-                        "http://system-115910|code-140541"]])))
+                    '(retrieve-related "Patient" (context-resource)
+                                       "Observation"
+                                       [["code"
+                                         "http://system-115910|code-115927"
+                                         "http://system-115910|code-140541"]])))
 
                 (testing "display form"
-                  (is (= '(retrieve
-                           "Observation"
-                           [["code:in"
-                             "http://fhir.org/VCL?v1=(http://system-115910)*"]])
-                         (core/display-form expr)))))))))
+                  (is (= '(retrieve-related "Patient" (context-resource)
+                                            "Observation"
+                                            [["code:in"
+                                              "http://fhir.org/VCL?v1=(http://system-115910)*"]])
+                         (core/display-form (c/compile context (ctu/parse context elm)))))))))))
 
       (testing "unknown code property"
         (with-system [{:blaze.db/keys [node] terminology-service ::ts/local :blaze/keys [value-set-expander]} api-stub/mem-node-config]
@@ -471,7 +459,7 @@
                                                    "code-225809"]]
                       :code-property "foo"}]
 
-            (given (ba/try-anomaly (c/compile context elm))
+            (given (ba/try-anomaly (ctu/compile context elm))
               ::anom/category := ::anom/not-found
               ::anom/message := "The search-param with code `foo` and type `Observation` was not found."))))))
 
@@ -496,7 +484,7 @@
               {:node node
                :eval-context "Specimen"
                :library {}}
-              expr (c/compile context ctu/patient-retrieve-elm)]
+              expr (ctu/compile context ctu/patient-retrieve-elm)]
           (with-db [db node]
             (let [eval-ctx (eval-context db)]
 
@@ -528,18 +516,16 @@
 
               (ctu/testing-constant-resolve-refs expr)
 
-              (ctu/testing-constant-resolve-params expr)
-
               (ctu/testing-constant-optimize expr)
 
               (testing "form"
                 (has-form expr
-                  '(retrieve (Specimen) "Patient"))))))))
+                  '(retrieve-related "Specimen" (context-resource) "Patient"))))))))
 
     (testing "non-Patient type"
       (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
         (let [context {:node node :eval-context "Specimen" :library {}}]
-          (given (ba/try-anomaly (c/compile context #elm/retrieve{:type "Observation"}))
+          (given (ba/try-anomaly (ctu/compile context #elm/retrieve{:type "Observation"}))
             ::anom/category := ::anom/unsupported
             ::anom/message := "Unsupported retrieve of type `Observation` in `Specimen` context.")))))
 
@@ -568,7 +554,7 @@
                    {:type "Medication"
                     :codes #elm/list [#elm/code ["sys-def-225944"
                                                  "code-225809"]]}
-              expr (c/compile context elm)]
+              expr (ctu/compile context elm)]
           (with-db [db node]
 
             (testing "eval"
@@ -585,8 +571,6 @@
             (ctu/testing-constant-patient-count expr)
 
             (ctu/testing-constant-resolve-refs expr)
-
-            (ctu/testing-constant-resolve-params expr)
 
             (ctu/testing-constant-optimize expr)
 
@@ -631,7 +615,7 @@
                           [Medication: {Code 'code-225809' from sys, Code 'code-140541' from sys}]
                         ")
               context (compile-context system)
-              {:keys [expression-defs]} (library/compile-library context library {})
+              {:keys [expression-defs]} (library/compile-library context (library/parse-library library) {})
               expr (:expression (get expression-defs "Medications"))]
           (with-db [db node]
 
@@ -651,8 +635,6 @@
             (ctu/testing-constant-patient-count expr)
 
             (ctu/testing-constant-resolve-refs expr)
-
-            (ctu/testing-constant-resolve-params expr)
 
             (ctu/testing-constant-optimize expr)
 
@@ -708,7 +690,7 @@
                    {:type "Observation"
                     :codes #elm/value-set-ref "vs1"
                     :codeComparator "in"}
-              expr (c/compile context elm)]
+              expr (ctu/compile context elm)]
           (with-db [db node]
             (let [patient (ctu/resource db "Patient" "0")]
 
@@ -729,8 +711,6 @@
 
               (ctu/testing-constant-resolve-refs expr)
 
-              (ctu/testing-constant-resolve-params expr)
-
               (testing "optimize"
                 (is (= expr (c/optimize expr db))))
 
@@ -747,7 +727,7 @@
                          "Observation"
                          [["code:in"
                            "http://fhir.org/VCL?v1=(http://system-115910)*"]])
-                       (core/display-form expr)))))))))
+                       (core/display-form (c/compile context (ctu/parse context elm)))))))))))
 
     (testing "unknown code property"
       (with-system [{:blaze.db/keys [node] terminology-service ::ts/local :blaze/keys [value-set-expander]} api-stub/mem-node-config]
@@ -767,17 +747,17 @@
                                                  "code-225809"]]
                     :code-property "foo"}]
 
-          (given (ba/try-anomaly (c/compile context elm))
+          (given (ba/try-anomaly (ctu/compile context elm))
             ::anom/category := ::anom/not-found
             ::anom/message := "The search-param with code `foo` and type `Medication` was not found."))))
 
     (testing "dynamic codes expression"
-      (given (ba/try-anomaly (c/compile {} #elm/retrieve{:type "Medication" :codes elm/today}))
+      (given (ba/try-anomaly (ctu/compile {} #elm/retrieve{:type "Medication" :codes elm/today}))
         ::anom/category := ::anom/unsupported
-        ::anom/message := "Unsupported dynamic codes expression `today` in Retrieve expression."))
+        ::anom/message := "Unsupported dynamic codes expression `(today)` in Retrieve expression."))
 
     (testing "list of non-codes"
-      (given (ba/try-anomaly (c/compile {} #elm/retrieve{:type "Medication" :codes #elm/list [#elm/integer "1"]}))
+      (given (ba/try-anomaly (ctu/compile {} #elm/retrieve{:type "Medication" :codes #elm/list [#elm/integer "1"]}))
         ::anom/category := ::anom/unsupported
         ::anom/message := "Unsupported dynamic codes expression `[1]` in Retrieve expression.")))
 
@@ -802,7 +782,7 @@
                           [\"name-133756\" -> Observation]
                         ")
               context (compile-context system)
-              {:keys [expression-defs]} (library/compile-library context library {})]
+              {:keys [expression-defs]} (library/compile-library context (library/parse-library library) {})]
           (with-db [db node]
             (let [patient (ctu/resource db "Patient" "0")
                   eval-context (assoc (eval-context db) :expression-defs expression-defs)
@@ -823,13 +803,11 @@
 
               (ctu/testing-constant-resolve-refs expr)
 
-              (ctu/testing-constant-resolve-params expr)
-
               (ctu/testing-constant-optimize expr)
 
               (testing "form"
                 (has-form expr
-                  '(retrieve (singleton-from (retrieve-resource)) "Observation"))))))))
+                  '(retrieve-related "Patient" (singleton-from (retrieve-resource)) "Observation"))))))))
 
     (testing "with pre-compiled database query"
       (with-system-data [{:blaze.db/keys [node] :as system} api-stub/mem-node-config]
@@ -859,7 +837,7 @@
                           [\"name-133730\" -> Observation: Code 'code-133657' from sys]
                         ")
               context (compile-context system)
-              {:keys [expression-defs]} (library/compile-library context library {})]
+              {:keys [expression-defs]} (library/compile-library context (library/parse-library library) {})]
           (with-db [db node]
             (let [patient (ctu/resource db "Patient" "0")
                   eval-context (assoc (eval-context db) :expression-defs expression-defs)
@@ -880,14 +858,12 @@
 
               (ctu/testing-constant-resolve-refs expr)
 
-              (ctu/testing-constant-resolve-params expr)
-
               (ctu/testing-constant-optimize expr)
 
               (testing "form"
                 (has-form expr
-                  '(retrieve (singleton-from (retrieve-resource)) "Observation"
-                             [["code" "system-133620|code-133657"]]))))))))
+                  '(retrieve-related "Patient" (singleton-from (retrieve-resource)) "Observation"
+                                     [["code" "system-133620|code-133657"]]))))))))
 
     (testing "with pre-compiled database query"
       (with-system-data [{:blaze.db/keys [node] :as system} api-stub/mem-node-config]
@@ -925,7 +901,7 @@
                           [\"name-133730\" -> Observation: vs1]
                         ")
               context (compile-context system)
-              {:keys [expression-defs]} (library/compile-library context library {})]
+              {:keys [expression-defs]} (library/compile-library context (library/parse-library library) {})]
           (with-db [db node]
             (let [patient (ctu/resource db "Patient" "0")
                   eval-context (assoc (eval-context db) :expression-defs expression-defs)
@@ -946,19 +922,17 @@
 
               (ctu/testing-constant-resolve-refs expr)
 
-              (ctu/testing-constant-resolve-params expr)
-
               (ctu/testing-constant-optimize expr)
 
               (testing "form"
                 (has-form expr
-                  '(retrieve (singleton-from (retrieve-resource)) "Observation"
-                             [["code" "http://system-133620|code-133657"
-                               "http://system-133620|code-140541"]])))
+                  '(retrieve-related "Patient" (singleton-from (retrieve-resource)) "Observation"
+                                     [["code" "http://system-133620|code-133657"
+                                       "http://system-133620|code-140541"]])))
 
               (testing "display form"
-                (is (= '(retrieve (singleton-from (retrieve-resource)) "Observation"
-                                  [["code:in" "http://fhir.org/VCL?v1=(http://system-133620)*"]])
+                (is (= '(retrieve-related "Patient" (singleton-from (retrieve-resource)) "Observation"
+                                          [["code:in" "http://fhir.org/VCL?v1=(http://system-133620)*"]])
                        (core/display-form expr)))))))))
 
     (testing "unknown code property"
@@ -977,7 +951,7 @@
                                                  "code-174911"]]
                     :code-property "foo"}]
 
-          (given (ba/try-anomaly (c/compile {:node node :library library :terminology-service terminology-service :value-set-expander value-set-expander} elm))
+          (given (ba/try-anomaly (ctu/compile {:node node :library library :terminology-service terminology-service :value-set-expander value-set-expander} elm))
             ::anom/category := ::anom/not-found
             ::anom/message := "The search-param with code `foo` and type `Observation` was not found."))))
 
@@ -995,7 +969,7 @@
                     :codes #elm/list [#elm/code ["sys-def-174848"
                                                  "code-174911"]]}]
 
-          (given (ba/try-anomaly (c/compile {:node node :library library :terminology-service terminology-service :value-set-expander value-set-expander} elm))
+          (given (ba/try-anomaly (ctu/compile {:node node :library library :terminology-service terminology-service :value-set-expander value-set-expander} elm))
             ::anom/category := ::anom/unsupported
             ::anom/message := "Unsupported related context retrieve expression without result type."))))
 
@@ -1014,13 +988,13 @@
                     :codes #elm/list [#elm/code ["sys-def-174848"
                                                  "code-174911"]]}]
 
-          (given (ba/try-anomaly (c/compile {:node node :library library :terminology-service terminology-service :value-set-expander value-set-expander} elm))
+          (given (ba/try-anomaly (ctu/compile {:node node :library library :terminology-service terminology-service :value-set-expander value-set-expander} elm))
             ::anom/category := ::anom/unsupported
             ::anom/message := "Unsupported related context retrieve expression with result type namespace of `urn:hl7-org:elm-types:r1`.")))))
 
   (testing "with unsupported type namespace"
     (let [elm {:type "Retrieve" :dataType "{foo}Bar"}]
-      (given (ba/try-anomaly (c/compile {} elm))
+      (given (ba/try-anomaly (ctu/compile {} elm))
         ::anom/category := ::anom/unsupported))))
 
 (deftest retrieve-execute-query-anomaly-test
@@ -1043,7 +1017,7 @@
                    {:type "Observation"
                     :codes #elm/list [#elm/code ["sys-def-141923"
                                                  "code-141929"]]}
-              expr (c/compile context elm)]
+              expr (ctu/compile context elm)]
           (with-db [db node]
             (let [patient (ctu/resource db "Patient" "0")]
 
@@ -1061,7 +1035,7 @@
                :eval-context "Patient"
                :library {}}
               elm #elm/retrieve {:type "Encounter"}
-              expr (c/compile context elm)]
+              expr (ctu/compile context elm)]
           (with-db [db node]
             (let [patient (ctu/resource db "Patient" "0")]
 
@@ -1088,7 +1062,7 @@
                    {:type "Observation"
                     :codes #elm/list [#elm/code ["sys-def-142425"
                                                  "code-142430"]]}
-              expr (c/compile context elm)]
+              expr (ctu/compile context elm)]
           (with-db [db node]
 
             (with-redefs [d/execute-query (fn [& _] (ba/fault "msg-142447"))]
@@ -1114,7 +1088,7 @@
                    {:type "Observation"
                     :codes #elm/list [#elm/code ["sys-def-142624"
                                                  "code-142628"]]}
-              expr (c/compile context elm)]
+              expr (ctu/compile context elm)]
           (with-db [db node]
 
             (with-redefs [d/execute-query (fn [& _] (ba/fault "msg-142647"))]
@@ -1148,4 +1122,39 @@
                      {:type "Observation"
                       :codes #elm/value-set-ref "vs1"
                       :codeComparator "in"}]
-            (is (= [] (c/compile context elm)))))))))
+            (is (= [] (ctu/compile context elm)))))))))
+
+(deftest compile-retrieve-form-test
+  (testing "invalid clauses"
+    (given (ba/try-anomaly (ctu/compile-form {} '(retrieve "Observation" "foo")))
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "Invalid clauses in form `(retrieve \"Observation\" \"foo\")`."))
+
+  (testing "missing context type"
+    (given (ba/try-anomaly (ctu/compile-form {} '(retrieve-related nil (context-resource) "Observation")))
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "Missing context type in form `(retrieve-related nil (context-resource) \"Observation\")`."))
+
+  (testing "missing context type with clauses"
+    (given (ba/try-anomaly (ctu/compile-form {} '(retrieve-related nil (context-resource) "Observation" [["code" "a|b"]])))
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "Missing context type in form `(retrieve-related nil (context-resource) \"Observation\" [[\"code\" \"a|b\"]])`.")))
+
+(deftest compile-context-resource-test
+  (let [expr (ctu/compile-form {} '(context-resource))]
+    (testing "eval"
+      (is (= {:id "0"} (core/-eval expr {} {:id "0"} nil))))
+
+    (testing "form"
+      (has-form expr '(context-resource)))))
+
+(deftest parse-retrieve-codes-test
+  (testing "codes of static code instances"
+    (is (= '(retrieve "Medication" [["code" "system-174409|code-174415"]])
+           (ctu/parse
+            {:eval-context "Unfiltered"}
+            #elm/retrieve
+             {:type "Medication"
+              :codes #elm/list [#elm/instance["{urn:hl7-org:elm-types:r1}Code"
+                                              {"system" #elm/string "system-174409"
+                                               "code" #elm/string "code-174415"}]]})))))

@@ -4,7 +4,7 @@
   Section numbers are according to
   https://cql.hl7.org/04-logicalspecification.html."
   (:require
-   [blaze.elm.compiler :as c]
+   [blaze.anomaly :as ba]
    [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.core-spec]
    [blaze.elm.compiler.date-time-operators]
@@ -19,7 +19,9 @@
    [clojure.spec.test.alpha :as st]
    [clojure.test :as test :refer [are deftest is testing]]
    [clojure.test.check.properties :as prop]
-   [java-time.api :as time])
+   [cognitect.anomalies :as anom]
+   [java-time.api :as time]
+   [juxt.iota :refer [given]])
   (:import
    [blaze.fhir.spec.type.system DateDate]
    [java.time OffsetDateTime]
@@ -66,57 +68,57 @@
 ;; null, but if it is, day must be null as well.
 (deftest compile-date-test
   (testing "Static Null year"
-    (is (nil? (c/compile {} #elm/date [{:type "null"}]))))
+    (is (nil? (ctu/compile {} #elm/date [{:type "null"}]))))
 
   (testing "Static year"
-    (is (= #system/date"2019" (c/compile {} #elm/date "2019"))))
+    (is (= #system/date"2019" (ctu/compile {} #elm/date "2019"))))
 
   (testing "Static year over 9.999"
-    (given-thrown (c/compile {} #elm/date "10000")
+    (given-thrown (ctu/compile {} #elm/date "10000")
       :message := "Invalid value for Year (valid values 1 - 9999): 10000"))
 
   (testing "Dynamic year has type :system/date"
     (let [compile-ctx {:library {:parameters {:def [{:name "year"}]}}}
           elm #elm/date [#elm/parameter-ref "year"]]
-      (is (= :system/date (system/type (c/compile compile-ctx elm))))))
+      (is (= :system/date (system/type (ctu/compile compile-ctx elm))))))
 
   (testing "Dynamic Null year"
     (let [compile-ctx {:library {:parameters {:def [{:name "year"}]}}}
           elm #elm/date [#elm/parameter-ref "year"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"year" nil}}]
-      (is (nil? (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"year" nil}]
+      (is (nil? (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Dynamic year"
     (let [compile-ctx {:library {:parameters {:def [{:name "year"}]}}}
           elm #elm/date [#elm/parameter-ref "year"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"year" 2019}}]
-      (is (= #system/date"2019" (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"year" 2019}]
+      (is (= #system/date"2019" (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Dynamic Null month"
     (let [compile-ctx {:library {:parameters {:def [{:name "month"}]}}}
           elm #elm/date [#elm/integer "2018" #elm/parameter-ref "month"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"month" nil}}]
-      (is (= #system/date"2018" (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"month" nil}]
+      (is (= #system/date"2018" (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Static year-month"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/date "2019-03"
       #system/date"2019-03"))
 
   (testing "Dynamic year-month has type :system/date"
     (let [compile-ctx {:library {:parameters {:def [{:name "month"}]}}}
           elm #elm/date [#elm/integer "2019" #elm/parameter-ref "month"]]
-      (is (= :system/date (system/type (c/compile compile-ctx elm))))))
+      (is (= :system/date (system/type (ctu/compile compile-ctx elm))))))
 
   (testing "Dynamic year-month"
     (let [compile-ctx {:library {:parameters {:def [{:name "month"}]}}}
           elm #elm/date [#elm/integer "2019" #elm/parameter-ref "month"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"month" 3}}]
-      (is (= #system/date"2019-03" (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"month" 3}]
+      (is (= #system/date"2019-03" (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Dynamic Null month and day"
     (let [compile-ctx {:library
@@ -124,28 +126,28 @@
           elm #elm/date [#elm/integer "2020"
                          #elm/parameter-ref "month"
                          #elm/parameter-ref "day"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"month" nil "day" nil}}]
-      (is (= #system/date"2020" (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"month" nil "day" nil}]
+      (is (= #system/date"2020" (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Dynamic date has type :system/date"
     (let [compile-ctx {:library {:parameters {:def [{:name "day"}]}}}
           elm #elm/date [#elm/integer "2018"
                          #elm/integer "5"
                          #elm/parameter-ref "day"]]
-      (is (= :system/date (system/type (c/compile compile-ctx elm))))))
+      (is (= :system/date (system/type (ctu/compile compile-ctx elm))))))
 
   (testing "Dynamic Null day"
     (let [compile-ctx {:library {:parameters {:def [{:name "day"}]}}}
           elm #elm/date [#elm/integer "2018"
                          #elm/integer "5"
                          #elm/parameter-ref "day"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"day" nil}}]
-      (is (= #system/date"2018-05" (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"day" nil}]
+      (is (= #system/date"2018-05" (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Static date"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/date "2019-03-23"
       #system/date"2019-03-23"))
 
@@ -154,24 +156,24 @@
           elm #elm/date [#elm/integer "2019"
                          #elm/integer "3"
                          #elm/parameter-ref "day"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"day" 23}}]
-      (is (= #system/date"2019-03-23" (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"day" 23}]
+      (is (= #system/date"2019-03-23" (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "an ELM year (only literals) always compiles to a System.Date"
     (satisfies-prop 100
       (prop/for-all [year (s/gen :elm/literal-year)]
-        (system/date? (c/compile {} year)))))
+        (system/date? (ctu/compile {} year)))))
 
   (testing "an ELM year-month (only literals) always compiles to a System.Date"
     (satisfies-prop 100
       (prop/for-all [year-month (s/gen :elm/literal-year-month)]
-        (system/date? (c/compile {} year-month)))))
+        (system/date? (ctu/compile {} year-month)))))
 
   (testing "an ELM date (only literals) always compiles to something implementing Temporal"
     (satisfies-prop 100
       (prop/for-all [date (s/gen :elm/literal-date)]
-        (instance? Temporal (c/compile {} date)))))
+        (instance? Temporal (ctu/compile {} date)))))
 
   (testing "form and static"
     (let [compile-ctx {:library
@@ -183,18 +185,18 @@
 
       (testing "year"
         (let [elm #elm/date [#elm/parameter-ref "year"]
-              expr (c/compile compile-ctx elm)]
+              expr (ctu/compile compile-ctx elm)]
 
-          (has-form expr '(date (param-ref "year")))
+          (has-form expr '(date year))
 
           (is (false? (core/-static expr)))))
 
       (testing "year-month"
         (let [elm #elm/date [#elm/parameter-ref "year"
                              #elm/parameter-ref "month"]
-              expr (c/compile compile-ctx elm)]
+              expr (ctu/compile compile-ctx elm)]
 
-          (has-form expr '(date (param-ref "year") (param-ref "month")))
+          (has-form expr '(date year month))
 
           (is (false? (core/-static expr)))))
 
@@ -202,54 +204,11 @@
         (let [elm #elm/date [#elm/parameter-ref "year"
                              #elm/parameter-ref "month"
                              #elm/parameter-ref "day"]
-              expr (c/compile compile-ctx elm)]
+              expr (ctu/compile compile-ctx elm)]
 
-          (has-form expr '(date (param-ref "year") (param-ref "month") (param-ref "day")))
+          (has-form expr '(date year month day))
 
           (is (false? (core/-static expr)))))))
-
-  (testing "resolve parameters"
-    (let [compile-ctx {:library
-                       {:parameters
-                        {:def
-                         [{:name "year"}
-                          {:name "month"}
-                          {:name "day"}
-                          {:name "x"}]}}}]
-
-      (testing "year"
-        (testing "with parameter-ref in expression with unresolved parameter-ref"
-          (let [elm #elm/date [#elm/add [#elm/parameter-ref "year" #elm/parameter-ref "x"]]
-                expr (c/resolve-params (c/compile compile-ctx elm) {"year" 2024})]
-            (has-form expr '(date (add 2024 (param-ref "x")))))))
-
-      (testing "year-month"
-        (let [elm #elm/date [#elm/parameter-ref "year" #elm/parameter-ref "month"]]
-
-          (testing "with only the year parameter-ref resolved"
-            (let [expr (c/resolve-params (c/compile compile-ctx elm) {"year" 2024})]
-              (has-form expr '(date 2024 (param-ref "month")))))
-
-          (testing "with only the month parameter-ref resolved"
-            (let [expr (c/resolve-params (c/compile compile-ctx elm) {"month" 6})]
-              (has-form expr '(date (param-ref "year") 6))))))
-
-      (testing "date"
-        (let [elm #elm/date [#elm/parameter-ref "year"
-                             #elm/parameter-ref "month"
-                             #elm/parameter-ref "day"]]
-
-          (testing "with only the year parameter-ref resolved"
-            (let [expr (c/resolve-params (c/compile compile-ctx elm) {"year" 2024})]
-              (has-form expr '(date 2024 (param-ref "month") (param-ref "day")))))
-
-          (testing "with only the month parameter-ref resolved"
-            (let [expr (c/resolve-params (c/compile compile-ctx elm) {"month" 6})]
-              (has-form expr '(date (param-ref "year") 6 (param-ref "day")))))
-
-          (testing "with only the day parameter-ref resolved"
-            (let [expr (c/resolve-params (c/compile compile-ctx elm) {"day" 15})]
-              (has-form expr '(date (param-ref "year") (param-ref "month") 15))))))))
 
   (ctu/testing-unary-op elm/date)
   (ctu/testing-binary-op elm/date)
@@ -262,7 +221,7 @@
 ;;
 ;; If the argument is null, the result is null.
 (deftest compile-date-from-test
-  (are [x res] (= res (c/compile {} (elm/date-from x)))
+  (are [x res] (= res (ctu/compile {} (elm/date-from x)))
     #elm/date "2019" #system/date"2019"
     #elm/date "2019-04" #system/date"2019-04"
     #elm/date "2019-04-17" #system/date"2019-04-17"
@@ -304,43 +263,43 @@
 ;; the evaluation request.
 (deftest compile-date-time-test
   (testing "Static Null year"
-    (is (nil? (c/compile {} #elm/date-time[{:type "null"}]))))
+    (is (nil? (ctu/compile {} #elm/date-time[{:type "null"}]))))
 
   (testing "Static year"
-    (is (= #system/date-time"2019" (c/compile {} #elm/date-time"2019"))))
+    (is (= #system/date-time"2019" (ctu/compile {} #elm/date-time"2019"))))
 
   (testing "Dynamic Null year"
     (let [compile-ctx {:library {:parameters {:def [{:name "year"}]}}}
           elm #elm/date-time[#elm/parameter-ref "year"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"year" nil}}]
-      (is (nil? (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"year" nil}]
+      (is (nil? (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Dynamic year"
     (let [compile-ctx {:library {:parameters {:def [{:name "year"}]}}}
           elm #elm/date-time[#elm/parameter-ref "year"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"year" 2019}}]
-      (is (= #system/date-time"2019" (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"year" 2019}]
+      (is (= #system/date-time"2019" (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Dynamic Null month"
     (let [compile-ctx {:library {:parameters {:def [{:name "month"}]}}}
           elm #elm/date-time[#elm/integer "2018" #elm/parameter-ref "month"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"month" nil}}]
-      (is (= #system/date-time"2018" (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"month" nil}]
+      (is (= #system/date-time"2018" (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Static year-month"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/date-time"2019-03"
       #system/date-time"2019-03"))
 
   (testing "Dynamic year-month"
     (let [compile-ctx {:library {:parameters {:def [{:name "month"}]}}}
           elm #elm/date-time[#elm/integer "2019" #elm/parameter-ref "month"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"month" 3}}]
-      (is (= #system/date-time"2019-03" (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"month" 3}]
+      (is (= #system/date-time"2019-03" (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Dynamic Null month and day"
     (let [compile-ctx {:library
@@ -348,21 +307,21 @@
           elm #elm/date-time[#elm/integer "2020"
                              #elm/parameter-ref "month"
                              #elm/parameter-ref "day"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"month" nil "day" nil}}]
-      (is (= #system/date-time"2020" (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"month" nil "day" nil}]
+      (is (= #system/date-time"2020" (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Dynamic Null day"
     (let [compile-ctx {:library {:parameters {:def [{:name "day"}]}}}
           elm #elm/date-time[#elm/integer "2018"
                              #elm/integer "5"
                              #elm/parameter-ref "day"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"day" nil}}]
-      (is (= #system/date-time"2018-05" (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"day" nil}]
+      (is (= #system/date-time"2018-05" (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Static date"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/date-time"2019-03-23"
       #system/date-time"2019-03-23"))
 
@@ -371,12 +330,12 @@
           elm #elm/date-time[#elm/integer "2019"
                              #elm/integer "3"
                              #elm/parameter-ref "day"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"day" 23}}]
-      (is (= #system/date-time"2019-03-23" (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"day" 23}]
+      (is (= #system/date-time"2019-03-23" (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Static hour"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/date-time"2019-03-23T12"
       (system/date-time 2019 3 23 12 0 0)))
 
@@ -386,32 +345,32 @@
                              #elm/integer "3"
                              #elm/integer "23"
                              #elm/parameter-ref "hour"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"hour" 12}}]
+          expr (ctu/compile compile-ctx elm)
+          scope {"hour" 12}]
       (is (= (system/date-time 2019 3 23 12 0 0)
-             (core/-eval expr eval-ctx nil nil)))))
+             (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "minute"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/date-time"2019-03-23T12:13"
       (system/date-time 2019 3 23 12 13 0)))
 
   (testing "second"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/date-time"2019-03-23T12:13:14"
       (system/date-time 2019 3 23 12 13 14)))
 
   (testing "millisecond"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/date-time"2019-03-23T12:13:14.1"
       (system/date-time 2019 3 23 12 13 14 1)))
 
   (testing "Invalid DateTime above max value"
-    (are [elm] (thrown? Exception (c/compile {} elm))
+    (are [elm] (thrown? Exception (ctu/compile {} elm))
       #elm/date-time"10000-12-31T23:59:59.999"))
 
   (testing "with timezone offset"
-    (are [elm res] (= res (core/-eval (c/compile {} elm) {:now ctu/now} nil nil))
+    (are [elm res] (= res (core/-eval (ctu/compile {} elm) {:now ctu/now} nil nil))
       #elm/date-time[#elm/integer "2019" #elm/integer "3" #elm/integer "23"
                      #elm/integer "12" #elm/integer "13" #elm/integer "14" #elm/integer "0"
                      #elm/decimal "-2"]
@@ -443,7 +402,7 @@
       (system/date-time 2012 3 10 3 20 0 999)))
 
   (testing "with decimal timezone offset"
-    (are [elm res] (= res (core/-eval (c/compile {} elm) {:now ctu/now} nil nil))
+    (are [elm res] (= res (core/-eval (ctu/compile {} elm) {:now ctu/now} nil nil))
       #elm/date-time[#elm/integer "2019" #elm/integer "3" #elm/integer "23"
                      #elm/integer "12" #elm/integer "13" #elm/integer "14" #elm/integer "0"
                      #elm/decimal "1.5"]
@@ -452,7 +411,7 @@
   (testing "an ELM date-time (only literals) always evaluates to a System.DateTime"
     (satisfies-prop 100
       (prop/for-all [date-time (s/gen :elm/literal-date-time)]
-        (system/date-time? (core/-eval (c/compile {} date-time) {:now ctu/now} nil nil)))))
+        (system/date-time? (core/-eval (ctu/compile {} date-time) {:now ctu/now} nil nil)))))
 
   (testing "form and static"
     (let [compile-ctx {:library
@@ -469,18 +428,18 @@
 
       (testing "year"
         (let [elm #elm/date-time [#elm/parameter-ref "year"]
-              expr (c/compile compile-ctx elm)]
+              expr (ctu/compile compile-ctx elm)]
 
-          (has-form expr '(date-time (param-ref "year")))
+          (has-form expr '(date-time year))
 
           (is (false? (core/-static expr)))))
 
       (testing "year-month"
         (let [elm #elm/date-time [#elm/parameter-ref "year"
                                   #elm/parameter-ref "month"]
-              expr (c/compile compile-ctx elm)]
+              expr (ctu/compile compile-ctx elm)]
 
-          (has-form expr '(date-time (param-ref "year") (param-ref "month")))
+          (has-form expr '(date-time year month))
 
           (is (false? (core/-static expr)))))
 
@@ -488,10 +447,10 @@
         (let [elm #elm/date-time [#elm/parameter-ref "year"
                                   #elm/parameter-ref "month"
                                   #elm/parameter-ref "day"]
-              expr (c/compile compile-ctx elm)]
+              expr (ctu/compile compile-ctx elm)]
 
-          (has-form expr '(date-time (param-ref "year") (param-ref "month")
-                                     (param-ref "day")))
+          (has-form expr '(date-time year month
+                                     day))
 
           (is (false? (core/-static expr)))))
 
@@ -505,7 +464,7 @@
                                     #elm/integer "6"
                                     #elm/integer "7"
                                     #elm/integer "8"]
-                expr (c/compile compile-ctx elm)]
+                expr (ctu/compile compile-ctx elm)]
 
             (has-form expr '(date-time 1 2 3 4 5 6 7 8))
 
@@ -520,12 +479,12 @@
                                     #elm/parameter-ref "second"
                                     #elm/parameter-ref "millisecond"
                                     #elm/integer "1"]
-                expr (c/compile compile-ctx elm)]
+                expr (ctu/compile compile-ctx elm)]
 
-            (has-form expr '(date-time (param-ref "year") (param-ref "month")
-                                       (param-ref "day") (param-ref "hour")
-                                       (param-ref "minute") (param-ref "second")
-                                       (param-ref "millisecond") 1))
+            (has-form expr '(date-time year month
+                                       day hour
+                                       minute second
+                                       millisecond 1))
 
             (is (false? (core/-static expr)))))
 
@@ -538,13 +497,13 @@
                                     #elm/parameter-ref "second"
                                     #elm/parameter-ref "millisecond"
                                     #elm/parameter-ref "timezone-offset"]
-                expr (c/compile compile-ctx elm)]
+                expr (ctu/compile compile-ctx elm)]
 
-            (has-form expr '(date-time (param-ref "year") (param-ref "month")
-                                       (param-ref "day") (param-ref "hour")
-                                       (param-ref "minute") (param-ref "second")
-                                       (param-ref "millisecond")
-                                       (param-ref "timezone-offset")))
+            (has-form expr '(date-time year month
+                                       day hour
+                                       minute second
+                                       millisecond
+                                       (ref "timezone-offset")))
 
             (is (false? (core/-static expr))))))
 
@@ -554,10 +513,10 @@
                                     #elm/parameter-ref "month"
                                     #elm/parameter-ref "day"
                                     #elm/parameter-ref "hour"]
-                expr (c/compile compile-ctx elm)]
+                expr (ctu/compile compile-ctx elm)]
 
-            (has-form expr '(date-time (param-ref "year") (param-ref "month")
-                                       (param-ref "day") (param-ref "hour")
+            (has-form expr '(date-time year month
+                                       day hour
                                        0 0 0))
 
             (is (false? (core/-static expr)))))
@@ -568,11 +527,11 @@
                                     #elm/parameter-ref "day"
                                     #elm/parameter-ref "hour"
                                     #elm/parameter-ref "minute"]
-                expr (c/compile compile-ctx elm)]
+                expr (ctu/compile compile-ctx elm)]
 
-            (has-form expr '(date-time (param-ref "year") (param-ref "month")
-                                       (param-ref "day") (param-ref "hour")
-                                       (param-ref "minute") 0 0))
+            (has-form expr '(date-time year month
+                                       day hour
+                                       minute 0 0))
 
             (is (false? (core/-static expr)))))
 
@@ -583,11 +542,11 @@
                                     #elm/parameter-ref "hour"
                                     #elm/parameter-ref "minute"
                                     #elm/parameter-ref "second"]
-                expr (c/compile compile-ctx elm)]
+                expr (ctu/compile compile-ctx elm)]
 
-            (has-form expr '(date-time (param-ref "year") (param-ref "month")
-                                       (param-ref "day") (param-ref "hour")
-                                       (param-ref "minute") (param-ref "second") 0))
+            (has-form expr '(date-time year month
+                                       day hour
+                                       minute second 0))
 
             (is (false? (core/-static expr)))))
 
@@ -599,100 +558,14 @@
                                     #elm/parameter-ref "minute"
                                     #elm/parameter-ref "second"
                                     #elm/parameter-ref "millisecond"]
-                expr (c/compile compile-ctx elm)]
+                expr (ctu/compile compile-ctx elm)]
 
-            (has-form expr '(date-time (param-ref "year") (param-ref "month")
-                                       (param-ref "day") (param-ref "hour")
-                                       (param-ref "minute") (param-ref "second")
-                                       (param-ref "millisecond")))
+            (has-form expr '(date-time year month
+                                       day hour
+                                       minute second
+                                       millisecond))
 
             (is (false? (core/-static expr))))))))
-
-  (testing "resolve parameters"
-    (let [compile-ctx {:library
-                       {:parameters
-                        {:def
-                         [{:name "year"}
-                          {:name "month"}
-                          {:name "day"}
-                          {:name "hour"}
-                          {:name "minute"}
-                          {:name "second"}
-                          {:name "millisecond"}
-                          {:name "timezone-offset"}
-                          {:name "x"}]}}}]
-
-      (testing "year"
-        (testing "with parameter-ref in expression with unresolved parameter-ref"
-          (let [elm #elm/date-time [#elm/add [#elm/parameter-ref "year" #elm/parameter-ref "x"]]
-                expr (c/resolve-params (c/compile compile-ctx elm) {"year" 2024})]
-            (has-form expr '(date-time (add 2024 (param-ref "x")))))))
-
-      (testing "year-month"
-        (let [elm #elm/date-time [#elm/parameter-ref "year" #elm/parameter-ref "month"]]
-
-          (testing "with only the year parameter-ref resolved"
-            (let [expr (c/resolve-params (c/compile compile-ctx elm) {"year" 2024})]
-              (has-form expr '(date-time 2024 (param-ref "month")))))
-
-          (testing "with only the month parameter-ref resolved"
-            (let [expr (c/resolve-params (c/compile compile-ctx elm) {"month" 6})]
-              (has-form expr '(date-time (param-ref "year") 6))))))
-
-      (testing "date"
-        (let [elm #elm/date-time [#elm/parameter-ref "year"
-                                  #elm/parameter-ref "month"
-                                  #elm/parameter-ref "day"]]
-
-          (testing "with only the year parameter-ref resolved"
-            (let [expr (c/resolve-params (c/compile compile-ctx elm) {"year" 2024})]
-              (has-form expr '(date-time 2024 (param-ref "month") (param-ref "day")))))
-
-          (testing "with only the month parameter-ref resolved"
-            (let [expr (c/resolve-params (c/compile compile-ctx elm) {"month" 6})]
-              (has-form expr '(date-time (param-ref "year") 6 (param-ref "day")))))
-
-          (testing "with only the day parameter-ref resolved"
-            (let [expr (c/resolve-params (c/compile compile-ctx elm) {"day" 15})]
-              (has-form expr '(date-time (param-ref "year") (param-ref "month") 15))))))
-
-      (testing "with timezone offset"
-        (let [elm #elm/date-time [#elm/parameter-ref "year"
-                                  #elm/parameter-ref "month"
-                                  #elm/parameter-ref "day"
-                                  #elm/parameter-ref "hour"
-                                  #elm/parameter-ref "minute"
-                                  #elm/parameter-ref "second"
-                                  #elm/parameter-ref "millisecond"
-                                  #elm/parameter-ref "timezone-offset"]]
-
-          (testing "with all parameter-refs resolved"
-            (let [params {"year" 2024 "month" 6 "day" 15 "hour" 16
-                          "minute" 50 "second" 23 "millisecond" 42
-                          "timezone-offset" 1.5M}
-                  expr (c/resolve-params (c/compile compile-ctx elm) params)]
-              (has-form expr '(date-time 2024 6 15 16 50 23 42 1.5M))))
-
-          (testing "with only the year parameter-ref resolved"
-            (let [expr (c/resolve-params (c/compile compile-ctx elm) {"year" 2024})]
-              (has-form expr '(date-time 2024 (param-ref "month") (param-ref "day")
-                                         (param-ref "hour") (param-ref "minute")
-                                         (param-ref "second") (param-ref "millisecond")
-                                         (param-ref "timezone-offset")))))
-
-          (testing "with only the month parameter-ref resolved"
-            (let [expr (c/resolve-params (c/compile compile-ctx elm) {"month" 6})]
-              (has-form expr '(date-time (param-ref "year") 6 (param-ref "day")
-                                         (param-ref "hour") (param-ref "minute")
-                                         (param-ref "second") (param-ref "millisecond")
-                                         (param-ref "timezone-offset")))))
-
-          (testing "with only the day parameter-ref resolved"
-            (let [expr (c/resolve-params (c/compile compile-ctx elm) {"day" 15})]
-              (has-form expr '(date-time (param-ref "year") (param-ref "month") 15
-                                         (param-ref "hour") (param-ref "minute")
-                                         (param-ref "second") (param-ref "millisecond")
-                                         (param-ref "timezone-offset")))))))))
 
   (ctu/testing-unary-op elm/date-time)
   (ctu/testing-binary-op elm/date-time)
@@ -884,7 +757,7 @@
 ;; request, allowing the evaluation to be performed with the same timezone
 ;; offset information as the data delivered with the evaluation request.
 (deftest compile-now-test
-  (are [elm res] (= res (core/-eval (c/compile {} elm) {:now ctu/now} nil nil))
+  (are [elm res] (= res (core/-eval (ctu/compile {} elm) {:now ctu/now} nil nil))
     {:type "Now"}
     (p/to-date-time ctu/now ctu/now)))
 
@@ -1187,31 +1060,31 @@
 ;; of comparison.
 (deftest compile-time-test
   (testing "Static hour"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/time [#elm/integer "12"]
       (date-time/local-time 12)))
 
   (testing "Dynamic hour"
     (let [compile-ctx {:library {:parameters {:def [{:name "hour"}]}}}
           elm #elm/time [#elm/parameter-ref "hour"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"hour" 12}}]
-      (is (= (date-time/local-time 12) (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"hour" 12}]
+      (is (= (date-time/local-time 12) (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Static hour-minute"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/time [#elm/integer "12" #elm/integer "13"]
       (date-time/local-time 12 13)))
 
   (testing "Dynamic hour-minute"
     (let [compile-ctx {:library {:parameters {:def [{:name "minute"}]}}}
           elm #elm/time [#elm/integer "12" #elm/parameter-ref "minute"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"minute" 13}}]
-      (is (= (date-time/local-time 12 13) (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"minute" 13}]
+      (is (= (date-time/local-time 12 13) (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Static hour-minute-second"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/time [#elm/integer "12" #elm/integer "13" #elm/integer "14"]
       (date-time/local-time 12 13 14)))
 
@@ -1220,12 +1093,12 @@
           elm #elm/time [#elm/integer "12"
                          #elm/integer "13"
                          #elm/parameter-ref "second"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"second" 14}}]
-      (is (= (date-time/local-time 12 13 14) (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"second" 14}]
+      (is (= (date-time/local-time 12 13 14) (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "Static hour-minute-second-millisecond"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/time [#elm/integer "12" #elm/integer "13" #elm/integer "14"
                  #elm/integer "15"]
       (date-time/local-time 12 13 14 15)))
@@ -1236,14 +1109,14 @@
                          #elm/integer "13"
                          #elm/integer "14"
                          #elm/parameter-ref "millisecond"]
-          expr (c/compile compile-ctx elm)
-          eval-ctx {:parameters {"millisecond" 15}}]
-      (is (= (date-time/local-time 12 13 14 15) (core/-eval expr eval-ctx nil nil)))))
+          expr (ctu/compile compile-ctx elm)
+          scope {"millisecond" 15}]
+      (is (= (date-time/local-time 12 13 14 15) (core/-eval expr {:now ctu/now} nil scope)))))
 
   (testing "an ELM time (only literals) always compiles to a LocalTime"
     (satisfies-prop 100
       (prop/for-all [time (s/gen :elm/time)]
-        (date-time/local-time? (c/compile {} time)))))
+        (date-time/local-time? (ctu/compile {} time)))))
 
   (testing "form and static"
     (let [compile-ctx {:library
@@ -1256,18 +1129,18 @@
 
       (testing "hour"
         (let [elm #elm/time [#elm/parameter-ref "hour"]
-              expr (c/compile compile-ctx elm)]
+              expr (ctu/compile compile-ctx elm)]
 
-          (has-form expr '(time (param-ref "hour")))
+          (has-form expr '(time hour))
 
           (is (false? (core/-static expr)))))
 
       (testing "minute"
         (let [elm #elm/time [#elm/parameter-ref "hour"
                              #elm/parameter-ref "minute"]
-              expr (c/compile compile-ctx elm)]
+              expr (ctu/compile compile-ctx elm)]
 
-          (has-form expr '(time (param-ref "hour") (param-ref "minute")))
+          (has-form expr '(time hour minute))
 
           (is (false? (core/-static expr)))))
 
@@ -1275,10 +1148,10 @@
         (let [elm #elm/time [#elm/parameter-ref "hour"
                              #elm/parameter-ref "minute"
                              #elm/parameter-ref "second"]
-              expr (c/compile compile-ctx elm)]
+              expr (ctu/compile compile-ctx elm)]
 
-          (has-form expr '(time (param-ref "hour") (param-ref "minute")
-                                (param-ref "second")))
+          (has-form expr '(time hour minute
+                                second))
 
           (is (false? (core/-static expr)))))
 
@@ -1287,10 +1160,10 @@
                              #elm/parameter-ref "minute"
                              #elm/parameter-ref "second"
                              #elm/parameter-ref "millisecond"]
-              expr (c/compile compile-ctx elm)]
+              expr (ctu/compile compile-ctx elm)]
 
-          (has-form expr '(time (param-ref "hour") (param-ref "minute")
-                                (param-ref "second") (param-ref "millisecond")))
+          (has-form expr '(time hour minute
+                                second millisecond))
 
           (is (false? (core/-static expr)))))))
 
@@ -1304,7 +1177,7 @@
 ;; associated with the evaluation request. See the Now operator for more
 ;; information on the rationale for defining the TimeOfDay operator in this way.
 (deftest compile-time-of-day-test
-  (are [res] (= res (core/-eval (c/compile {} elm/time-of-day) {:now ctu/now} nil nil))
+  (are [res] (= res (core/-eval (ctu/compile {} elm/time-of-day) {:now ctu/now} nil nil))
     (time/local-time ctu/now))
 
   (ctu/testing-constant-dynamic elm/time-of-day)
@@ -1318,9 +1191,20 @@
 ;; more information on the rationale for defining the Today operator in this
 ;; way.
 (deftest compile-today-test
-  (are [res] (= res (core/-eval (c/compile {} elm/today) {:now ctu/now} nil nil))
+  (are [res] (= res (core/-eval (ctu/compile {} elm/today) {:now ctu/now} nil nil))
     (DateDate/fromLocalDate (.toLocalDate ^OffsetDateTime ctu/now)))
 
   (ctu/testing-constant-dynamic elm/today)
 
   (ctu/testing-constant-form elm/today))
+
+(deftest compile-date-time-form-test
+  (testing "timezone offset without hour"
+    (given (ba/try-anomaly (ctu/compile-form {} '(date-time 2020 1 1 nil nil nil nil 1)))
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "Need at least an hour if timezone offset is given."))
+
+  (testing "dynamic timezone offset without hour"
+    (given (ba/try-anomaly (ctu/compile-form {} '(date-time 2020 1 1 nil nil nil nil x)))
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "Need at least an hour if timezone offset is given.")))

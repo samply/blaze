@@ -215,6 +215,21 @@
   define InInitialPopulation:
     Patient.gender = Gender")
 
+(def library-unused-failing-definition
+  "library Retrieve
+  using FHIR version '4.0.0'
+  include FHIRHelpers version '4.0.0'
+
+  parameter Genders List<String>
+
+  context Patient
+
+  define InInitialPopulation:
+    Patient.gender in Genders
+
+  define Unused:
+    singleton from Genders")
+
 (def library-encounter
   "library Retrieve
   using FHIR version '4.0.0'
@@ -900,8 +915,8 @@
             (is (<= 0.1 (eval-duration (:resource @(measure/evaluate-measure context measure params)))))))))))
 
 (def ^:private measure-ops
-  ["resolve-library" "translate" "compile" "eval-unfiltered" "resolve-refs"
-   "optimize" "attach-cache" "evaluate"])
+  ["resolve-library" "translate" "parse" "compile" "eval-unfiltered"
+   "resolve-refs" "optimize" "attach-cache" "evaluate"])
 
 (defn- duration-counts []
   (into {} (map (juxt identity em-tu/duration-count)) measure-ops))
@@ -937,6 +952,7 @@
               (given (duration-count-increments counts)
                 "resolve-library" := 1
                 "translate" := 1
+                "parse" := 1
                 "compile" := 1
                 "eval-unfiltered" := 1
                 "resolve-refs" := 1
@@ -983,25 +999,43 @@
         ::ts/keys [local] :blaze/keys [value-set-expander]} config]
       [[[:put {:fhir/type :fhir/Library :id "0" :url #fhir/uri "0"
                :content [(library-content "library Test
-                                           define Error: (")]}]]]
+                                           define Error: (")]}]
+        [:put {:fhir/type :fhir/Library :id "1" :url #fhir/uri "1"
+               :content [(library-content "library Test
+                                           define Error: from ({1}) A, ({2}) B return A")]}]]]
 
       (with-db [db node]
         (let [context {:clock fixed-clock :rng-fn fixed-rng-fn :db db
                        :executor executor :terminology-service local :value-set-expander value-set-expander
                        :blaze/base-url "" ::reitit/router router}
-              measure (initial-population-measure "0")
               params {:period [#system/date "2000" #system/date "2020"]
-                      :report-type "population"}
-              counts (duration-counts)]
+                      :report-type "population"}]
 
-          (given-failed-future (measure/evaluate-measure context measure params)
-            ::anom/message := "Syntax error at <EOF>")
+          (testing "translate"
+            (let [measure (initial-population-measure "0")
+                  counts (duration-counts)]
+              (given-failed-future (measure/evaluate-measure context measure params)
+                ::anom/message := "Syntax error at <EOF>")
 
-          (given (duration-count-increments counts)
-            "resolve-library" := 1
-            "translate" := 1
-            "compile" := 0
-            "evaluate" := 0))))))
+              (given (duration-count-increments counts)
+                "resolve-library" := 1
+                "translate" := 1
+                "parse" := 0
+                "compile" := 0
+                "evaluate" := 0)))
+
+          (testing "parse"
+            (let [measure (initial-population-measure "1")
+                  counts (duration-counts)]
+              (given-failed-future (measure/evaluate-measure context measure params)
+                ::anom/category := ::anom/unsupported
+                ::anom/message := "Unsupported number of 2 sources in query.")
+
+              (given (duration-count-increments counts)
+                "translate" := 1
+                "parse" := 1
+                "compile" := 0
+                "evaluate" := 0))))))))
 
 (deftest evaluate-measure-cache-test
   (testing "Condition"
@@ -1057,7 +1091,7 @@
 
             (given (into [] (ec/list-by-t cache))
               count := 1
-              [0 ::bloom-filter/expr-form] := "(exists (retrieve \"Condition\"))"))))))
+              [0 ::bloom-filter/expr-form] := "(exists (retrieve-related \"Patient\" (context-resource) \"Condition\"))"))))))
 
   (testing "Medication"
     (with-system-data
@@ -1108,7 +1142,7 @@
 
             (given (into [] (ec/list-by-t cache))
               count := 1
-              [0 ::bloom-filter/expr-form] := "(exists (eduction-query (matcher [[\"medication\" \"Medication/0\"]]) (retrieve \"MedicationStatement\")))"))))))
+              [0 ::bloom-filter/expr-form] := "(exists (eduction-query (matcher [[\"medication\" \"Medication/0\"]]) (retrieve-related \"Patient\" (context-resource) \"MedicationStatement\")))"))))))
 
   (testing "Query over an Unfiltered expression with each evaluation in its own database scope"
     (with-system-data
@@ -1643,6 +1677,37 @@
               ::anom/category := ::anom/unsupported
               ::anom/message := "Unsupported type `Quantity` of parameter `Gender`."
               :measure-id := "0")))))))
+
+(deftest evaluate-measure-unused-failing-definition-test
+  (testing "an unused definition failing on a parameter value doesn't fail the measure"
+    (with-system-data
+      [{:blaze.db/keys [node] :blaze.test/keys [fixed-clock fixed-rng-fn executor]
+        ::ts/keys [local] :blaze/keys [value-set-expander]} config]
+      [[[:put {:fhir/type :fhir/Patient :id "0" :gender #fhir/code "male"}]
+        [:put {:fhir/type :fhir/Patient :id "1" :gender #fhir/code "female"}]
+        [:put {:fhir/type :fhir/Patient :id "2" :gender #fhir/code "other"}]
+        [:put {:fhir/type :fhir/Library :id "0" :url #fhir/uri "0"
+               :content [(library-content library-unused-failing-definition)]}]]]
+
+      (with-db [db node]
+        (let [context {:clock fixed-clock :rng-fn fixed-rng-fn :db db
+                       :blaze/base-url "" ::reitit/router router
+                       :executor executor :terminology-service local :value-set-expander value-set-expander}
+              measure {:fhir/type :fhir/Measure :id "0"
+                       :library [#fhir/canonical "0"]
+                       :group
+                       [{:fhir/type :fhir.Measure/group
+                         :population
+                         [{:fhir/type :fhir.Measure.group/population
+                           :code (population-concept "initial-population")
+                           :criteria (cql-expression "InInitialPopulation")}]}]}
+              params {:period [#system/date "2000" #system/date "2020"]
+                      :report-type "population"
+                      :parameters
+                      (fu/parameters "Genders" [#fhir/string "male" #fhir/string "female"])}]
+
+          (given (first-population @(measure/evaluate-measure context measure params))
+            :count := #fhir/integer 2))))))
 
 (comment
   (log/set-min-level! :debug)

@@ -63,7 +63,7 @@
 ;; If any argument is null, the resulting list will have null for that element.
 (deftest compile-list-test
   (testing "Static"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/list [] []
       #elm/list [{:type "Null"}] [nil]
       #elm/list [#elm/integer "1"] [1]
@@ -71,7 +71,7 @@
       #elm/list [#elm/integer "1" #elm/integer "2"] [1 2])
 
     (testing "form"
-      (are [elm res] (= res (c/form (c/compile {} elm)))
+      (are [elm res] (= res (c/form (ctu/compile {} elm)))
         #elm/list [] []
         #elm/list [#elm/date "2023-11-02"] [#system/date "2023-11-02"]
         #elm/list [#elm/date-time "2023-11-02T14:23"] [#system/date-time "2023-11-02T14:23"])))
@@ -90,11 +90,8 @@
 
       (ctu/testing-constant-patient-count expr)
 
-      (testing "resolve parameters"
-        (has-form (c/resolve-params expr {"x" 1}) '(list 1)))
-
       (testing "form"
-        (has-form expr '(list (param-ref "x"))))))
+        (has-form expr '[x]))))
 
   (testing "attach cache"
     (with-redefs [ec/get #(do (assert (= ::cache %1)) (c/form %2))]
@@ -102,37 +99,37 @@
         (testing "with one element"
           (let [elm (elm/list [#elm/exists #elm/retrieve{:type "Observation"}])
                 ctx {:node node :eval-context "Patient"}
-                expr (c/compile ctx elm)]
+                expr (ctu/compile ctx elm)]
             (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
               count := 2
               [0] := expr
               [1 count] := 1
-              [1 0] := '(exists (retrieve "Observation")))))
+              [1 0] := '(exists (retrieve-related "Patient" (context-resource) "Observation")))))
 
         (testing "with two elements"
           (let [elm (elm/list [#elm/exists #elm/retrieve{:type "Observation"}
                                #elm/exists #elm/retrieve{:type "Condition"}])
                 ctx {:node node :eval-context "Patient"}
-                expr (c/compile ctx elm)]
+                expr (ctu/compile ctx elm)]
             (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
               count := 2
               [0] := expr
               [1 count] := 2
-              [1 0] := '(exists (retrieve "Observation"))
-              [1 1] := '(exists (retrieve "Condition"))))))))
+              [1 0] := '(exists (retrieve-related "Patient" (context-resource) "Observation"))
+              [1 1] := '(exists (retrieve-related "Patient" (context-resource) "Condition"))))))))
 
   (testing "resolve expression references"
     (let [elm #elm/list [#elm/expression-ref "x"]
           expr-def {:type "ExpressionDef" :name "x" :expression 1
                     :context "Patient"}
           ctx {:library {:statements {:def [expr-def]}}}
-          expr (c/resolve-refs (c/compile ctx elm) {"x" expr-def})]
-      (has-form expr '(list 1))))
+          expr (c/resolve-refs (ctu/compile ctx elm) {"x" expr-def})]
+      (has-form expr '[1])))
 
   (testing "optimize"
     (let [elm #elm/list [#ctu/optimizeable "x"]
-          expr (st/with-instrument-disabled (c/optimize (c/compile {} elm) nil))]
-      (has-form expr '(list (optimized "x")))))
+          expr (st/with-instrument-disabled (c/optimize (ctu/compile {} elm) nil))]
+      (has-form expr '[(optimized "x")])))
 
   (ctu/testing-equals-hash-code #elm/list [#elm/parameter-ref "1"]))
 
@@ -152,9 +149,9 @@
   (testing "default scope"
     (satisfies-prop 100
       (prop/for-all [x (s/gen int?)]
-        (= x (core/-eval (c/compile {} #elm/current nil) {} nil x))))
+        (= x (core/-eval (ctu/compile {} #elm/current nil) {} nil x))))
 
-    (let [expr (c/compile {} #elm/current nil)]
+    (let [expr (ctu/compile {} #elm/current nil)]
 
       (testing "expression is dynamic"
         (is (false? (core/-static expr))))
@@ -162,16 +159,13 @@
       (ctu/testing-constant-patient-count expr)
 
       (testing "resolve expression references"
-        (has-form (c/resolve-refs expr {}) 'current))
-
-      (testing "resolve parameters"
-        (has-form (c/resolve-params expr {}) 'current))
+        (has-form (c/resolve-refs expr {}) '(current)))
 
       (testing "optimize"
-        (has-form (st/with-instrument-disabled (c/optimize expr nil)) 'current))
+        (has-form (st/with-instrument-disabled (c/optimize expr nil)) '(current)))
 
       (testing "form"
-        (has-form expr 'current)))
+        (has-form expr '(current))))
 
     (ctu/testing-equals-hash-code #elm/current nil))
 
@@ -179,10 +173,10 @@
     (satisfies-prop 100
       (prop/for-all [scope (s/gen string?)
                      x (s/gen int?)]
-        (let [expr (c/compile {} (elm/current scope))]
+        (let [expr (ctu/compile {} (elm/current scope))]
           (= x (core/-eval expr {} nil {scope x})))))
 
-    (let [expr (c/compile {} #elm/current "x")]
+    (let [expr (ctu/compile {} #elm/current "x")]
 
       (testing "expression is dynamic"
         (is (false? (core/-static expr))))
@@ -190,16 +184,13 @@
       (ctu/testing-constant-patient-count expr)
 
       (testing "resolve expression references"
-        (has-form (c/resolve-refs expr {}) '(current "x")))
-
-      (testing "resolve parameters"
-        (has-form (c/resolve-params expr {}) '(current "x")))
+        (has-form (c/resolve-refs expr {}) 'x))
 
       (testing "optimize"
-        (has-form (st/with-instrument-disabled (c/optimize expr nil)) '(current "x")))
+        (has-form (st/with-instrument-disabled (c/optimize expr nil)) 'x))
 
       (testing "form"
-        (has-form expr '(current "x"))))
+        (has-form expr 'x)))
 
     (ctu/testing-equals-hash-code #elm/current "x")))
 
@@ -216,7 +207,7 @@
 ;;
 ;; If the source argument is null, the result is null.
 (deftest compile-distinct-test
-  (are [list res] (= res (c/compile {} (elm/distinct list)))
+  (are [list res] (= res (ctu/compile {} (elm/distinct list)))
     #elm/list [#elm/integer "1"] [1]
     #elm/list [#elm/integer "1" #elm/integer "1"] [1]
     #elm/list [#elm/integer "1" #elm/integer "1" #elm/integer "2"] [1 2]
@@ -263,19 +254,23 @@
 (defmethod elm-spec/expression :elm.spec.type/exists-test [_]
   map?)
 
-(defmethod core/compile* :elm.compiler.type/exists-test
+(defmethod core/parse* :elm.compiler.type/exists-test
+  [_ _]
+  (list `exists-test))
+
+(defmethod core/compile-op `exists-test
   [_ _]
   (reify-expr core/Expression
     (-attach-cache [_ _]
       [(reify-expr core/Expression
          (-form [_]
-           'exists-test-with-cache))])
+           (list `exists-test-with-cache)))])
     (-form [_]
-      'exists-test)))
+      (list `exists-test))))
 
 (deftest compile-exists-test
   (testing "Static"
-    (are [list res] (= res (c/compile {} (elm/exists list)))
+    (are [list res] (= res (ctu/compile {} (elm/exists list)))
       #elm/list [#elm/integer "1"] true
       #elm/list [{:type "Null"} #elm/integer "1"] true
       #elm/list [#elm/integer "1" #elm/integer "1"] true
@@ -298,15 +293,15 @@
       (with-system [{:blaze.db/keys [node] ::expr/keys [cache]
                      executor :blaze.test/manual-executor} exists-config]
         (let [elm #elm/exists {:type "ExistsTest"}
-              expr (c/compile {:node node :eval-context "Patient"} elm)
+              expr (ctu/compile {:node node :eval-context "Patient"} elm)
               ;; ensure Bloom filter is available
               _ (do (c/attach-cache expr cache) (run-all! executor))
               expr (first (c/attach-cache expr cache))]
 
-          (has-form expr '(exists exists-test))
+          (has-form expr (list 'exists (list `exists-test)))
 
           (testing "also not at a second cache attachment"
-            (has-form (first (c/attach-cache expr cache)) '(exists exists-test))))))
+            (has-form (first (c/attach-cache expr cache)) (list 'exists (list `exists-test)))))))
 
     (testing "with caching expressions"
       (with-system-data [{:blaze.db/keys [node] ::expr/keys [cache]
@@ -320,7 +315,7 @@
                 {:node node
                  :eval-context "Patient"
                  :library {}}
-                expr (c/compile compile-context elm)
+                expr (ctu/compile compile-context elm)
                 eval-context
                 {:db db
                  :now (bt/offset-date-time)}]
@@ -336,7 +331,7 @@
               (let [[expr bloom-filters] (c/attach-cache expr cache)]
                 (given bloom-filters
                   count := 1
-                  [0 ::bloom-filter/expr-form] := (pr-str '(exists (retrieve "Observation")))
+                  [0 ::bloom-filter/expr-form] := (pr-str '(exists (retrieve-related "Patient" (context-resource) "Observation")))
                   [0 ::bloom-filter/patient-count] := 0)
                 (is (false? (expr/eval eval-context expr patient)))))
 
@@ -350,7 +345,7 @@
                     (testing "even so the bloom filter is still the old one"
                       (given bloom-filters
                         count := 1
-                        [0 ::bloom-filter/expr-form] := (pr-str '(exists (retrieve "Observation")))
+                        [0 ::bloom-filter/expr-form] := (pr-str '(exists (retrieve-related "Patient" (context-resource) "Observation")))
                         [0 ::bloom-filter/patient-count] := 0))
                     (is (true? (expr/eval (assoc eval-context :db db-after) expr patient)))))
 
@@ -369,7 +364,7 @@
                 {:node node
                  :eval-context "Patient"
                  :library {}}
-                expr (c/compile compile-context elm)
+                expr (ctu/compile compile-context elm)
                 eval-context
                 {:db db
                  :now (bt/offset-date-time)}]
@@ -394,13 +389,11 @@
 
   (ctu/testing-unary-resolve-refs elm/exists)
 
-  (ctu/testing-unary-resolve-params elm/exists)
-
   (ctu/testing-unary-optimize elm/exists)
 
   (testing "optimize to false if operand optimizes to an empty list"
     (let [elm (elm/exists #ctu/optimize-to [])
-          expr (c/compile {:eval-context "Patient"} elm)
+          expr (ctu/compile {:eval-context "Patient"} elm)
           expr (st/with-instrument-disabled (c/optimize expr nil))]
       (has-form expr false)))
 
@@ -423,19 +416,19 @@
   (testing "eval"
     (let [eval #(core/-eval % {} nil nil)]
       (testing "with scope"
-        (are [source condition res] (= res (eval (c/compile {} {:type "Filter"
-                                                                :source source
-                                                                :condition condition
-                                                                :scope "A"})))
+        (are [source condition res] (= res (eval (ctu/compile {} {:type "Filter"
+                                                                  :source source
+                                                                  :condition condition
+                                                                  :scope "A"})))
           #elm/list [#elm/integer "1"] #elm/boolean "false" []
           #elm/list [#elm/integer "1"] #elm/equal [#elm/current "A" #elm/integer "1"] [1]
 
           {:type "Null"} #elm/boolean "true" nil))
 
       (testing "without scope"
-        (are [source condition res] (= res (eval (c/compile {} {:type "Filter"
-                                                                :source source
-                                                                :condition condition})))
+        (are [source condition res] (= res (eval (ctu/compile {} {:type "Filter"
+                                                                  :source source
+                                                                  :condition condition})))
           #elm/list [#elm/integer "1"] #elm/boolean "false" []
           #elm/list [#elm/integer "1"] #elm/equal [#elm/current nil #elm/integer "1"] [1]
 
@@ -464,23 +457,19 @@
               condition-def {:type "ExpressionDef" :name "y" :expression true
                              :context "Patient"}
               ctx {:library {:statements {:def [source-def condition-def]}}}
-              expr (c/resolve-refs (c/compile ctx elm) {"x" source-def "y" condition-def})]
-          (has-form expr '(filter [1] true "A"))))
-
-      (testing "resolve parameters"
-        (has-form (c/resolve-params expr {"x" [1]})
-          '(filter [1] (param-ref "y") "A")))
+              expr (c/resolve-refs (ctu/compile ctx elm) {"x" source-def "y" condition-def})]
+          (has-form expr '(filter [1] true A))))
 
       (testing "optimize"
         (let [elm {:type "Filter"
                    :source #ctu/optimizeable "x"
                    :condition #ctu/optimizeable "y"
                    :scope "A"}
-              expr (st/with-instrument-disabled (c/optimize (c/compile {} elm) nil))]
-          (has-form expr '(filter (optimized "x") (optimized "y") "A"))))
+              expr (st/with-instrument-disabled (c/optimize (ctu/compile {} elm) nil))]
+          (has-form expr '(filter (optimized "x") (optimized "y") A))))
 
       (testing "form"
-        (has-form expr '(filter (param-ref "x") (param-ref "y") "A")))
+        (has-form expr '(filter x y A)))
 
       (ctu/testing-equals-hash-code {:type "Filter"
                                      :source #elm/parameter-ref "x"
@@ -508,22 +497,18 @@
               condition-def {:type "ExpressionDef" :name "y" :expression true
                              :context "Patient"}
               ctx {:library {:statements {:def [source-def condition-def]}}}
-              expr (c/resolve-refs (c/compile ctx elm) {"x" source-def "y" condition-def})]
+              expr (c/resolve-refs (ctu/compile ctx elm) {"x" source-def "y" condition-def})]
           (has-form expr '(filter [1] true))))
-
-      (testing "resolve parameters"
-        (has-form (c/resolve-params expr {"x" [1]})
-          '(filter [1] (param-ref "y"))))
 
       (testing "optimize"
         (let [elm {:type "Filter"
                    :source #ctu/optimizeable "x"
                    :condition #ctu/optimizeable "y"}
-              expr (st/with-instrument-disabled (c/optimize (c/compile {} elm) nil))]
+              expr (st/with-instrument-disabled (c/optimize (ctu/compile {} elm) nil))]
           (has-form expr '(filter (optimized "x") (optimized "y")))))
 
       (testing "form"
-        (has-form expr '(filter (param-ref "x") (param-ref "y"))))
+        (has-form expr '(filter x y)))
 
       (ctu/testing-equals-hash-code {:type "Filter"
                                      :source #elm/parameter-ref "x"
@@ -538,7 +523,7 @@
 ;; If the argument is null, the result is null.
 (deftest compile-first-test
   (testing "Static"
-    (are [source res] (= res (core/-eval (c/compile {} (elm/first source)) {} nil nil))
+    (are [source res] (= res (core/-eval (ctu/compile {} (elm/first source)) {} nil nil))
       #elm/list [#elm/integer "1"] 1
       #elm/list [#elm/integer "1" #elm/integer "2"] 1))
 
@@ -562,7 +547,7 @@
 ;;
 ;; If the argument is null, the result is null.
 (deftest compile-flatten-test
-  (are [list res] (= res (c/compile {} (elm/flatten list)))
+  (are [list res] (= res (ctu/compile {} (elm/flatten list)))
     #elm/list [] []
     #elm/list [#elm/integer "1"] [1]
     #elm/list [#elm/integer "1" #elm/list [#elm/integer "2"]] [1 2]
@@ -594,19 +579,19 @@
   (testing "eval"
     (let [eval #(core/-eval % {} nil nil)]
       (testing "with scope"
-        (are [source element res] (= res (eval (c/compile {} {:type "ForEach"
-                                                              :source source
-                                                              :element element
-                                                              :scope "A"})))
+        (are [source element res] (= res (eval (ctu/compile {} {:type "ForEach"
+                                                                :source source
+                                                                :element element
+                                                                :scope "A"})))
           #elm/list [#elm/integer "1"] #elm/current "A" [1]
           #elm/list [#elm/integer "1" #elm/integer "2"] #elm/add [#elm/current "A" #elm/integer "1"] [2 3]
 
           {:type "Null"} {:type "Null"} nil))
 
       (testing "without scope"
-        (are [source element res] (= res (eval (c/compile {} {:type "ForEach"
-                                                              :source source
-                                                              :element element})))
+        (are [source element res] (= res (eval (ctu/compile {} {:type "ForEach"
+                                                                :source source
+                                                                :element element})))
           #elm/list [#elm/integer "1"] #elm/current nil [1]
           #elm/list [#elm/integer "1" #elm/integer "2"] #elm/add [#elm/current nil #elm/integer "1"] [2 3]
 
@@ -633,23 +618,19 @@
               expr-def {:type "ExpressionDef" :name "x" :expression [1]
                         :context "Patient"}
               ctx {:library {:statements {:def [expr-def]}}}
-              expr (c/resolve-refs (c/compile ctx elm) {"x" expr-def})]
-          (has-form expr '(for-each [1] (current "A") "A"))))
-
-      (testing "resolve parameters"
-        (has-form (c/resolve-params expr {"x" [1]})
-          '(for-each [1] (param-ref "y") "A")))
+              expr (c/resolve-refs (ctu/compile ctx elm) {"x" expr-def})]
+          (has-form expr '(for-each [1] A A))))
 
       (testing "optimize"
         (let [elm {:type "ForEach"
                    :source #ctu/optimizeable "x"
                    :element #elm/current "A"
                    :scope "A"}
-              expr (st/with-instrument-disabled (c/optimize (c/compile {} elm) nil))]
-          (has-form expr '(for-each (optimized "x") (current "A") "A"))))
+              expr (st/with-instrument-disabled (c/optimize (ctu/compile {} elm) nil))]
+          (has-form expr '(for-each (optimized "x") A A))))
 
       (testing "form"
-        (has-form expr '(for-each (param-ref "x") (param-ref "y") "A")))
+        (has-form expr '(for-each x y A)))
 
       (ctu/testing-equals-hash-code {:type "ForEach"
                                      :source #elm/parameter-ref "x"
@@ -675,22 +656,18 @@
               expr-defs {:type "ExpressionDef" :name "x" :expression [1]
                          :context "Patient"}
               ctx {:library {:statements {:def [expr-defs]}}}
-              expr (c/resolve-refs (c/compile ctx elm) {"x" expr-defs})]
-          (has-form expr '(for-each [1] current))))
-
-      (testing "resolve parameters"
-        (has-form (c/resolve-params expr {"x" [1]})
-          '(for-each [1] (param-ref "y"))))
+              expr (c/resolve-refs (ctu/compile ctx elm) {"x" expr-defs})]
+          (has-form expr '(for-each [1] (current)))))
 
       (testing "optimize"
         (let [elm {:type "ForEach"
                    :source #ctu/optimizeable "x"
                    :element #elm/current nil}
-              expr (st/with-instrument-disabled (c/optimize (c/compile {} elm) nil))]
-          (has-form expr '(for-each (optimized "x") current))))
+              expr (st/with-instrument-disabled (c/optimize (ctu/compile {} elm) nil))]
+          (has-form expr '(for-each (optimized "x") (current)))))
 
       (testing "form"
-        (has-form expr '(for-each (param-ref "x") (param-ref "y"))))
+        (has-form expr '(for-each x y)))
 
       (ctu/testing-equals-hash-code {:type "ForEach"
                                      :source #elm/parameter-ref "x"
@@ -721,7 +698,7 @@
 ;;
 ;; If either argument is null, the result is null.
 (deftest compile-index-of-test
-  (are [source element res] (= res (core/-eval (c/compile {} (elm/index-of [source element])) {} nil nil))
+  (are [source element res] (= res (core/-eval (ctu/compile {} (elm/index-of [source element])) {} nil nil))
     #elm/list [] #elm/integer "1" -1
     #elm/list [#elm/integer "1"] #elm/integer "1" 0
     #elm/list [#elm/integer "1" #elm/integer "1"] #elm/integer "1" 0
@@ -748,7 +725,7 @@
 ;; If the argument is null, the result is null.
 (deftest compile-last-test
   (testing "Static"
-    (are [source res] (= res (core/-eval (c/compile {} (elm/last source)) {} nil nil))
+    (are [source res] (= res (core/-eval (ctu/compile {} (elm/last source)) {} nil nil))
       #elm/list [#elm/integer "1"] 1
       #elm/list [#elm/integer "1" #elm/integer "2"] 2))
 
@@ -758,10 +735,9 @@
       #elm/parameter-ref "[1 2]" 2))
 
   (testing "works on Retrieve results, which are eductions, not vectors"
-    (let [eval-ctx (assoc-in ctu/dynamic-eval-ctx [:parameters "[1 2]"]
-                             (coll/eduction (map identity) [1 2]))]
+    (let [scope (assoc ctu/dynamic-scope "[1 2]" (coll/eduction (map identity) [1 2]))]
       (is (= 2 (core/-eval (ctu/dynamic-compile (elm/last #elm/parameter-ref "[1 2]"))
-                           eval-ctx nil nil)))))
+                           ctu/dynamic-eval-ctx nil scope)))))
 
   (ctu/testing-unary-null elm/last)
 
@@ -815,16 +791,15 @@
 ;; element, a run-time error is thrown. If the source list is null, the result
 ;; is null.
 (deftest compile-singleton-from-test
-  (are [list res] (= res (core/-eval (c/compile {} (elm/singleton-from list)) {} nil nil))
+  (are [list res] (= res (core/-eval (ctu/compile {} (elm/singleton-from list)) {} nil nil))
     #elm/list [] nil
     #elm/list [#elm/integer "1"] 1
     {:type "Null"} nil)
 
   (let [expr #elm/singleton-from #elm/list [#elm/integer "1" #elm/integer "1"]]
-    (given-thrown (core/-eval (c/compile {} expr) {} nil nil)
+    (given-thrown (core/-eval (ctu/compile {} expr) {} nil nil)
       :message := "More than one element in `SingletonFrom` expression."
-      [:expression :type] := "SingletonFrom"
-      [:expression :operand :type] := "List"))
+      :expression := '(singleton-from [1 1])))
 
   (ctu/testing-unary-null elm/singleton-from)
 
@@ -844,7 +819,7 @@
 ;; If the startIndex or endIndex is less than 0, or if the endIndex is less than
 ;; the startIndex, the result is an empty list.
 (deftest compile-slice-test
-  (are [source start end res] (= res (core/-eval (c/compile {} {:type "Slice" :source source :startIndex start :endIndex end}) {} nil nil))
+  (are [source start end res] (= res (core/-eval (ctu/compile {} {:type "Slice" :source source :startIndex start :endIndex end}) {} nil nil))
     #elm/list [#elm/integer "1"] #elm/integer "0" #elm/integer "1" [1]
     #elm/list [#elm/integer "1" #elm/integer "2"] #elm/integer "0" #elm/integer "1" [1]
     #elm/list [#elm/integer "1" #elm/integer "2"] #elm/integer "1" #elm/integer "2" [2]
@@ -858,10 +833,9 @@
     {:type "Null"} {:type "Null"} {:type "Null"} nil)
 
   (testing "works on Retrieve results, which are eductions, not vectors"
-    (let [eval-ctx (assoc-in ctu/dynamic-eval-ctx [:parameters "[1 2]"]
-                             (coll/eduction (map identity) [1 2]))
+    (let [scope (assoc ctu/dynamic-scope "[1 2]" (coll/eduction (map identity) [1 2]))
           slice #(core/-eval (ctu/dynamic-compile (elm/slice [#elm/parameter-ref "[1 2]" %1 %2]))
-                             eval-ctx nil nil)]
+                             ctu/dynamic-eval-ctx nil scope)]
       (are [start end res] (= res (slice start end))
         {:type "Null"} {:type "Null"} [1 2]
         #elm/integer "1" {:type "Null"} [2]
@@ -880,7 +854,7 @@
 ;;
 ;; If the argument is null, the result is null.
 (deftest compile-sort-test
-  (are [source by res] (= res (core/-eval (c/compile {} {:type "Sort" :source source :by [by]}) {} nil nil))
+  (are [source by res] (= res (core/-eval (ctu/compile {} {:type "Sort" :source source :by [by]}) {} nil nil))
     #elm/list [#elm/integer "2" #elm/integer "1"]
     {:type "ByDirection" :direction "asc"} [1 2]
 
@@ -891,9 +865,9 @@
 
   (testing "unsupported sort by item type"
     (given (ba/try-anomaly
-            (c/compile {} {:type "Sort"
-                           :source #elm/list [#elm/integer "1"]
-                           :by [{:type "ByColumn" :direction "asc" :path "x"}]}))
+            (ctu/compile {} {:type "Sort"
+                             :source #elm/list [#elm/integer "1"]
+                             :by [{:type "ByColumn" :direction "asc" :path "x"}]}))
       ::anom/category := ::anom/unsupported
       ::anom/message := "Unsupported sort by item type `ByColumn` in Sort expression."
       :sort-by-item-type := "ByColumn"))
@@ -906,7 +880,7 @@
       (is (false? (core/-static expr))))
 
     (testing "form"
-      (has-form expr '(sort (param-ref "x") :asc)))))
+      (has-form expr '(sort x :asc)))))
 
 ;; 20.28. Times
 ;;

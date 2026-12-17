@@ -4,7 +4,6 @@
   Section numbers are according to
   https://cql.hl7.org/04-logicalspecification.html."
   (:require
-   [blaze.elm.compiler :as c]
    [blaze.elm.compiler.aggregate-operators]
    [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.core-spec]
@@ -40,7 +39,7 @@
 ;; If the source is null, the result is true.
 (deftest compile-all-true-test
   (testing "Without path"
-    (are [source res] (= res (core/-eval (c/compile {} (elm/all-true source)) {} nil nil))
+    (are [source res] (= res (core/-eval (ctu/compile {} (elm/all-true source)) {} nil nil))
       #elm/list [#elm/boolean "true" #elm/boolean "false"] false
       #elm/list [#elm/boolean "false"] false
       #elm/list [#elm/boolean "true"] true
@@ -63,7 +62,7 @@
 ;; If the source is null, the result is false.
 (deftest compile-any-true-test
   (testing "Without path"
-    (are [source res] (= res (core/-eval (c/compile {} (elm/any-true source)) {} nil nil))
+    (are [source res] (= res (core/-eval (ctu/compile {} (elm/any-true source)) {} nil nil))
       #elm/list [#elm/boolean "true" #elm/boolean "false"] true
       #elm/list [#elm/boolean "false"] false
       #elm/list [#elm/boolean "true"] true
@@ -87,7 +86,7 @@
 (deftest compile-avg-test
   (testing "Without path"
     (testing "Decimal/Integer"
-      (are [source res] (= res (core/-eval (c/compile {} (elm/avg source)) {} nil nil))
+      (are [source res] (= res (core/-eval (ctu/compile {} (elm/avg source)) {} nil nil))
         #elm/list [#elm/decimal "1" #elm/decimal "2"] 1.5M
         #elm/list [#elm/integer "1" #elm/integer "2"] 1.5M
         #elm/list [#elm/integer "1"] 1M
@@ -97,7 +96,7 @@
         {:type "Null"} nil))
 
     (testing "Quantity"
-      (are [source res] (p/equal res (core/-eval (c/compile {} (elm/avg source)) {} nil nil))
+      (are [source res] (p/equal res (core/-eval (ctu/compile {} (elm/avg source)) {} nil nil))
         #elm/list [#elm/quantity [5.5M "cm"] #elm/quantity [4.7M "cm"] #elm/quantity [4.8M "cm"]] (quantity 5M "cm")
         #elm/list [#elm/quantity [1 "m"] #elm/quantity [2 "m"]] (quantity 1.5M "m")
         #elm/list [#elm/quantity [1 "m"] #elm/quantity [200 "cm"]] (quantity 1.5M "m")
@@ -117,7 +116,7 @@
 ;; If the list is null the result is 0.
 (deftest compile-count-test
   (testing "Without path"
-    (are [source res] (identical? res (core/-eval (c/compile {} (elm/count source)) {} nil nil))
+    (are [source res] (identical? res (core/-eval (ctu/compile {} (elm/count source)) {} nil nil))
       #elm/list [#elm/integer "1"] 1
       #elm/list [#elm/integer "1" {:type "Null"}] 1
       #elm/list [#elm/integer "1" #elm/integer "1"] 2
@@ -143,7 +142,7 @@
 ;; If the source is null, the result is null.
 (deftest compile-geometric-mean-test
   (testing "Without path"
-    (are [source res] (= res (core/-eval (c/compile {} (elm/geometric-mean source)) {} nil nil))
+    (are [source res] (= res (core/-eval (ctu/compile {} (elm/geometric-mean source)) {} nil nil))
       #elm/list [#elm/decimal "2" #elm/decimal "8"] 4M
       #elm/list [#elm/integer "2" #elm/integer "8"] 4M
       #elm/list [#elm/integer "1"] 1M
@@ -167,7 +166,7 @@
 ;; If the list is null, the result is null.
 (deftest compile-product-test
   (testing "Without path"
-    (are [source res] (= res (core/-eval (c/compile {} (elm/product source)) {} nil nil))
+    (are [source res] (= res (core/-eval (ctu/compile {} (elm/product source)) {} nil nil))
       #elm/list [#elm/decimal "2" #elm/decimal "8"] 16M
       #elm/list [#elm/integer "2" #elm/integer "8"] 16
       #elm/list [#elm/integer "1"] 1
@@ -192,7 +191,7 @@
 ;; If the source is null, the result is null.
 (deftest compile-max-test
   (testing "Without path"
-    (are [source res] (= res (core/-eval (c/compile {} (elm/max source)) {} nil nil))
+    (are [source res] (= res (core/-eval (ctu/compile {} (elm/max source)) {} nil nil))
       #elm/list [#elm/decimal "2" #elm/decimal "8"] 8M
       #elm/list [#elm/integer "2" #elm/integer "8"] 8
       #elm/list [#elm/integer "1"] 1
@@ -216,7 +215,7 @@
 (deftest compile-median-test
   (testing "Without path"
     (testing "Decimal/Integer"
-      (are [source res] (= res (core/-eval (c/compile {} (elm/median source)) {} nil nil))
+      (are [source res] (= res (core/-eval (ctu/compile {} (elm/median source)) {} nil nil))
         #elm/list [#elm/decimal "2" #elm/decimal "10" #elm/decimal "8"] 8M
         #elm/list [#elm/integer "2" #elm/integer "10" #elm/integer "8"] 8
         #elm/list [#elm/integer "1" #elm/integer "2"] 1.5M
@@ -227,7 +226,7 @@
         {:type "Null"} nil))
 
     (testing "Quantity"
-      (are [source res] (p/equal res (core/-eval (c/compile {} (elm/median source)) {} nil nil))
+      (are [source res] (p/equal res (core/-eval (ctu/compile {} (elm/median source)) {} nil nil))
         #elm/list [#elm/quantity [1M "mg"] #elm/quantity [2M "mg"] #elm/quantity [3M "mg"]] (quantity 2M "mg")
         #elm/list [#elm/quantity [1M "mg"] #elm/quantity [2M "mg"]] (quantity 1.5M "mg"))))
 
@@ -247,7 +246,7 @@
 ;; If the source is null, the result is null.
 (deftest compile-min-test
   (testing "Without path"
-    (are [source res] (= res (core/-eval (c/compile {} (elm/min source)) {} nil nil))
+    (are [source res] (= res (core/-eval (ctu/compile {} (elm/min source)) {} nil nil))
       #elm/list [#elm/decimal "2" #elm/decimal "8"] 2M
       #elm/list [#elm/integer "2" #elm/integer "8"] 2
       #elm/list [#elm/integer "1"] 1
@@ -270,7 +269,7 @@
 ;; If the source is null, the result is null.
 (deftest compile-mode-test
   (testing "Without path"
-    (are [source res] (= res (core/-eval (c/compile {} (elm/mode source)) {} nil nil))
+    (are [source res] (= res (core/-eval (ctu/compile {} (elm/mode source)) {} nil nil))
       #elm/list [#elm/decimal "2" #elm/decimal "2" #elm/decimal "8"] 2M
       #elm/list [#elm/integer "2" #elm/integer "2" #elm/integer "8"] 2
       #elm/list [#elm/integer "1"] 1
@@ -296,7 +295,7 @@
 (deftest compile-population-variance-test
   (testing "Without path"
     (testing "Decimal"
-      (are [source res] (= res (core/-eval (c/compile {} (elm/population-variance source)) {} nil nil))
+      (are [source res] (= res (core/-eval (ctu/compile {} (elm/population-variance source)) {} nil nil))
         #elm/list [#elm/decimal "1" #elm/decimal "2" #elm/decimal "3" #elm/decimal "4" #elm/decimal "5"] 2M
 
         #elm/list [{:type "Null"}] nil
@@ -304,7 +303,7 @@
         {:type "Null"} nil))
 
     (testing "Quantity"
-      (are [source res] (p/equal res (core/-eval (c/compile {} (elm/population-variance source)) {} nil nil))
+      (are [source res] (p/equal res (core/-eval (ctu/compile {} (elm/population-variance source)) {} nil nil))
         #elm/list [#elm/quantity [1M "mg"] #elm/quantity [2M "mg"] #elm/quantity [3M "mg"] #elm/quantity [4M "mg"] #elm/quantity [5M "mg"]] (quantity 2M "mg")
         #elm/list [#elm/quantity [1 "g"] #elm/quantity [2000 "mg"] #elm/quantity [3 "g"] #elm/quantity [4 "g"] #elm/quantity [5 "g"]] (quantity 2M "g"))))
 
@@ -324,7 +323,7 @@
 (deftest compile-population-std-dev-test
   (testing "Without path"
     (testing "Decimal"
-      (are [source res] (= res (core/-eval (c/compile {} (elm/population-std-dev source)) {} nil nil))
+      (are [source res] (= res (core/-eval (ctu/compile {} (elm/population-std-dev source)) {} nil nil))
         #elm/list [#elm/decimal "1" #elm/decimal "2" #elm/decimal "3" #elm/decimal "4" #elm/decimal "5"] 1.41421356M
 
         #elm/list [{:type "Null"}] nil
@@ -332,7 +331,7 @@
         {:type "Null"} nil))
 
     (testing "Quantity"
-      (are [source res] (p/equal res (core/-eval (c/compile {} (elm/population-std-dev source)) {} nil nil))
+      (are [source res] (p/equal res (core/-eval (ctu/compile {} (elm/population-std-dev source)) {} nil nil))
         #elm/list [#elm/quantity [1M "mg"] #elm/quantity [2M "mg"] #elm/quantity [3M "mg"] #elm/quantity [4M "mg"] #elm/quantity [5M "mg"]] (quantity 1.41421356M "mg"))))
 
   (ctu/testing-unary-op elm/population-std-dev))
@@ -350,7 +349,7 @@
 (deftest compile-sum-test
   (testing "Without path"
     (testing "Decimal"
-      (are [source res] (= res (core/-eval (c/compile {} (elm/sum source)) {} nil nil))
+      (are [source res] (= res (core/-eval (ctu/compile {} (elm/sum source)) {} nil nil))
         #elm/list [#elm/decimal "2" #elm/decimal "8"] 10M
         #elm/list [#elm/integer "2" #elm/integer "8"] 10
         #elm/list [#elm/integer "1"] 1
@@ -360,7 +359,7 @@
         {:type "Null"} nil))
 
     (testing "Quantity"
-      (are [source res] (p/equal res (core/-eval (c/compile {} (elm/sum source)) {} nil nil))
+      (are [source res] (p/equal res (core/-eval (ctu/compile {} (elm/sum source)) {} nil nil))
         #elm/list [#elm/quantity [1 "ml"] #elm/quantity [2 "ml"] #elm/quantity [3 "ml"]] (quantity 6 "ml"))))
 
   (ctu/testing-unary-op elm/sum))
@@ -379,7 +378,7 @@
 (deftest compile-std-dev-test
   (testing "Without path"
     (testing "Decimal"
-      (are [source res] (= res (core/-eval (c/compile {} (elm/std-dev source)) {} nil nil))
+      (are [source res] (= res (core/-eval (ctu/compile {} (elm/std-dev source)) {} nil nil))
         #elm/list [#elm/decimal "1" #elm/decimal "2" #elm/decimal "3" #elm/decimal "4" #elm/decimal "5"] 1.58113883M
 
         #elm/list [{:type "Null"}] nil
@@ -388,7 +387,7 @@
         {:type "Null"} nil))
 
     (testing "Quantity"
-      (are [source res] (p/equal res (core/-eval (c/compile {} (elm/std-dev source)) {} nil nil))
+      (are [source res] (p/equal res (core/-eval (ctu/compile {} (elm/std-dev source)) {} nil nil))
         #elm/list [#elm/quantity [1M "mg"] #elm/quantity [2M "mg"] #elm/quantity [3M "mg"] #elm/quantity [4M "mg"] #elm/quantity [5M "mg"]] (quantity 1.58113883M "mg"))))
 
   (ctu/testing-unary-op elm/std-dev))
@@ -407,7 +406,7 @@
 (deftest compile-variance-test
   (testing "Without path"
     (testing "Decimal"
-      (are [source res] (= res (core/-eval (c/compile {} (elm/variance source)) {} nil nil))
+      (are [source res] (= res (core/-eval (ctu/compile {} (elm/variance source)) {} nil nil))
         #elm/list [#elm/decimal "1" #elm/decimal "2" #elm/decimal "3" #elm/decimal "4" #elm/decimal "5"] 2.5M
 
         #elm/list [#elm/decimal "1"] nil
@@ -416,7 +415,7 @@
         {:type "Null"} nil))
 
     (testing "Quantity"
-      (are [source res] (p/equal res (core/-eval (c/compile {} (elm/variance source)) {} nil nil))
+      (are [source res] (p/equal res (core/-eval (ctu/compile {} (elm/variance source)) {} nil nil))
         #elm/list [#elm/quantity [1M "mg"] #elm/quantity [2M "mg"] #elm/quantity [3M "mg"] #elm/quantity [4M "mg"] #elm/quantity [5M "mg"]] (quantity 2.5M "mg")
         #elm/list [#elm/quantity [1 "g"] #elm/quantity [2000 "mg"] #elm/quantity [3 "g"] #elm/quantity [4 "g"] #elm/quantity [5 "g"]] (quantity 2.5M "g"))))
 

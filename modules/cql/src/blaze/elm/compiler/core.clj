@@ -1,14 +1,14 @@
 (ns blaze.elm.compiler.core
   (:refer-clojure :exclude [str])
   (:require
-   [blaze.anomaly :as ba :refer [when-ok]]
+   [blaze.anomaly :as ba :refer [throw-anom]]
    [blaze.elm.protocols :as p]
    [blaze.elm.util :as elm-util]
    [blaze.fhir.spec.type.system :as system]
    [blaze.util :refer [str]]
    [clojure.string :as str])
   (:import
-   [clojure.lang APersistentMap IReduceInit]
+   [clojure.lang APersistentMap IReduceInit ISeq]
    [java.time.temporal ChronoUnit]))
 
 (set! *warn-on-reflection* true)
@@ -35,7 +35,6 @@
     first. Returns nil if unknown.")
   (-resolve-refs [expression expression-defs]
     "Resolves expressions defined in `expression-defs` in `expression`.")
-  (-resolve-params [expression parameters])
   (-optimize [expression db])
   (-eval [expression context resource scope]
     "Evaluates `expression` on `resource` using `context` and optional `scope`
@@ -44,6 +43,80 @@
 
 (defn expr? [x]
   (satisfies? Expression x))
+
+(def ^:private identifier-symbol-pattern
+  #"[A-Za-z_][A-Za-z0-9_]*")
+
+(defn- symbol-identifier?
+  "Returns true if the CQL identifier `name` can be written as symbol.
+
+  That is the case if it has the syntax of an unquoted CQL identifier and
+  doesn't read as one of the literals `nil`, `true` or `false`."
+  [name]
+  (and (some? (re-matches identifier-symbol-pattern name))
+       (not (#{"nil" "true" "false"} name))))
+
+(defn identifier-form
+  "Returns the form binding the CQL identifier with `name`, which is the symbol
+  of `name`, or `name` itself if it can't be written as symbol."
+  [name]
+  (if (symbol-identifier? name) (symbol name) name))
+
+(defn identifier-ref-form
+  "Returns the form referencing the CQL identifier with `name`, which is the
+  symbol of `name`, or `(ref name)` if it can't be written as symbol."
+  [name]
+  (if (symbol-identifier? name) (symbol name) (list 'ref name)))
+
+(defn identifier-ref-name
+  "Returns the name of the CQL identifier `form` references, if `form` is a
+  symbol or `(ref name)`, or nil otherwise."
+  [form]
+  (cond
+    (symbol? form) (name form)
+    (and (seq? form) (= 'ref (first form))) (second form)))
+
+(defn identifier-name
+  "Returns the name of the CQL identifier bound by `binding-form`, which is
+  either a symbol or a string."
+  [binding-form]
+  (if (symbol? binding-form) (name binding-form) binding-form))
+
+(defn type-symbol
+  "Returns the symbol of the ELM type with the qualified `name`, like
+  `elm/date-time` for `{urn:hl7-org:elm-types:r1}DateTime` or `fhir/Coding` for
+  `{http://hl7.org/fhir}Coding`, or nil if `name` is nil or of another
+  namespace."
+  [name]
+  (when-let [[ns type-name] (elm-util/parse-qualified-name name)]
+    (case ns
+      "urn:hl7-org:elm-types:r1" (symbol "elm" (elm-util/pascal->kebab type-name))
+      "http://hl7.org/fhir" (symbol "fhir" type-name)
+      nil)))
+
+(defn postwalk
+  "Like `clojure.walk/postwalk` but only descends into the lists, vectors and
+  maps of `form`, keeping their metadata, so that values in forms, like codes
+  or FHIR values, stay as they are."
+  [f form]
+  (f (cond
+       (seq? form) (with-meta (apply list (map #(postwalk f %) form)) (meta form))
+       (vector? form) (with-meta (mapv #(postwalk f %) form) (meta form))
+       (instance? APersistentMap form) (with-meta (update-vals form #(postwalk f %)) (meta form))
+       :else form)))
+
+(defn sub-forms
+  "Returns a seq of `form` and all forms in it, only descending into lists,
+  vectors and maps, like `postwalk` does."
+  [form]
+  (tree-seq #(or (seq? %) (vector? %) (instance? APersistentMap %))
+            #(if (map? %) (vals %) (seq %))
+            form))
+
+(defn operator-form?
+  "Returns true if `form` is a call of one of `operators`, a set of symbols."
+  [operators form]
+  (and (seq? form) (contains? operators (first form))))
 
 (defn function-call-form
   "Returns the form of a call of the function named `name` with `op-names` and
@@ -54,7 +127,7 @@
   because the form is used for equality and as Bloom filter key. The name is
   attached as metadata, so that `display-form` can show it."
   [name op-names body-form op-forms]
-  (with-meta (apply list (list 'fn (vec op-names) body-form) op-forms)
+  (with-meta (apply list (list 'fn (mapv identifier-form op-names) body-form) op-forms)
     {::function-name name}))
 
 (defn with-display-form
@@ -95,6 +168,13 @@
 
 (defn static? [x]
   (-static x))
+
+(defn not-normalized-anom
+  "Returns an unsupported anomaly for an ELM expression of `type`, which the
+  normalizer replaces by other expressions before parsing."
+  [type]
+  (ba/unsupported
+   (format "Unsupported %s expression. Please normalize the ELM tree before parsing." type)))
 
 (defn attach-cache-expressions [cache expressions]
   (reduce
@@ -169,29 +249,6 @@
                (-resolve-refs op-2 expression-defs)
                arg-1 arg-2))
 
-(defn resolve-params-helper
-  ([constructor parameters op]
-   (constructor (-resolve-params op parameters)))
-  ([constructor parameters op-1 op-2]
-   (constructor (-resolve-params op-1 parameters)
-                (-resolve-params op-2 parameters)))
-  ([constructor parameters op-1 op-2 op-3]
-   (constructor (-resolve-params op-1 parameters)
-                (-resolve-params op-2 parameters)
-                (-resolve-params op-3 parameters))))
-
-(defn resolve-params-helper-1
-  [constructor parameters op-1 op-2 arg]
-  (constructor (-resolve-params op-1 parameters)
-               (-resolve-params op-2 parameters)
-               arg))
-
-(defn resolve-params-helper-2
-  [constructor parameters op-1 op-2 arg-1 arg-2]
-  (constructor (-resolve-params op-1 parameters)
-               (-resolve-params op-2 parameters)
-               arg-1 arg-2))
-
 (defn optimize-helper
   ([constructor db op]
    (constructor (-optimize op db)))
@@ -223,12 +280,6 @@
   (or (some (function-def-pred name arity) function-defs)
       (function-def-not-found-anom context name arity)))
 
-(defn compile-function
-  "Compiles function with `name` and `operands` from `context`."
-  [context name operands]
-  (when-ok [function-def (resolve-function-def context name (count operands))]
-    (apply (:function function-def) operands)))
-
 (extend-protocol Expression
   nil
   (-static [_]
@@ -238,8 +289,6 @@
   (-patient-count [_]
     nil)
   (-resolve-refs [expr _]
-    expr)
-  (-resolve-params [expr _]
     expr)
   (-optimize [expr _]
     expr)
@@ -257,8 +306,6 @@
     nil)
   (-resolve-refs [expr _]
     expr)
-  (-resolve-params [expr _]
-    expr)
   (-optimize [expr _]
     expr)
   (-eval [expr _ _ _]
@@ -275,29 +322,191 @@
     nil)
   (-resolve-refs [expr _]
     expr)
-  (-resolve-params [expr _]
+  (-optimize [expr _]
+    expr)
+  (-eval [expr _ _ _]
+    expr)
+  (-form [expr]
+    (mapv -form expr))
+
+  ISeq
+  (-static [_]
+    true)
+  (-attach-cache [expr _]
+    [(fn [] [expr])])
+  (-patient-count [_]
+    nil)
+  (-resolve-refs [expr _]
     expr)
   (-optimize [expr _]
     expr)
   (-eval [expr _ _ _]
     expr)
   (-form [expr]
-    (mapv -form expr)))
+    (mapv -form expr))
 
-(defmulti compile*
-  "Compiles `expression` in `context`.
+  APersistentMap
+  (-static [_]
+    true)
+  (-attach-cache [expr _]
+    [(fn [] [expr])])
+  (-patient-count [_]
+    nil)
+  (-resolve-refs [expr _]
+    expr)
+  (-optimize [expr _]
+    expr)
+  (-eval [expr _ _ _]
+    expr)
+  (-form [expr]
+    (update-vals expr -form)))
+
+;; ---- Parser ----------------------------------------------------------------
+
+(defn- missing-type-msg [expression]
+  (format "Missing :type in expression `%s`." (pr-str expression)))
+
+(defmulti parse*
+  "Parses the ELM `expression` in `context` into a form.
 
   Context consists of:
   * :library - the library in its ELM form
-  * :node - the database node"
+  * :eval-context - the context of the expression definition the expression
+                    belongs to
+
+  Throws anomalies on errors."
   {:arglists '([context expression])}
-  (fn [_ {:keys [type] :as expr}]
-    (assert (string? type) (format "Missing :type in expression `%s`." (pr-str expr)))
+  (fn [_ {:keys [type] :as expression}]
+    (assert (string? type) (missing-type-msg expression))
     (keyword "elm.compiler.type" (elm-util/pascal->kebab type))))
 
-(defmethod compile* :default
+(defn- unsupported-type-anom [type]
+  (ba/unsupported (str "Unsupported ELM expression type: " (or type "<missing>"))
+                  :type type))
+
+(defmethod parse* :default
   [_ {:keys [type]}]
-  (throw (Exception. (str "Unsupported ELM expression type: " (or type "<missing>")))))
+  (throw-anom (unsupported-type-anom type)))
+
+(defn parse-operand
+  "Parses `operand` in `context`, applying `optimizations` if `operand` is a
+  query.
+
+  Optimizations are only applied to queries that are the direct operand of an
+  operator, like `Exists`, that only needs the first element of the query and
+  doesn't care about duplicates."
+  [context optimizations operand]
+  (parse* (cond-> context (= "Query" (:type operand)) (assoc :optimizations optimizations))
+          operand))
+
+;; ---- Form Compiler ---------------------------------------------------------
+
+(defn- form-kind
+  "Returns the kind of `form`, which decides how `form` is compiled."
+  [form]
+  (cond
+    (seq? form)
+    (let [head (first form)]
+      (cond
+        (symbol? head) ::operator
+        (keyword? head) ::property
+        (seq? head) ::function-call
+        :else ::invalid))
+
+    (vector? form) ::list
+    (instance? APersistentMap form) ::tuple
+    (symbol? form) ::identifier
+    :else ::value))
+
+(defmulti compile*
+  "Compiles `form` in `context` into an expression.
+
+  Context consists of:
+  * :node - the database node
+  * :eval-context - the context in which the expression will be evaluated
+  * :terminology-service - the terminology service for value sets and code
+                           systems
+  * :value-set-expander - the value set expander for retrieves of value sets
+  * ::operand-names - the names of the operands of the surrounding function
+                      calls, set by `with-operand-names`
+
+  Throws anomalies on errors."
+  {:arglists '([context form])}
+  (fn [_ form] (form-kind form)))
+
+(defn with-operand-names
+  "Returns `context` for compiling the body of a function with the operand
+  `names`, which is inlined into the expression calling the function."
+  [context names]
+  (update context ::operand-names (fnil into #{}) names))
+
+(def ^:private cross-patient-operators
+  "The operators whose results can depend on resources that aren't related to
+  the patient an expression is evaluated for."
+  '#{retrieve expr-ref-each})
+
+(defn bloom-filter-allowed?
+  "Returns true if the operator `form`, compiled in `context`, can obtain a
+  Bloom filter.
+
+  The Bloom filter of an expression is calculated outside of the function call
+  holding it and is only used for patients without changes since then. So the
+  result of `form` has to depend on nothing else than the patient and the
+  resources related to it. Neither the operands of the surrounding function
+  calls nor other resources are allowed. References to expression definitions
+  are not followed, because they are resolved after compiling."
+  {:arglists '([context form])}
+  [{:keys [eval-context] ::keys [operand-names]} form]
+  (and (= "Patient" eval-context)
+       (not-any? #(or (operator-form? cross-patient-operators %)
+                      (contains? operand-names (identifier-ref-name %)))
+                 (sub-forms form))))
+
+(defmulti compile-op
+  "Compiles the operator `form`, which is a list headed by the symbol naming the
+  operator, in `context` into an expression."
+  {:arglists '([context form])}
+  (fn [_ [head]] head))
+
+(defn- invalid-form-anom [form]
+  (ba/incorrect (format "Invalid form `%s`." (pr-str form)) :form form))
+
+(defn- unknown-operator-anom [form]
+  (ba/incorrect (format "Unknown operator `%s` in form `%s`." (first form) (pr-str form))
+                :form form))
+
+(defmethod compile-op :default
+  [_ form]
+  (throw-anom (unknown-operator-anom form)))
+
+(defmethod compile* ::operator
+  [context form]
+  (compile-op context form))
+
+(defmethod compile* ::value
+  [_ form]
+  form)
+
+(defmethod compile* :default
+  [_ form]
+  (throw-anom (invalid-form-anom form)))
+
+(defn- wrong-arity-anom [form]
+  (ba/incorrect (format "Wrong number of operands in form `%s`." (pr-str form))
+                :form form))
+
+(defn operands
+  "Returns the operands of the operator or property `form` as vector, checking
+  that there are `n` operands or between `min` and `max` operands.
+
+  Throws an incorrect anomaly naming `form` otherwise."
+  ([form n]
+   (operands form n n))
+  ([form min max]
+   (let [operands (vec (rest form))]
+     (if (<= min (count operands) max)
+       operands
+       (throw-anom (wrong-arity-anom form))))))
 
 (def ^:private chrono-units
   {"year" ChronoUnit/YEARS
@@ -314,11 +523,6 @@
   capitalized."
   [precision]
   (chrono-units (str/lower-case precision)))
-
-(defn append-locator [msg locator]
-  (if locator
-    (str msg " " locator ".")
-    (str msg ".")))
 
 (extend-protocol p/Equal
   Object

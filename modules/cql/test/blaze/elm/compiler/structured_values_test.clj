@@ -105,7 +105,7 @@
 ;; expression, including another Tuple.
 (deftest compile-tuple-test
   (testing "Static"
-    (are [elm res] (= res (core/-eval (c/compile {} elm) {} nil nil))
+    (are [elm res] (= res (core/-eval (ctu/compile {} elm) {} nil nil))
       #elm/tuple{"id" #elm/integer "1"}
       {:id 1}
 
@@ -118,7 +118,7 @@
             expr (ctu/dynamic-compile elm)]
 
         (testing "eval"
-          (is (= {:id 1} (core/-eval expr ctu/dynamic-eval-ctx nil nil))))
+          (is (= {:id 1} (ctu/dynamic-eval expr))))
 
         (testing "expression is dynamic"
           (is (false? (core/-static expr))))
@@ -129,19 +129,17 @@
 
         (ctu/testing-constant-resolve-refs expr)
 
-        (ctu/testing-constant-resolve-params expr)
-
         (ctu/testing-constant-optimize expr)
 
         (testing "form"
-          (has-form expr '{:id (param-ref "1")}))))
+          (has-form expr '{:id (ref "1")}))))
 
     (testing "two elements"
       (let [elm #elm/tuple{"id" #elm/parameter-ref "1" "name" #elm/parameter-ref "a"}
             expr (ctu/dynamic-compile elm)]
 
         (testing "eval"
-          (is (= {:id 1 :name "a"} (core/-eval expr ctu/dynamic-eval-ctx nil nil))))
+          (is (= {:id 1 :name "a"} (ctu/dynamic-eval expr))))
 
         (testing "expression is dynamic"
           (is (false? (core/-static expr))))
@@ -152,12 +150,10 @@
 
         (ctu/testing-constant-resolve-refs expr)
 
-        (ctu/testing-constant-resolve-params expr)
-
         (ctu/testing-constant-optimize expr)
 
         (testing "form"
-          (has-form expr '{:id (param-ref "1") :name (param-ref "a")}))))))
+          (has-form expr '{:id (ref "1") :name a}))))))
 
 ;; 2.2. Instance
 ;;
@@ -168,7 +164,7 @@
 ;; be any expression, including another Instance.
 (deftest compile-instance-test
   (testing "Code"
-    (given (c/compile {} (ctu/code "system-134534" "code-134551"))
+    (given (ctu/compile {} (ctu/code "system-134534" "code-134551"))
       type := Code
       :system := "system-134534"
       :code := "code-134551")
@@ -181,18 +177,18 @@
 
   (testing "Static"
     (testing "unsupported type namespace"
-      (given (ba/try-anomaly (c/compile {} #elm/instance["{foo}Bar" {"x" #elm/string "a"}]))
+      (given (ba/try-anomaly (ctu/compile {} #elm/instance["{foo}Bar" {"x" #elm/string "a"}]))
         ::anom/category := ::anom/unsupported
         ::anom/message := "Unsupported type namespace `foo` in instance expression."))
 
     (testing "unsupported ELM type"
-      (given (ba/try-anomaly (c/compile {} #elm/instance["{urn:hl7-org:elm-types:r1}Foo" {"x" #elm/string "a"}]))
+      (given (ba/try-anomaly (ctu/compile {} #elm/instance["{urn:hl7-org:elm-types:r1}Foo" {"x" #elm/string "a"}]))
         ::anom/category := ::anom/unsupported
         ::anom/message := "Unsupported type `Foo` in instance expression."))
 
     (testing "FHIR string"
       (is (= #fhir/string "foo"
-             (c/compile {} #elm/instance["{http://hl7.org/fhir}string" {"value" #elm/string "foo"}])))))
+             (ctu/compile {} #elm/instance["{http://hl7.org/fhir}string" {"value" #elm/string "foo"}])))))
 
   (testing "Dynamic"
     (testing "unsupported type namespace"
@@ -215,7 +211,7 @@
             expr (ctu/dynamic-compile elm)]
 
         (testing "eval"
-          (is (= (core/-eval expr ctu/dynamic-eval-ctx nil nil)
+          (is (= (ctu/dynamic-eval expr)
                  #fhir/CodeableConcept{:coding [#fhir/Coding{:system #fhir/uri "foo" :code #fhir/code "bar"}]})))
 
         (testing "expression is dynamic"
@@ -227,12 +223,10 @@
 
         (ctu/testing-constant-resolve-refs expr)
 
-        (ctu/testing-constant-resolve-params expr)
-
         (ctu/testing-constant-optimize expr)
 
         (testing "form"
-          (has-form expr '("CodeableConcept" {:coding (list (param-ref "coding"))})))))))
+          (has-form expr '(instance fhir/CodeableConcept {:coding [coding]})))))))
 
 ;; 2.3. Property
 ;;
@@ -271,7 +265,7 @@
               {:fhir/type :fhir/Patient :id "0"
                :identifier [identifier]}
               elm #elm/scope-property ["R" "identifier"]
-              expr (c/compile {:eval-context "Patient"} elm)]
+              expr (ctu/compile {:eval-context "Patient"} elm)]
 
           (testing "eval"
             (is (= identifier (coll/first (core/-eval expr nil nil {"R" entity})))))
@@ -284,8 +278,6 @@
           (ctu/testing-constant-patient-count expr)
 
           (ctu/testing-constant-resolve-refs expr)
-
-          (ctu/testing-constant-resolve-params expr)
 
           (ctu/testing-constant-optimize expr)
 
@@ -303,7 +295,7 @@
               {:fhir/type :fhir/Patient :id "0"
                :extension [extension]}
               elm #elm/scope-property ["R" "extension"]
-              expr (c/compile {:eval-context "Patient"} elm)]
+              expr (ctu/compile {:eval-context "Patient"} elm)]
 
           (testing "eval"
             (is (= extension (coll/first (core/-eval expr nil nil {"R" entity})))))
@@ -317,8 +309,6 @@
 
           (ctu/testing-constant-resolve-refs expr)
 
-          (ctu/testing-constant-resolve-params expr)
-
           (ctu/testing-constant-optimize expr)
 
           (ctu/testing-equals-hash-code elm)
@@ -331,7 +321,7 @@
               {:fhir/type :fhir/Patient :id "0"
                :gender #fhir/code "male"}
               elm #elm/scope-property ["R" "gender"]
-              expr (c/compile {:eval-context "Patient"} elm)]
+              expr (ctu/compile {:eval-context "Patient"} elm)]
 
           (testing "eval"
             (is (= #fhir/code "male" (core/-eval expr nil nil {"R" entity}))))
@@ -344,8 +334,6 @@
           (ctu/testing-constant-patient-count expr)
 
           (ctu/testing-constant-resolve-refs expr)
-
-          (ctu/testing-constant-resolve-params expr)
 
           (ctu/testing-constant-optimize expr)
 
@@ -360,7 +348,7 @@
                 {:fhir/type :fhir/Patient :id "0"
                  :birthDate x})
               elm #elm/scope-property ["R" "birthDate.value"]
-              expr (c/compile {:eval-context "Patient"} elm)]
+              expr (ctu/compile {:eval-context "Patient"} elm)]
 
           (testing "eval"
             (are [birth-date res] (= res (core/-eval expr nil nil {"R" (entity birth-date)}))
@@ -378,8 +366,6 @@
 
           (ctu/testing-constant-resolve-refs expr)
 
-          (ctu/testing-constant-resolve-params expr)
-
           (ctu/testing-constant-optimize expr)
 
           (ctu/testing-equals-hash-code elm)
@@ -392,7 +378,7 @@
               {:fhir/type :fhir/Observation :id "0"
                :value "value-114318"}
               elm #elm/scope-property ["R" "value"]
-              expr (c/compile {:eval-context "Patient"} elm)]
+              expr (ctu/compile {:eval-context "Patient"} elm)]
 
           (testing "eval"
             (is (= "value-114318" (core/-eval expr nil nil {"R" entity}))))
@@ -406,8 +392,6 @@
 
           (ctu/testing-constant-resolve-refs expr)
 
-          (ctu/testing-constant-resolve-params expr)
-
           (ctu/testing-constant-optimize expr)
 
           (ctu/testing-equals-hash-code elm)
@@ -416,7 +400,7 @@
             (has-form expr '(:value R)))))
 
       (testing "the value of a FHIR decimal with an extreme exponent"
-        (are [elm x value res] (= res (core/-eval (c/compile {:eval-context "Patient"} elm) nil nil {"R" (x (type/decimal value))}))
+        (are [elm x value res] (= res (core/-eval (ctu/compile {:eval-context "Patient"} elm) nil nil {"R" (x (type/decimal value))}))
           #elm/scope-property ["R" "value.value"] quantity-with-value 5E-11M 5E-11M
           #elm/scope-property ["R" "value.value"] quantity-with-value (bigdec "1E-2147483647") 0M
           #elm/scope-property ["R" "value.value"] quantity-with-value (bigdec "1E+2147483648") nil
@@ -437,7 +421,7 @@
             source
             {:fhir/type :fhir/Patient :id "0"
              :identifier [identifier]}
-            expr (c/compile {:library library :eval-context "Patient"} elm)
+            expr (ctu/compile {:library library :eval-context "Patient"} elm)
             expr-def {:type "ExpressionDef"
                       :context "Patient"
                       :name "Patient"
@@ -457,10 +441,6 @@
           (let [expr (c/resolve-refs expr {"Patient" expr-def})]
             (has-form expr (list :identifier source))))
 
-        (testing "resolve parameters"
-          (let [expr (c/resolve-params expr {})]
-            (has-form expr '(:identifier (expr-ref "Patient")))))
-
         (testing "form"
           (has-form expr '(:identifier (expr-ref "Patient"))))))
 
@@ -472,7 +452,7 @@
             source
             {:fhir/type :fhir/Patient :id "0"
              :gender #fhir/code "male"}
-            expr (c/compile {:library library :eval-context "Patient"} elm)
+            expr (ctu/compile {:library library :eval-context "Patient"} elm)
             expr-def {:type "ExpressionDef"
                       :context "Patient"
                       :name "Patient"
@@ -492,10 +472,6 @@
           (let [expr (c/resolve-refs expr {"Patient" expr-def})]
             (has-form expr (list :gender source))))
 
-        (testing "resolve parameters"
-          (let [expr (c/resolve-params expr {})]
-            (has-form expr '(:gender (expr-ref "Patient")))))
-
         (testing "form"
           (has-form expr '(:gender (expr-ref "Patient"))))))
 
@@ -507,7 +483,7 @@
             source
             {:fhir/type :fhir/Patient :id "0"
              :gender #fhir/code "male"}
-            expr (c/compile {:library library :eval-context "Patient"} elm)
+            expr (ctu/compile {:library library :eval-context "Patient"} elm)
             expr-def {:type "ExpressionDef"
                       :context "Patient"
                       :name "Patient"
@@ -527,10 +503,6 @@
           (let [expr (c/resolve-refs expr {"Patient" expr-def})]
             (has-form expr (list :value (list :gender source)))))
 
-        (testing "resolve parameters"
-          (let [expr (c/resolve-params expr {})]
-            (has-form expr '(:value (:gender (expr-ref "Patient"))))))
-
         (testing "form"
           (has-form expr '(:value (:gender (expr-ref "Patient")))))))
 
@@ -543,7 +515,7 @@
             (fn [x]
               {:fhir/type :fhir/Patient :id "0"
                :birthDate x})
-            expr (c/compile {:library library :eval-context "Patient"} elm)]
+            expr (ctu/compile {:library library :eval-context "Patient"} elm)]
 
         (testing "eval"
           (are [birth-date res] (= res (core/-eval expr {:expression-defs {"Patient" {:expression (source birth-date)}}} nil nil))
@@ -567,10 +539,6 @@
                 expr (c/resolve-refs expr {"Patient" expr-def})]
             (has-form expr (list :value (list :birthDate (source #fhir/date #system/date "2023-05-07"))))))
 
-        (testing "resolve parameters"
-          (let [expr (c/resolve-params expr {})]
-            (has-form expr '(:value (:birthDate (expr-ref "Patient"))))))
-
         (testing "form"
           (has-form expr '(:value (:birthDate (expr-ref "Patient")))))))
 
@@ -582,7 +550,7 @@
             source
             {:fhir/type :fhir/Observation :id "0"
              :value "value-114318"}
-            expr (c/compile {:library library :eval-context "Patient"} elm)
+            expr (ctu/compile {:library library :eval-context "Patient"} elm)
             expr-def {:type "ExpressionDef"
                       :context "Patient"
                       :name "Observation"
@@ -602,10 +570,6 @@
           (let [expr (c/resolve-refs expr {"Observation" expr-def})]
             (has-form expr (list :value source))))
 
-        (testing "resolve parameters"
-          (let [expr (c/resolve-params expr {})]
-            (has-form expr '(:value (expr-ref "Observation")))))
-
         (testing "form"
           (has-form expr '(:value (expr-ref "Observation"))))))
 
@@ -618,14 +582,14 @@
                      #elm/source-property [#elm/source-property [#elm/expression-ref "Quantity" "value"] "value"]]
                 :let [library {:statements {:def [{:type "ExpressionDef"
                                                    :name "Quantity"}]}}
-                      expr (c/compile {:library library :eval-context "Patient"} elm)]]
+                      expr (ctu/compile {:library library :eval-context "Patient"} elm)]]
           (are [value res] (= res (core/-eval expr {:expression-defs (expression-defs value)} nil nil))
             5E-11M 5E-11M
             (bigdec "1E-2147483647") 0M
             (bigdec "1E+2147483648") nil))))
 
     (testing "Tuple"
-      (are [elm result] (= result (c/compile {} elm))
+      (are [elm result] (= result (ctu/compile {} elm))
         #elm/source-property[#elm/tuple {"id" #elm/integer "1"} "id"] 1
         #elm/source-property[#elm/tuple {"id" #elm/integer "2"} "id"] 2
         #elm/source-property[#elm/tuple {"x" #elm/integer "3"} "x"] 3))
@@ -636,7 +600,7 @@
                       {:def
                        [{:name "sys-def-131750"
                          :id "system-192253"}]}}}]
-        (are [elm result] (= result (c/compile context elm))
+        (are [elm result] (= result (ctu/compile context elm))
           #elm/source-property
            [#elm/concept
              [[#elm/code ["sys-def-131750" "code-192300"]
@@ -647,12 +611,12 @@
 
     (testing "Quantity"
       (testing "value"
-        (are [elm result] (= result (c/compile {} elm))
+        (are [elm result] (= result (ctu/compile {} elm))
           #elm/source-property [#elm/quantity [42 "m"] "value"]
           42M))
 
       (testing "unit"
-        (are [elm result] (= result (c/compile {} elm))
+        (are [elm result] (= result (ctu/compile {} elm))
           #elm/source-property [#elm/quantity [42 "m"] "unit"]
           "m")))
 
@@ -665,7 +629,7 @@
             (is (= 1 (ctu/dynamic-eval expr))))
 
           (testing "form"
-            (has-form expr '(param-ref "1")))))
+            (has-form expr '(ref "1")))))
 
       (testing "high"
         (let [elm #elm/source-property [#elm/interval [#elm/integer "1" #elm/parameter-ref "2"] "high"]
@@ -675,24 +639,24 @@
             (is (= 2 (ctu/dynamic-eval expr))))
 
           (testing "form"
-            (has-form expr '(param-ref "2")))))
+            (has-form expr '(ref "2")))))
 
       (testing "lowClosed and highClosed default to true"
-        (are [elm result] (= result (c/compile {} elm))
+        (are [elm result] (= result (ctu/compile {} elm))
           #elm/source-property [#elm/interval [#elm/integer "1" #elm/integer "2"] "lowClosed"]
           true
           #elm/source-property [#elm/interval [#elm/integer "1" #elm/integer "2"] "highClosed"]
           true))
 
       (testing "open bounds"
-        (are [elm result] (= result (c/compile {} elm))
+        (are [elm result] (= result (ctu/compile {} elm))
           #elm/source-property [#elm/interval [:< #elm/integer "1" #elm/integer "2"] "lowClosed"]
           false
           #elm/source-property [#elm/interval [#elm/integer "1" #elm/integer "2" :>] "highClosed"]
           false))
 
       (testing "missing bounds resolve to null"
-        (are [elm result] (= result (c/compile {} elm))
+        (are [elm result] (= result (ctu/compile {} elm))
           #elm/source-property [{:type "Interval" :high #elm/integer "2"} "low"]
           nil
           #elm/source-property [{:type "Interval" :low #elm/integer "1"} "high"]
@@ -707,7 +671,7 @@
               (is (= bool (ctu/dynamic-eval expr))))
 
             (testing "form"
-              (has-form expr `(~'param-ref ~(str bool)))))))
+              (has-form expr (list 'ref (str bool)))))))
 
       (testing "highClosedExpression"
         (doseq [bool [true false]]
@@ -718,14 +682,64 @@
               (is (= bool (ctu/dynamic-eval expr))))
 
             (testing "form"
-              (has-form expr `(~'param-ref ~(str bool)))))))
+              (has-form expr (list 'ref (str bool)))))))
 
       (testing "unkown propery resolves to null"
-        (are [elm result] (= result (c/compile {} elm))
+        (are [elm result] (= result (ctu/compile {} elm))
           #elm/source-property [#elm/interval [#elm/integer "1" #elm/integer "2"] "unknown"]
           nil)))
 
     (testing "nil"
-      (are [elm result] (= result (c/compile {} elm))
+      (are [elm result] (= result (ctu/compile {} elm))
         #elm/source-property [{:type "Null"} "value"]
         nil))))
+
+(deftest compile-instance-form-test
+  (testing "unknown type namespace"
+    (given (ba/try-anomaly (ctu/compile-form {} '(instance foo/Bar {})))
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "Unknown type `foo/Bar` in instance form."))
+
+  (testing "unknown FHIR type"
+    (given (ba/try-anomaly (ctu/compile-form {} '(instance fhir/Foo {})))
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "Unknown type `fhir/Foo` in instance form."))
+
+  (testing "type isn't a symbol"
+    (given (ba/try-anomaly (ctu/compile-form {} '(instance "Coding" {})))
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "Unknown type `Coding` in instance form.")))
+
+(deftest compile-property-value-of-quantity-test
+  (testing "the value of a quantity in a tuple"
+    (testing "static"
+      (is (= 5M (ctu/compile-form {} '(:value (:q {:q (quantity 5 "mg")}))))))
+
+    (testing "with scope"
+      (let [expr (ctu/compile-form {} '(:value (:q T)))]
+        (is (= 5M (core/-eval expr {} nil {"T" {:q (ctu/compile-form {} '(quantity 5 "mg"))}})))))
+
+    (testing "with dynamic source"
+      (let [expr (ctu/compile-form {} '(:value (:q (expr-ref "T"))))
+            context {:expression-defs {"T" {:expression {:q (ctu/compile-form {} '(quantity 5 "mg"))}}}}]
+        (is (= 5M (core/-eval expr context nil nil))))))
+
+  (testing "the value of a property of a scalar is null"
+    (testing "static"
+      (is (nil? (ctu/compile-form {} '(:value (:id {:id "a"}))))))
+
+    (testing "with scope"
+      (let [expr (ctu/compile-form {} '(:value (:id P)))]
+        (is (nil? (core/-eval expr {} nil {"P" {:id "a"}})))))
+
+    (testing "with dynamic source"
+      (let [expr (ctu/compile-form {} '(:value (:id (expr-ref "P"))))
+            context {:expression-defs {"P" {:expression {:id "a"}}}}]
+        (is (nil? (core/-eval expr context nil nil))))))
+
+  (testing "the value of a property of a list fails"
+    (let [expr (ctu/compile-form {} '(:value (:q (expr-ref "L"))))
+          context {:expression-defs {"L" {:expression (coll/eduction identity [{:q 1}])}}}]
+      (given (ba/try-anomaly (core/-eval expr context nil nil))
+        ::anom/category := ::anom/fault
+        ::anom/message := "Invalid structured type access with key `:q` on a collection."))))

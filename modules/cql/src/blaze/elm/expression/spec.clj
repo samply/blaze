@@ -16,9 +16,6 @@
 (s/def ::expr/cache
   #(satisfies? p/Cache %))
 
-(s/def ::parameters
-  (s/map-of :elm/name ::c/expression))
-
 (s/def ::expr/context
   (s/keys :req-un [:blaze.db/db ::now]
-          :opt-un [::c/expression-defs ::parameters]))
+          :opt-un [::c/expression-defs]))

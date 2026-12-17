@@ -25,9 +25,6 @@
     (-resolve-refs [_ expression-defs]
       (core/resolve-refs-helper-2 calculate-age-at-op expression-defs birth-date
                                   date chrono-precision precision))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper-2 calculate-age-at-op parameters birth-date
-                                    date chrono-precision precision))
     (-optimize [_ db]
       (core/optimize-helper-2 calculate-age-at-op db birth-date date
                               chrono-precision precision))
@@ -40,12 +37,18 @@
       (list 'calculate-age-at (core/-form birth-date) (core/-form date)
             precision))))
 
-(defmethod core/compile* :elm.compiler.type/calculate-age-at
+(defmethod core/parse* :elm.compiler.type/calculate-age-at
   [context {[birth-date date] :operand precision :precision}]
-  (when-let [birth-date (core/compile* context birth-date)]
-    (when-let [date (core/compile* context date)]
-      (let [chrono-precision (some-> precision core/to-chrono-unit)]
-        (calculate-age-at-op birth-date date chrono-precision precision)))))
+  (list 'calculate-age-at (core/parse* context birth-date) (core/parse* context date)
+        precision))
+
+(defmethod core/compile-op 'calculate-age-at
+  [context form]
+  (let [[birth-date date precision] (core/operands form 3)]
+    (when-let [birth-date (core/compile* context birth-date)]
+      (when-let [date (core/compile* context date)]
+        (let [chrono-precision (some-> precision core/to-chrono-unit)]
+          (calculate-age-at-op birth-date date chrono-precision precision))))))
 
 ;; 23.7. InCodeSystem
 (defn- in-code-system [code code-system]
@@ -54,8 +57,6 @@
       (core/attach-cache-helper in-code-system cache code code-system))
     (-resolve-refs [_ expression-defs]
       (core/resolve-refs-helper in-code-system expression-defs code code-system))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper in-code-system parameters code code-system))
     (-optimize [_ db]
       (core/optimize-helper in-code-system db code code-system))
     (-eval [_ context resource scope]
@@ -69,13 +70,19 @@
     (-form [_]
       (list 'in-code-system (core/-form code) (core/-form code-system)))))
 
-(defmethod core/compile* :elm.compiler.type/in-code-system
+(defmethod core/parse* :elm.compiler.type/in-code-system
   [context
    {:keys [code] code-system :codesystem code-system-expression :codesystemExpression}]
-  (let [code (core/compile* context code)]
+  (list 'in-code-system (core/parse* context code)
+        (core/parse* context (or code-system code-system-expression))))
+
+(defmethod core/compile-op 'in-code-system
+  [context form]
+  (let [[code code-system] (core/operands form 2)
+        code (core/compile* context code)]
     (if (nil? code)
       false
-      (when-let [code-system (core/compile* context (or code-system code-system-expression))]
+      (when-let [code-system (core/compile* context code-system)]
         (in-code-system code code-system)))))
 
 ;; 23.8. InValueSet
@@ -85,8 +92,6 @@
       (core/attach-cache-helper in-value-set cache code value-set))
     (-resolve-refs [_ expression-defs]
       (core/resolve-refs-helper in-value-set expression-defs code value-set))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper in-value-set parameters code value-set))
     (-optimize [_ db]
       (core/optimize-helper in-value-set db code value-set))
     (-eval [_ context resource scope]
@@ -100,11 +105,17 @@
     (-form [_]
       (list 'in-value-set (core/-form code) (core/-form value-set)))))
 
-(defmethod core/compile* :elm.compiler.type/in-value-set
+(defmethod core/parse* :elm.compiler.type/in-value-set
   [context
    {:keys [code] value-set :valueset value-set-expression :valuesetExpression}]
-  (let [code (core/compile* context code)]
+  (list 'in-value-set (core/parse* context code)
+        (core/parse* context (or value-set value-set-expression))))
+
+(defmethod core/compile-op 'in-value-set
+  [context form]
+  (let [[code value-set] (core/operands form 2)
+        code (core/compile* context code)]
     (if (nil? code)
       false
-      (when-let [value-set (core/compile* context (or value-set value-set-expression))]
+      (when-let [value-set (core/compile* context value-set)]
         (in-value-set code value-set)))))

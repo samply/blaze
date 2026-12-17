@@ -4,6 +4,7 @@
   Section numbers are according to
   https://cql.hl7.org/04-logicalspecification.html."
   (:require
+   [blaze.anomaly :refer [throw-anom]]
    [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.macros :refer [defbinop]]
    [blaze.elm.protocols :as p]))
@@ -35,6 +36,6 @@
   (p/less-or-equal operand-1 operand-2))
 
 ;; 12.7. NotEqual
-(defmethod core/compile* :elm.compiler.type/not-equal
+(defmethod core/parse* :elm.compiler.type/not-equal
   [_ _]
-  (throw (Exception. "Unsupported NotEqual expression. Please normalize the ELM tree before compiling.")))
+  (throw-anom (core/not-normalized-anom "NotEqual")))

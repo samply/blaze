@@ -1315,7 +1315,7 @@ jobs:
       run: .github/scripts/evaluate-measure.sh q14 96
 
     - name: Check Bloom Filter
-      run: .github/scripts/check-bloom-filter.sh a08d0235112a8033c36c5d33564aaa00f4190281e4db8f7ec1d8d55cd7f4c56f 96
+      run: .github/scripts/check-bloom-filter.sh 6625ffbdde09849e550f7df912bc38ff4cdb6ce36fdd2fca848810e137a99d37 96
 
     - name: Evaluate CQL Query 14 - Blazectl
       run: .github/scripts/evaluate-measure-blazectl.sh q14 96
@@ -1357,7 +1357,7 @@ jobs:
       run: .github/scripts/evaluate-measure.sh q36-parameter 86
 
     - name: Check Bloom Filter
-      run: .github/scripts/check-bloom-filter.sh 017a0f079c2a76a731db3cdf68637afc8e4fac34409b032b5ac93958923e0501 86
+      run: .github/scripts/check-bloom-filter.sh 1b052fbb2c4949dcdeb8e064c0ae5f146565f57a4c229b22b5f7e15fb6a6bbe5 86
 
     - name: Evaluate CQL Query 36 - Subject List
       run: .github/scripts/evaluate-measure-subject-list.sh q36-parameter 86
@@ -1369,7 +1369,7 @@ jobs:
       run: .github/scripts/evaluate-measure.sh q37-overlaps 24
 
     - name: Check Bloom Filter
-      run: .github/scripts/check-bloom-filter.sh e7d79fd90bce0a8c5abad06027e3b6d57b448076ff41fa36827e5e3b65ca10c2 24
+      run: .github/scripts/check-bloom-filter.sh 56c9b8293f9f38d13b8c33522a082949e78abf7ec841fae42273a2cb472b53af 24
 
     - name: Evaluate CQL Query 37 - Blazectl
       run: .github/scripts/evaluate-measure-blazectl.sh q37-overlaps 24
@@ -1384,7 +1384,7 @@ jobs:
       run: .github/scripts/evaluate-measure.sh q46-between-date 19
 
     - name: Check Bloom Filter
-      run: .github/scripts/check-bloom-filter.sh 237bcfac3e879272f508e143095e4a0025e1b54505bbb2cf36fbda83dec237f2 19
+      run: .github/scripts/check-bloom-filter.sh 4ac499b88308d0330b1d7378c9a710c3a896fd28d7cc2cf8ac635ead52b8d600 19
 
     - name: Evaluate CQL Query 46 - Blazectl
       run: .github/scripts/evaluate-measure-blazectl.sh q46-between-date 19

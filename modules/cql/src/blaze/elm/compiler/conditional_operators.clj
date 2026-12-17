@@ -26,19 +26,18 @@
       (core/-resolve-refs then expression-defs)])
    items))
 
-(defn- resolve-params [items parameters]
-  (mapv
-   (fn [[when then]]
-     [(core/-resolve-params when parameters)
-      (core/-resolve-params then parameters)])
-   items))
-
 (defn- optimize [items db]
   (mapv
    (fn [[when then]]
      [(core/-optimize when db)
       (core/-optimize then db)])
    items))
+
+(defn- items-forms
+  "Returns the forms of the when and then expressions of all `items` in one
+  sequence."
+  [items]
+  (mapcat (fn [[when then]] [(core/-form when) (core/-form then)]) items))
 
 (defn- comparand-case-op [comparand items else]
   (reify-expr core/Expression
@@ -52,11 +51,6 @@
        (core/-resolve-refs comparand expression-defs)
        (resolve-refs items expression-defs)
        (core/-resolve-refs else expression-defs)))
-    (-resolve-params [_ parameters]
-      (comparand-case-op
-       (core/-resolve-params comparand parameters)
-       (resolve-params items parameters)
-       (core/-resolve-params else parameters)))
     (-optimize [_ db]
       (comparand-case-op
        (core/-optimize comparand db)
@@ -74,7 +68,7 @@
 
             (recur next-items)))))
     (-form [_]
-      `(~'case ~(core/-form comparand) ~@(map core/-form (flatten items)) ~(core/-form else)))))
+      `(~'case ~(core/-form comparand) ~@(items-forms items) ~(core/-form else)))))
 
 (defn- multi-conditional-case-op [items else]
   (reify-expr core/Expression
@@ -86,10 +80,6 @@
       (multi-conditional-case-op
        (resolve-refs items expression-defs)
        (core/-resolve-refs else expression-defs)))
-    (-resolve-params [_ parameters]
-      (multi-conditional-case-op
-       (resolve-params items parameters)
-       (core/-resolve-params else parameters)))
     (-optimize [_ db]
       (multi-conditional-case-op
        (optimize items db)
@@ -105,21 +95,35 @@
 
           (recur next-items))))
     (-form [_]
-      `(~'case ~@(map core/-form (flatten items)) ~(core/-form else)))))
+      `(~'case ~@(items-forms items) ~(core/-form else)))))
 
-(defmethod core/compile* :elm.compiler.type/case
+(defmethod core/parse* :elm.compiler.type/case
   [context {:keys [comparand else] items :caseItem}]
-  (let [comparand (some->> comparand (core/compile* context))
-        items
-        (mapv
-         (fn [{:keys [when then]}]
-           [(core/compile* context when)
-            (core/compile* context then)])
-         items)
-        else (core/compile* context else)]
-    (if comparand
-      (comparand-case-op comparand items else)
-      (multi-conditional-case-op items else))))
+  `(~'case
+    ~@(when comparand [(core/parse* context comparand)])
+    ~@(mapcat
+       (fn [{:keys [when then]}]
+         [(core/parse* context when) (core/parse* context then)])
+       items)
+    ~(core/parse* context else)))
+
+(defn- compile-items [context item-forms]
+  (mapv
+   (fn [[when then]]
+     [(core/compile* context when)
+      (core/compile* context then)])
+   (partition 2 item-forms)))
+
+(defmethod core/compile-op 'case
+  [context form]
+  (let [operands (core/operands form 3 Integer/MAX_VALUE)
+        else (core/compile* context (peek operands))
+        operands (pop operands)]
+    (if (even? (count operands))
+      (multi-conditional-case-op (compile-items context operands) else)
+      (comparand-case-op (core/compile* context (first operands))
+                         (compile-items context (rest operands))
+                         else))))
 
 ;; 15.2. If
 (defn- if-op [condition then else]
@@ -128,8 +132,6 @@
       (core/attach-cache-helper if-op cache condition then else))
     (-resolve-refs [_ expression-defs]
       (core/resolve-refs-helper if-op expression-defs condition then else))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper if-op parameters condition then else))
     (-optimize [_ db]
       (core/optimize-helper if-op db condition then else))
     (-eval [_ context resource scope]
@@ -139,9 +141,15 @@
     (-form [_]
       (list 'if (core/-form condition) (core/-form then) (core/-form else)))))
 
-(defmethod core/compile* :elm.compiler.type/if
+(defmethod core/parse* :elm.compiler.type/if
   [context {:keys [condition then else]}]
-  (let [condition (core/compile* context condition)]
+  (list 'if (core/parse* context condition) (core/parse* context then)
+        (core/parse* context else)))
+
+(defmethod core/compile-op 'if
+  [context form]
+  (let [[condition then else] (core/operands form 3)
+        condition (core/compile* context condition)]
     (cond
       (true? condition) (core/compile* context then)
       (or (false? condition) (nil? condition)) (core/compile* context else)

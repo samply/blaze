@@ -178,7 +178,6 @@
    * :interrupted?     - a function returning an anomaly if the evaluation
                          should be interrupted
    * :expression-defs  - a map of available expression definitions
-   * :parameters       - an optional map of parameters
    * :reduce-op        - a reduce function that gets the result reduced so far
                          and a map of :population-handle and :subject-handle.
                          The function also has to return an initial value if
@@ -210,7 +209,6 @@
    * :interrupted?    - a function returning an anomaly if the evaluation
                         should be interrupted
    * :expression-defs - a map of available expression definitions
-   * :parameters      - an optional map of parameters
    * :reduce-op       - a reduce function that gets the result reduced so far
                         and a map of :population-handle and :subject-handle.
                         The function also has to return an initial value if

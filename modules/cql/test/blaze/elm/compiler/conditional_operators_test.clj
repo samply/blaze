@@ -84,20 +84,20 @@
   (testing "form"
     (testing "Static"
       (testing "multi-conditional"
-        (let [expr (c/compile {} {:type "Case"
-                                  :caseItem
-                                  [{:when #elm/boolean "true"
-                                    :then #elm/integer "1"}]
-                                  :else #elm/integer "2"})]
+        (let [expr (ctu/compile {} {:type "Case"
+                                    :caseItem
+                                    [{:when #elm/boolean "true"
+                                      :then #elm/integer "1"}]
+                                    :else #elm/integer "2"})]
           (has-form expr '(case true 1 2))))
 
       (testing "comparand-based"
-        (let [expr (c/compile {} {:type "Case"
-                                  :comparand #elm/string "a"
-                                  :caseItem
-                                  [{:when #elm/string "b"
-                                    :then #elm/integer "1"}]
-                                  :else #elm/integer "2"})]
+        (let [expr (ctu/compile {} {:type "Case"
+                                    :comparand #elm/string "a"
+                                    :caseItem
+                                    [{:when #elm/string "b"
+                                      :then #elm/integer "1"}]
+                                    :else #elm/integer "2"})]
           (has-form expr '(case "a" "b" 1 2)))))
 
     (testing "Dynamic"
@@ -108,7 +108,7 @@
                      [{:when #elm/parameter-ref "x"
                        :then #elm/parameter-ref "y"}]
                      :else #elm/parameter-ref "z"})]
-          (has-form expr '(case (param-ref "x") (param-ref "y") (param-ref "z")))))
+          (has-form expr '(case x y z))))
 
       (testing "comparand-based"
         (let [expr (ctu/dynamic-compile
@@ -118,7 +118,7 @@
                      [{:when #elm/parameter-ref "x"
                        :then #elm/parameter-ref "y"}]
                      :else #elm/parameter-ref "z"})]
-          (has-form expr '(case (param-ref "a") (param-ref "x") (param-ref "y") (param-ref "z")))))))
+          (has-form expr '(case a x y z))))))
 
   (testing "expression is dynamic"
     (testing "multi-conditional"
@@ -146,15 +146,15 @@
                        :then #elm/exists #elm/retrieve{:type "Observation"}}]
                      :else #elm/exists #elm/retrieve{:type "Condition"}}
                 ctx {:node node :eval-context "Patient"}
-                expr (c/compile ctx elm)]
+                expr (ctu/compile ctx elm)]
 
             (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
               count := 2
               [0] := expr
               [1 count] := 3
-              [1 0] := '(exists (retrieve "Encounter"))
-              [1 1] := '(exists (retrieve "Observation"))
-              [1 2] := '(exists (retrieve "Condition")))))))
+              [1 0] := '(exists (retrieve-related "Patient" (context-resource) "Encounter"))
+              [1 1] := '(exists (retrieve-related "Patient" (context-resource) "Observation"))
+              [1 2] := '(exists (retrieve-related "Patient" (context-resource) "Condition")))))))
 
     (testing "comparand-based"
       (with-redefs [ec/get #(do (assert (= ::cache %1)) (c/form %2))]
@@ -166,16 +166,16 @@
                        :then #elm/exists #elm/retrieve{:type "Condition"}}]
                      :else #elm/exists #elm/retrieve{:type "MedicationAdministration"}}
                 ctx {:node node :eval-context "Patient"}
-                expr (c/compile ctx elm)]
+                expr (ctu/compile ctx elm)]
 
             (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
               count := 2
               [0] := expr
               [1 count] := 4
-              [1 0] := '(exists (retrieve "Encounter"))
-              [1 1] := '(exists (retrieve "Observation"))
-              [1 2] := '(exists (retrieve "Condition"))
-              [1 3] := '(exists (retrieve "MedicationAdministration"))))))))
+              [1 0] := '(exists (retrieve-related "Patient" (context-resource) "Encounter"))
+              [1 1] := '(exists (retrieve-related "Patient" (context-resource) "Observation"))
+              [1 2] := '(exists (retrieve-related "Patient" (context-resource) "Condition"))
+              [1 3] := '(exists (retrieve-related "Patient" (context-resource) "MedicationAdministration"))))))))
 
   (testing "resolve expression references"
     (testing "multi-conditional"
@@ -186,7 +186,7 @@
                  :else #elm/expression-ref "e"}
             expr-defs (from-names ["w" "t" "e"])
             ctx {:library {:statements {:def expr-defs}}}
-            expr (c/resolve-refs (c/compile ctx elm) (index-by-name expr-defs))]
+            expr (c/resolve-refs (ctu/compile ctx elm) (index-by-name expr-defs))]
         (has-form expr '(case "w" "t" "e"))))
 
     (testing "comparand-based"
@@ -198,29 +198,7 @@
                  :else #elm/expression-ref "e"}
             expr-defs (from-names ["c" "w" "t" "e"])
             ctx {:library {:statements {:def expr-defs}}}
-            expr (c/resolve-refs (c/compile ctx elm) (index-by-name expr-defs))]
-        (has-form expr '(case "c" "w" "t" "e")))))
-
-  (testing "resolve parameters"
-    (testing "multi-conditional"
-      (let [elm {:type "Case"
-                 :caseItem
-                 [{:when #elm/parameter-ref "w"
-                   :then #elm/parameter-ref "t"}]
-                 :else #elm/parameter-ref "e"}
-            ctx {:library {:parameters {:def [{:name "w"} {:name "t"} {:name "e"}]}}}
-            expr (c/resolve-params (c/compile ctx elm) {"w" "w" "t" "t" "e" "e"})]
-        (has-form expr '(case "w" "t" "e"))))
-
-    (testing "comparand-based"
-      (let [elm {:type "Case"
-                 :comparand #elm/parameter-ref "c"
-                 :caseItem
-                 [{:when #elm/parameter-ref "w"
-                   :then #elm/parameter-ref "t"}]
-                 :else #elm/parameter-ref "e"}
-            ctx {:library {:parameters {:def [{:name "c"} {:name "w"} {:name "t"} {:name "e"}]}}}
-            expr (c/resolve-params (c/compile ctx elm) {"c" "c" "w" "w" "t" "t" "e" "e"})]
+            expr (c/resolve-refs (ctu/compile ctx elm) (index-by-name expr-defs))]
         (has-form expr '(case "c" "w" "t" "e")))))
 
   (testing "optimize"
@@ -230,7 +208,7 @@
                  [{:when #ctu/optimizeable "w"
                    :then #ctu/optimizeable "t"}]
                  :else #ctu/optimizeable "e"}
-            expr (st/with-instrument-disabled (c/optimize (c/compile {} elm) nil))]
+            expr (st/with-instrument-disabled (c/optimize (ctu/compile {} elm) nil))]
         (has-form expr '(case (optimized "w") (optimized "t") (optimized "e")))))
 
     (testing "comparand-based"
@@ -240,7 +218,7 @@
                  [{:when #ctu/optimizeable "w"
                    :then #ctu/optimizeable "t"}]
                  :else #ctu/optimizeable "e"}
-            expr (st/with-instrument-disabled (c/optimize (c/compile {} elm) nil))]
+            expr (st/with-instrument-disabled (c/optimize (ctu/compile {} elm) nil))]
         (has-form expr '(case (optimized "c") (optimized "w") (optimized "t") (optimized "e"))))))
 
   (testing "equals/hashCode"
@@ -251,8 +229,8 @@
                    :then #elm/parameter-ref "t"}]
                  :else #elm/parameter-ref "e"}
             ctx {:library {:parameters {:def [{:name "w"} {:name "t"} {:name "e"}]}}}
-            expr-1 (c/compile ctx elm)
-            expr-2 (c/compile ctx elm)]
+            expr-1 (ctu/compile ctx elm)
+            expr-2 (ctu/compile ctx elm)]
         (is (= 1 (count (set [expr-1 expr-2]))))))
 
     (testing "comparand-based"
@@ -263,8 +241,8 @@
                    :then #elm/parameter-ref "t"}]
                  :else #elm/parameter-ref "e"}
             ctx {:library {:parameters {:def [{:name "c"} {:name "w"} {:name "t"} {:name "e"}]}}}
-            expr-1 (c/compile ctx elm)
-            expr-2 (c/compile ctx elm)]
+            expr-1 (ctu/compile ctx elm)
+            expr-2 (ctu/compile ctx elm)]
         (is (= 1 (count (set [expr-1 expr-2]))))))))
 
 ;; 15.2. If
@@ -276,7 +254,7 @@
 ;; of that same type.
 (deftest compile-if-test
   (testing "Static"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/if [#elm/boolean "true" #elm/integer "1" #elm/integer "2"] 1
       #elm/if [#elm/boolean "false" #elm/integer "1" #elm/integer "2"] 2
       #elm/if [{:type "Null"} #elm/integer "1" #elm/integer "2"] 2))
@@ -293,16 +271,16 @@
                                                             #elm/parameter-ref "z"])))))
 
   (testing "form"
-    (let [expr (c/compile {} #elm/if [#elm/boolean "true" #elm/integer "1" #elm/integer "2"])]
+    (let [expr (ctu/compile {} #elm/if [#elm/boolean "true" #elm/integer "1" #elm/integer "2"])]
       (has-form expr 1))
 
-    (let [expr (c/compile {} #elm/if [#elm/boolean "false" #elm/integer "1" #elm/integer "2"])]
+    (let [expr (ctu/compile {} #elm/if [#elm/boolean "false" #elm/integer "1" #elm/integer "2"])]
       (has-form expr 2))
 
     (let [expr (ctu/dynamic-compile #elm/if [#elm/parameter-ref "x"
                                              #elm/parameter-ref "y"
                                              #elm/parameter-ref "z"])]
-      (has-form expr '(if (param-ref "x") (param-ref "y") (param-ref "z")))))
+      (has-form expr '(if x y z))))
 
   (testing "attach cache"
     (with-redefs [ec/get #(do (assert (= ::cache %1)) %2)]
@@ -311,14 +289,14 @@
                            #elm/exists #elm/retrieve{:type "Observation"}
                            #elm/exists #elm/retrieve{:type "Condition"}]
               ctx {:node node :eval-context "Patient"}
-              expr (c/compile ctx elm)]
+              expr (ctu/compile ctx elm)]
           (given (st/with-instrument-disabled (c/attach-cache expr ::cache))
             count := 2
             [0] := expr
             [1 count] := 3
-            [1 0 c/form] := '(exists (retrieve "Encounter"))
-            [1 1 c/form] := '(exists (retrieve "Observation"))
-            [1 2 c/form] := '(exists (retrieve "Condition")))))))
+            [1 0 c/form] := '(exists (retrieve-related "Patient" (context-resource) "Encounter"))
+            [1 1 c/form] := '(exists (retrieve-related "Patient" (context-resource) "Observation"))
+            [1 2 c/form] := '(exists (retrieve-related "Patient" (context-resource) "Condition")))))))
 
   (testing "resolve expression references"
     (let [elm #elm/if [#elm/expression-ref "c"
@@ -326,22 +304,14 @@
                        #elm/expression-ref "e"]
           expr-defs (from-names ["c" "t" "e"])
           ctx {:library {:statements {:def expr-defs}}}
-          expr (c/resolve-refs (c/compile ctx elm) (index-by-name expr-defs))]
-      (has-form expr '(if "c" "t" "e"))))
-
-  (testing "resolve parameters"
-    (let [elm #elm/if [#elm/parameter-ref "c"
-                       #elm/parameter-ref "t"
-                       #elm/parameter-ref "e"]
-          ctx {:library {:parameters {:def [{:name "c"} {:name "t"} {:name "e"}]}}}
-          expr (c/resolve-params (c/compile ctx elm) {"c" "c" "t" "t" "e" "e"})]
+          expr (c/resolve-refs (ctu/compile ctx elm) (index-by-name expr-defs))]
       (has-form expr '(if "c" "t" "e"))))
 
   (testing "optimize"
     (let [elm #elm/if [#ctu/optimizeable "c"
                        #ctu/optimizeable "t"
                        #ctu/optimizeable "e"]
-          expr (st/with-instrument-disabled (c/optimize (c/compile {} elm) nil))]
+          expr (st/with-instrument-disabled (c/optimize (ctu/compile {} elm) nil))]
       (has-form expr '(if (optimized "c") (optimized "t") (optimized "e")))))
 
   (ctu/testing-equals-hash-code #elm/if [#elm/parameter-ref "x"

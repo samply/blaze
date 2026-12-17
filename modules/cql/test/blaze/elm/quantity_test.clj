@@ -1,5 +1,7 @@
 (ns blaze.elm.quantity-test
   (:require
+   [blaze.elm.compiler.clinical-values]
+   [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.test-util :refer [has-form]]
    [blaze.elm.protocols :as p]
    [blaze.elm.quantity :refer [quantity]]
@@ -36,7 +38,28 @@
            (is))))
 
   (testing "form"
-    (has-form (quantity 1M "m") '(quantity 1M "m"))))
+    (has-form (quantity 1M "m") '(quantity 1M "m"))
+
+    (testing "keeps the type of the value"
+      (has-form (quantity 1 "m") '(quantity 1 "m")))
+
+    (testing "units with powers of ten"
+      (has-form (quantity 5 "10*3/uL") '(quantity 5 "10*3/uL")))
+
+    (testing "units with annotations"
+      (has-form (quantity 5 "{beats}/min") '(quantity 5 "{beats}/min"))
+      (has-form (quantity 5 "{score}") '(quantity 5 "{score}")))
+
+    (testing "the form compiles into an equal quantity"
+      (are [unit] (let [quantity (quantity 5 unit)]
+                    (= quantity (core/compile* {} (core/-form quantity))))
+        "10*3/uL"
+        "10*9/L"
+        "{beats}/min"
+        "{score}"
+        "/min"
+        "mg/dL"
+        "mm[Hg]"))))
 
 ;; 2.3. Property
 (deftest property-test

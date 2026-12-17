@@ -8,7 +8,7 @@
    [blaze.elm.compiler.macros :refer [defunop reify-expr]]))
 
 ;; 14.1. Null
-(defmethod core/compile* :elm.compiler.type/null
+(defmethod core/parse* :elm.compiler.type/null
   [_ _])
 
 ;; 14.2. Coalesce
@@ -25,8 +25,6 @@
       (core/attach-cache-helper-list coalesce-op cache operands))
     (-resolve-refs [_ expression-defs]
       (coalesce-op (mapv #(core/-resolve-refs % expression-defs) operands)))
-    (-resolve-params [_ parameters]
-      (coalesce-op (mapv #(core/-resolve-params % parameters) operands)))
     (-optimize [_ db]
       (coalesce-op (mapv #(core/-optimize % db) operands)))
     (-eval [_ context resource scope]
@@ -46,8 +44,6 @@
       (core/attach-cache-helper coalesce-list-op cache list))
     (-resolve-refs [_ expression-defs]
       (core/resolve-refs-helper coalesce-list-op expression-defs list))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper coalesce-list-op parameters list))
     (-optimize [_ db]
       (core/optimize-helper coalesce-list-op db list))
     (-eval [_ context resource scope]
@@ -61,14 +57,20 @@
     (-form [_]
       `(~'coalesce ~(core/-form list)))))
 
-(defmethod core/compile* :elm.compiler.type/coalesce
+(defn- list-operand? [{:keys [type]}]
+  (= "List" type))
+
+(defmethod core/parse* :elm.compiler.type/coalesce
   [context {operands :operand}]
+  (if (and (= 1 (count operands)) (not (list-operand? (first operands))))
+    (core/parse* context (first operands))
+    (apply list 'coalesce (map (partial core/parse* context) operands))))
+
+(defmethod core/compile-op 'coalesce
+  [context [_ & operands]]
   (if (= 1 (count operands))
-    (let [operand (first operands)]
-      (cond-> (core/compile* context operand)
-        (= "List" (:type operand))
-        coalesce-list-op))
-    (coalesce-op (mapv #(core/compile* context %) operands))))
+    (coalesce-list-op (core/compile* context (first operands)))
+    (coalesce-op (mapv (partial core/compile* context) operands))))
 
 ;; 14.3. IsFalse
 (defunop is-false [operand]

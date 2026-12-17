@@ -3,16 +3,18 @@
 
   The provided function should be called in the following order:
 
-  * compile-library: compiles the ELM library into our internal format
+  * parse-library: parses the ELM library into forms, independent of
+      parameters
+  * compile-library: resolves the parameters in the forms and compiles them
+      into expressions
   * evaluate the expressions in the Unfiltered context
   * resolve-all-refs: resolve all the expression references so that expressions
       are self contained and all expressions from Unfiltered context are already
-      evaluated
-  * resolve-params: resolve last, not yet evaluated parameters to get truly
-      self contained expressions"
+      evaluated"
   (:require
-   [blaze.anomaly :as ba :refer [if-ok when-ok]]
+   [blaze.anomaly :as ba :refer [throw-anom when-ok]]
    [blaze.elm.compiler :as c]
+   [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.function :as function]
    [blaze.elm.compiler.library.resolve-refs :refer [resolve-refs]]
    [blaze.elm.expression :as expr]
@@ -22,15 +24,127 @@
 
 (set! *warn-on-reflection* true)
 
-(defn- compile-expression-def
-  "Compiles the expression of `def` in `context`.
+;; ---- Parse -----------------------------------------------------------------
 
-  Returns `def` with :expression replaced with the compiled expression or an
-  anomaly on errors."
-  [context def]
-  (let [context (assoc context :eval-context (:context def))]
-    (-> (ba/try-anomaly (update def :expression (partial c/compile context)))
-        (ba/exceptionally #(assoc % :context context :elm/expression (:expression def))))))
+(defn- parse-expression
+  "Parses `expression` of a definition in `context`, throwing anomalies
+  enriched with the ELM `expression`."
+  [context expression]
+  (-> (c/parse context expression)
+      (ba/exceptionally #(assoc % :context context :elm/expression expression))
+      (ba/throw-when)))
+
+(defn- parse-def
+  "Parses the expression of the expression or function `def` of `library` in
+  the context of `def`."
+  {:arglists '([library def])}
+  [library {:keys [context] :as def}]
+  (update def :expression (partial parse-expression {:library library :eval-context context})))
+
+(defn- defs-of-type [library type]
+  (filter (comp #{type} :type) (-> library :statements :def)))
+
+(defn- parse-parameter-def
+  "Parses the default of `parameter-def` of `library` in the Unfiltered
+  context."
+  {:arglists '([library parameter-def])}
+  [library {:keys [default] :as parameter-def}]
+  (cond-> parameter-def
+    (some? default)
+    (assoc :default (parse-expression {:library library :eval-context "Unfiltered"}
+                                      default))))
+
+(defn- by-name [defs]
+  (into {} (map (juxt :name identity)) defs))
+
+(defn parse-library
+  "Parses the ELM `library` into a parsed library.
+
+  The parsed library holds the expression definitions by name under
+  :expression-defs, the function definitions under :function-defs and the
+  parameter definitions by name under :parameter-defs. Each definition holds
+  the attributes of its ELM definition with the form of its expression under
+  :expression, or of its default under :default.
+
+  Parsing is pure, so the parsed library depends only on `library`.
+
+  Returns an anomaly on errors."
+  [library]
+  (ba/try-anomaly
+   (let [library (normalizer/normalize-library library)]
+     {:expression-defs
+      (by-name (map (partial parse-def library) (defs-of-type library "ExpressionDef")))
+      :function-defs
+      (mapv (partial parse-def library) (defs-of-type library "FunctionDef"))
+      :parameter-defs
+      (by-name (map (partial parse-parameter-def library) (-> library :parameters :def)))})))
+
+;; ---- Parameters ------------------------------------------------------------
+
+(defn- param-ref-name
+  "Returns the name of the parameter `form` references, if `form` is a
+  `param-ref` form, or nil otherwise."
+  [form]
+  (when (and (seq? form) (= 'param-ref (first form)))
+    (second form)))
+
+(defn- replace-param-refs
+  "Replaces every `param-ref` form in `form` by the form of the parameter
+  `param-form` returns for its name."
+  [param-form form]
+  (core/postwalk
+   #(if-let [name (param-ref-name %)] (param-form name) %)
+   form))
+
+(defn- cyclic-default-anom [name]
+  (ba/incorrect (format "Cyclic reference in the default of parameter `%s`." name)
+                :name name))
+
+(defn- param-form
+  "Returns the form of the parameter with `name`, which is the form of its
+  value in `parameters`, the form of its default in `parameter-defs` with
+  parameters resolved, or nil if it has neither.
+
+  The `names` are the parameters whose defaults are currently resolved, used
+  to detect cycles between defaults."
+  [parameter-defs parameters names name]
+  (cond
+    (contains? parameters name)
+    (core/-form (get parameters name))
+
+    (contains? names name)
+    (throw-anom (cyclic-default-anom name))
+
+    :else
+    (some->> (get-in parameter-defs [name :default])
+             (replace-param-refs
+              (partial param-form parameter-defs parameters (conj names name))))))
+
+(defn- param-forms
+  "Returns a map of the names of all parameters of `parameter-defs` to their
+  forms."
+  [parameter-defs parameters]
+  (into {} (map (fn [name] [name (param-form parameter-defs parameters #{} name)]))
+        (keys parameter-defs)))
+
+;; ---- Compile ---------------------------------------------------------------
+
+(defn- compile-expression
+  "Compiles `form` of a definition in `context`, throwing anomalies enriched
+  with `form`."
+  [context form]
+  (-> (c/compile context form)
+      (ba/exceptionally #(assoc % :context context :form form))
+      (ba/throw-when)))
+
+(defn- compile-def
+  "Compiles the expression of the expression or function `def` in `context`
+  after replacing its parameter references by `param-forms`."
+  {:arglists '([context param-forms def])}
+  [context param-forms {def-context :context :as def}]
+  (update def :expression
+          #(compile-expression (assoc context :eval-context def-context)
+                               (replace-param-refs param-forms %))))
 
 (defn- create-partial-function
   "Creates a function that if called with the operands from a function-ref will
@@ -47,60 +161,11 @@
 (defn- compile-function-def
   "Compiles the function of `def` in `context`.
 
-  Returns `def` with :expression removed and :function added or an anomaly on
-  errors."
-  [context {:keys [name operand] :as def}]
-  (when-ok [{:keys [expression]} (compile-expression-def context def)]
+  Returns `def` with :expression removed and :function added."
+  [context param-forms {:keys [name operand] :as def}]
+  (let [{:keys [expression]} (compile-def context param-forms def)]
     (-> (dissoc def :expression)
         (assoc :function (apply create-partial-function name expression (mapv :name operand))))))
-
-(defn- compile-function-defs [context library]
-  (transduce
-   (filter (comp #{"FunctionDef"} :type))
-   (completing
-    (fn [context def]
-      (if-ok [def (compile-function-def context def)]
-        (update context :function-defs conj def)
-        reduced)))
-   (assoc context :function-defs [])
-   (-> library :statements :def)))
-
-(defn- compile-expression-defs [context library]
-  (transduce
-   (comp (filter (comp #{"ExpressionDef"} :type))
-         (map (partial compile-expression-def context))
-         (halt-when ba/anomaly?))
-   (completing
-    (fn [r {:keys [name] :as def}]
-      (assoc r name def)))
-   {}
-   (-> library :statements :def)))
-
-(defn- compile-parameter-def
-  "Compiles the default value of `parameter-def` in `context` and associates the
-  resulting compiled default value under :default to the `parameter-def` which
-  itself is returned.
-
-  Returns an anomaly on errors."
-  {:arglists '([context parameter-def])}
-  [context {:keys [default] :as parameter-def}]
-  (if (some? default)
-    (-> (ba/try-anomaly
-         (let [context (assoc context :eval-context "Unfiltered")]
-           (assoc parameter-def :default (c/compile context default))))
-        (ba/exceptionally
-         #(assoc % :context context :elm/expression default)))
-    parameter-def))
-
-(defn- parameter-default-values [context library]
-  (transduce
-   (comp (map (partial compile-parameter-def context))
-         (halt-when ba/anomaly?))
-   (completing
-    (fn [r {:keys [name default]}]
-      (assoc r name default)))
-   {}
-   (-> library :parameters :def)))
 
 (defn- unfiltered-expr-names [expression-defs]
   (into
@@ -109,37 +174,31 @@
    expression-defs))
 
 (defn compile-library
-  "Compiles the ELM `library` using `context` into a map of :expression-defs,
-  :function-defs and :parameter-default-values.
+  "Compiles `parsed-library` using `context` into a map of :expression-defs and
+  :function-defs.
 
-  Returns an anomaly in case of errors.
+  Resolves the parameters in the forms of `parsed-library` before compiling
+  them. `parameters` maps the names of parameters to the values supplied for
+  them. Parameters without supplied value get their default, or null if they
+  have no default.
 
-  There are currently no options."
-  [context library opts]
-  (let [library (normalizer/normalize-library library)
-        context (merge opts context {:library library})]
-    (when-ok [{:keys [function-defs] :as context} (compile-function-defs context library)
-              expression-defs (compile-expression-defs context library)
-              expression-defs (resolve-refs (unfiltered-expr-names expression-defs) expression-defs)
-              parameter-default-values (parameter-default-values context library)]
-      {:expression-defs expression-defs
-       :function-defs function-defs
-       :parameter-default-values parameter-default-values})))
+  Returns an anomaly in case of errors."
+  [context {:keys [expression-defs function-defs parameter-defs]} parameters]
+  (when-ok [{:keys [expression-defs function-defs]}
+            (ba/try-anomaly
+             (let [param-forms (param-forms parameter-defs parameters)]
+               {:expression-defs
+                (update-vals expression-defs (partial compile-def context param-forms))
+                :function-defs
+                (mapv (partial compile-function-def context param-forms) function-defs)}))
+            expression-defs (resolve-refs (unfiltered-expr-names expression-defs) expression-defs)]
+    {:expression-defs expression-defs
+     :function-defs function-defs}))
 
 (defn resolve-all-refs
   "Resolves all expression references in `expression-defs`."
   [expression-defs]
   (resolve-refs #{} expression-defs))
-
-(defn- resolve-params-xf [parameters]
-  (map
-   (fn [[name expr-def]]
-     [name (update expr-def :expression c/resolve-params parameters)])))
-
-(defn resolve-params
-  "Resolves `parameters` in `expression-defs`."
-  [expression-defs parameters]
-  (into {} (resolve-params-xf parameters) expression-defs))
 
 (defn- realize
   "Realizes all reducible collections in `x` into vectors."

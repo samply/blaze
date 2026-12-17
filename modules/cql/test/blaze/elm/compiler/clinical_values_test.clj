@@ -7,7 +7,6 @@
    [blaze.anomaly :as ba]
    [blaze.elm.code-spec]
    [blaze.elm.code-system-spec]
-   [blaze.elm.compiler :as c]
    [blaze.elm.compiler.clinical-values]
    [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.core-spec]
@@ -56,7 +55,7 @@
            {:codeSystems
             {:def [{:name "sys-def-115852" :id "system-115910"}]}}
            :terminology-service (reify p/TerminologyService)}
-          expr (c/compile context #elm/code ["sys-def-115852" "code-115927"])]
+          expr (ctu/compile context #elm/code ["sys-def-115852" "code-115927"])]
 
       (testing "record"
         (given expr
@@ -78,7 +77,7 @@
                :id "system-120411"
                :version "version-120408"}]}}
            :terminology-service (reify p/TerminologyService)}
-          expr (c/compile context #elm/code ["sys-def-120434" "code-120416"])]
+          expr (ctu/compile context #elm/code ["sys-def-120434" "code-120416"])]
 
       (testing "record"
         (given expr
@@ -94,7 +93,7 @@
 
   (testing "missing code system"
     (let [context {:library {:codeSystems {:def []}}}]
-      (given (ba/try-anomaly (c/compile context #elm/code ["sys-def-112249" "code-112253"]))
+      (given (ba/try-anomaly (ctu/compile context #elm/code ["sys-def-112249" "code-112253"]))
         ::anom/category := ::anom/not-found
         ::anom/message := "Can't find the code system `sys-def-112249`."))))
 
@@ -120,7 +119,7 @@
                :id "code-125340"
                :codeSystem {:name "sys-def-125149"}}]}}
            :terminology-service (reify p/TerminologyService)}]
-      (given (c/compile context #elm/code-ref "code-def-125054")
+      (given (ctu/compile context #elm/code-ref "code-def-125054")
         type := Code
         :system := "system-name-125213"
         :code := "code-125340")))
@@ -139,7 +138,7 @@
                :id "code-125354"
                :codeSystem {:name "sys-def-125149"}}]}}
            :terminology-service (reify p/TerminologyService)}]
-      (given (c/compile context #elm/code-ref "code-def-125054")
+      (given (ctu/compile context #elm/code-ref "code-def-125054")
         type := Code
         :system := "system-name-125213"
         :version := "version-125222"
@@ -164,7 +163,7 @@
            [{:name "code-system-def-182612"
              :id "code-system-085452"}]}}
          :terminology-service (reify p/TerminologyService)}
-        expr (c/compile context #elm/code-system-ref "code-system-def-182612")]
+        expr (ctu/compile context #elm/code-system-ref "code-system-def-182612")]
 
     (testing "eval"
       (is (s/valid? :blaze.elm/code-system (core/-eval expr {} nil nil))))
@@ -176,7 +175,7 @@
         '(code-system "code-system-085452")))
 
     (testing "missing code system"
-      (given (ba/try-anomaly (c/compile context #elm/code-system-ref "code-system-def-153757"))
+      (given (ba/try-anomaly (ctu/compile context #elm/code-system-ref "code-system-def-153757"))
         ::anom/category := ::anom/not-found
         ::anom/message := "Can't find the code system `code-system-def-153757`."))))
 
@@ -190,7 +189,7 @@
            {:codeSystems
             {:def [{:name "sys-def-115852" :id "system-115910"}]}}}
           elm #elm/concept [[#elm/code ["sys-def-115852" "code-115927"]]]
-          expr (c/compile context elm)]
+          expr (ctu/compile context elm)]
 
       (testing "record"
         (given expr
@@ -214,7 +213,7 @@
                    {:name "sys-def-115853" :id "system-115911"}]}}}
           elm #elm/concept [[#elm/code ["sys-def-115852" "code-115927"]
                              #elm/code ["sys-def-115853" "code-115928"]]]
-          expr (c/compile context elm)]
+          expr (ctu/compile context elm)]
 
       (testing "record"
         (given expr
@@ -244,7 +243,7 @@
                :id "system-120411"
                :version "version-120408"}]}}}
           elm #elm/concept [[#elm/code ["sys-def-120434" "code-115927"]]]
-          expr (c/compile context elm)]
+          expr (ctu/compile context elm)]
 
       (testing "record"
         (given expr
@@ -274,7 +273,7 @@
                :version "version-115909"}]}}}
           elm #elm/concept [[#elm/code ["sys-def-120434" "code-115927"]
                              #elm/code ["sys-def-115853" "code-115928"]]]
-          expr (c/compile context elm)]
+          expr (ctu/compile context elm)]
 
       (testing "record"
         (given expr
@@ -320,7 +319,7 @@
                :code
                [{:name "code-def-125054"}]}]}}
            :terminology-service (reify p/TerminologyService)}]
-      (given (c/compile context #elm/concept-ref "concept-def-125054")
+      (given (ctu/compile context #elm/concept-ref "concept-def-125054")
         type := Concept
         [:codes 0 type] := Code
         [:codes 0 :system] := "system-name-125213"
@@ -350,7 +349,7 @@
                [{:name "code-def-125054"}
                 {:name "code-def-125055"}]}]}}
            :terminology-service (reify p/TerminologyService)}]
-      (given (c/compile context #elm/concept-ref "concept-def-125055")
+      (given (ctu/compile context #elm/concept-ref "concept-def-125055")
         type := Concept
         [:codes 0 type] := Code
         [:codes 0 :system] := "system-name-125213"
@@ -366,7 +365,7 @@
 ;; valid UCUM unit.
 (deftest compile-quantity-test
   (testing "Examples"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       {:type "Quantity"} nil
       #elm/quantity [1] (quantity 1 "")
       #elm/quantity [1 "year"] (date-time/period 1 0 0)
@@ -388,17 +387,17 @@
       #elm/quantity [1 "s"] (quantity 1 "s")
       #elm/quantity [1 "cm2"] (quantity 1 "cm2")))
 
-  (let [expr (c/compile {} #elm/quantity [1 "s"])]
+  (let [expr (ctu/compile {} #elm/quantity [1 "s"])]
 
     (ctu/testing-constant expr)
 
     (testing "form"
-      (has-form expr '(quantity 1M "s"))))
+      (has-form expr '(quantity 1 "s"))))
 
   (testing "Periods"
     (satisfies-prop 100
       (prop/for-all [period (s/gen :elm/period)]
-        (#{BigDecimal Period} (type (core/-eval (c/compile {} period) {} nil nil)))))))
+        (#{BigDecimal Period} (type (core/-eval (ctu/compile {} period) {} nil nil)))))))
 
 ;; 3.10. Ratio
 ;;
@@ -407,7 +406,7 @@
 ;; denominator are both quantities.
 (deftest compile-ratio-test
   (testing "Examples"
-    (are [elm res] (= res (c/compile {} elm))
+    (are [elm res] (= res (ctu/compile {} elm))
       #elm/ratio [[1 "s"] [1 "s"]] (ratio (quantity 1 "s") (quantity 1 "s"))
       #elm/ratio [[1 ""] [128 ""]] (ratio (quantity 1 "") (quantity 128 ""))
       #elm/ratio [[1 "s"] [1 ""]] (ratio (quantity 1 "s") (quantity 1 ""))
@@ -419,12 +418,12 @@
       #elm/ratio [[5 "mg"] [10 "g"]] (ratio (quantity 5 "mg") (quantity 10 "g"))
       #elm/ratio [[3 "m"] [1 "s"]] (ratio (quantity 3 "m") (quantity 1 "s"))))
 
-  (let [expr (c/compile {} #elm/ratio [[3 "m"] [1 "s"]])]
+  (let [expr (ctu/compile {} #elm/ratio [[3 "m"] [1 "s"]])]
 
     (ctu/testing-constant expr)
 
     (testing "form"
-      (has-form expr '(ratio (quantity 3M "m") (quantity 1M "s"))))))
+      (has-form expr '(ratio (quantity 3 "m") (quantity 1 "s"))))))
 
 ;; 3.12. ValueSetRef
 ;;
@@ -443,7 +442,7 @@
            [{:name "value-set-def-135520"
              :id "value-set-135750"}]}}
          :terminology-service (reify p/TerminologyService)}
-        expr (c/compile context #elm/value-set-ref "value-set-def-135520")]
+        expr (ctu/compile context #elm/value-set-ref "value-set-def-135520")]
 
     (testing "eval"
       (is (s/valid? :blaze.elm/value-set (core/-eval expr {} nil nil))))
@@ -455,6 +454,13 @@
         '(value-set "value-set-135750")))
 
     (testing "missing value set"
-      (given (ba/try-anomaly (c/compile context #elm/value-set-ref "value-set-def-153903"))
+      (given (ba/try-anomaly (ctu/compile context #elm/value-set-ref "value-set-def-153903"))
         ::anom/category := ::anom/not-found
         ::anom/message := "Can't find the value set `value-set-def-153903`."))))
+
+(deftest compile-ratio-form-test
+  (testing "invalid quantity"
+    (given (ba/try-anomaly (ctu/compile-form {} '(ratio 1 (quantity 1 "s"))))
+      ::anom/category := ::anom/incorrect
+      ::anom/message := "Invalid quantity `1` in ratio form."
+      :form := 1)))

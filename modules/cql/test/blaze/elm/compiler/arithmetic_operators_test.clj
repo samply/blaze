@@ -5,7 +5,6 @@
   https://cql.hl7.org/04-logicalspecification.html."
   (:require
    [blaze.anomaly :as ba]
-   [blaze.elm.compiler :as c]
    [blaze.elm.compiler.arithmetic-operators-spec]
    [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.core-spec]
@@ -26,9 +25,7 @@
    [clojure.test.check.generators :as gen]
    [clojure.test.check.properties :as prop]
    [cognitect.anomalies :as anom]
-   [juxt.iota :refer [given]])
-  (:import
-   [javax.measure UnconvertibleException]))
+   [juxt.iota :refer [given]]))
 
 (st/instrument)
 (ctu/instrument-compile)
@@ -167,20 +164,20 @@
     (satisfies-prop 100
       (prop/for-all [operand (s/gen (s/or :i :elm/integer :d :elm/decimal))]
         (let [elm (elm/equal [(elm/add [operand #elm/integer "0"]) operand])]
-          (true? (core/-eval (c/compile {} elm) {} nil nil))))))
+          (true? (core/-eval (ctu/compile {} elm) {} nil nil))))))
 
   (testing "Adding zero decimal to any decimal doesn't change it"
     (satisfies-prop 100
       (prop/for-all [operand (s/gen :elm/decimal)]
         (let [elm (elm/equal [(elm/add [operand #elm/decimal "0"]) operand])]
-          (true? (core/-eval (c/compile {} elm) {} nil nil))))))
+          (true? (core/-eval (ctu/compile {} elm) {} nil nil))))))
 
   (testing "Adding identical integers equals multiplying the same integer by two"
     (satisfies-prop 100
       (prop/for-all [integer (s/gen :elm/integer)]
         (let [elm (elm/equivalent [(elm/add [integer integer])
                                    (elm/multiply [integer #elm/integer "2"])])]
-          (true? (core/-eval (c/compile {} elm) {} nil nil))))))
+          (true? (core/-eval (ctu/compile {} elm) {} nil nil))))))
 
   (testing "Decimal"
     (testing "Static"
@@ -194,7 +191,7 @@
       (ctu/testing-binary-null elm/add #elm/decimal "1.1"))
 
     (testing "Mix with integer"
-      (are [x y res] (= res (c/compile {} (elm/add [x y])))
+      (are [x y res] (= res (ctu/compile {} (elm/add [x y])))
         #elm/decimal "1.1" #elm/integer "1" 2.1M
         #elm/integer "1" #elm/decimal "1.1" 2.1M)
 
@@ -202,11 +199,11 @@
       (ctu/testing-binary-null elm/add #elm/decimal "1.1" #elm/integer "1"))
 
     (testing "Trailing zeros are preserved"
-      (are [x y res] (= res (str (core/-eval (c/compile {} (elm/add [x y])) {} nil nil)))
+      (are [x y res] (= res (str (core/-eval (ctu/compile {} (elm/add [x y])) {} nil nil)))
         #elm/decimal "1.23" #elm/decimal "1.27" "2.50"))
 
     (testing "Arithmetic overflow results in nil"
-      (are [x y] (nil? (core/-eval (c/compile {} (elm/add [x y])) {} nil nil))
+      (are [x y] (nil? (core/-eval (ctu/compile {} (elm/add [x y])) {} nil nil))
         #elm/decimal "99999999999999999999" #elm/decimal "1"
         #elm/decimal "99999999999999999999.99999999" #elm/decimal "1")))
 
@@ -215,7 +212,7 @@
       (prop/for-all [decimal (s/gen :elm/decimal)]
         (let [elm (elm/equal [(elm/add [decimal decimal])
                               (elm/multiply [decimal #elm/integer "2"])])]
-          (true? (core/-eval (c/compile {} elm) {} nil nil))))))
+          (true? (core/-eval (ctu/compile {} elm) {} nil nil))))))
 
   (testing "Adding identical decimals and dividing by two results in the same decimal"
     (satisfies-prop 100
@@ -223,7 +220,7 @@
         (let [elm (elm/equal [(elm/divide [(elm/add [decimal decimal])
                                            #elm/integer "2"])
                               decimal])]
-          (true? (core/-eval (c/compile {} elm) {} nil nil))))))
+          (true? (core/-eval (ctu/compile {} elm) {} nil nil))))))
 
   (testing "Time-based quantity"
     (are [x y res] (= res (ctu/compile-binop elm/add elm/quantity x y))
@@ -243,7 +240,7 @@
       [1 "m"] [1 "cm"] (quantity 1.01M "m")))
 
   (testing "Incompatible UCUM Quantity Subtractions"
-    (are [x y] (thrown? UnconvertibleException (ctu/compile-binop elm/add elm/quantity x y))
+    (are [x y] (thrown-with-msg? Exception #"is not compatible with" (core/-eval (ctu/compile-binop elm/add elm/quantity x y) {} nil nil))
       [1 "cm2"] [1 "cm"]
       [1 "m"] [1 "s"]))
 
@@ -252,7 +249,7 @@
       (prop/for-all [quantity (gen/such-that :value (s/gen :elm/quantity) 100)]
         (let [elm (elm/equal [(elm/add [quantity quantity])
                               (elm/multiply [quantity #elm/integer "2"])])]
-          (true? (core/-eval (c/compile {} elm) {} nil nil))))))
+          (true? (core/-eval (ctu/compile {} elm) {} nil nil))))))
 
   (testing "Adding identical quantities and dividing by two results in the same quantity"
     (satisfies-prop 100
@@ -260,10 +257,10 @@
         (let [elm (elm/equal [(elm/divide [(elm/add [quantity quantity])
                                            #elm/integer "2"])
                               quantity])]
-          (true? (core/-eval (c/compile {} elm) {} nil nil))))))
+          (true? (core/-eval (ctu/compile {} elm) {} nil nil))))))
 
   (testing "Date + Quantity"
-    (are [x y res] (= res (core/-eval (c/compile {} (elm/add [x y])) {} nil nil))
+    (are [x y res] (= res (core/-eval (ctu/compile {} (elm/add [x y])) {} nil nil))
       #elm/date "2019" #elm/quantity [1 "year"] #system/date"2020"
       #elm/date "2019" #elm/quantity [13 "months"] #system/date"2020"
 
@@ -282,49 +279,49 @@
       (prop/for-all [year (s/gen :elm/year)
                      years (s/gen :elm/pos-years)]
         (let [elm (elm/greater [(elm/add [year years]) year])]
-          (not (false? (core/-eval (c/compile {} elm) {} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {} nil nil)))))))
 
   (testing "Adding a positive amount of years to a year-month makes it greater"
     (satisfies-prop 100
       (prop/for-all [year-month (s/gen :elm/year-month)
                      years (s/gen :elm/pos-years)]
         (let [elm (elm/greater [(elm/add [year-month years]) year-month])]
-          (not (false? (core/-eval (c/compile {} elm) {} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {} nil nil)))))))
 
   (testing "Adding a positive amount of years to a date makes it greater"
     (satisfies-prop 100
       (prop/for-all [date (s/gen :elm/literal-date)
                      years (s/gen :elm/pos-years)]
         (let [elm (elm/greater [(elm/add [date years]) date])]
-          (not (false? (core/-eval (c/compile {} elm) {} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {} nil nil)))))))
 
   (testing "Adding a positive amount of years to a date-time makes it greater"
     (satisfies-prop 100
       (prop/for-all [date-time (s/gen :elm/literal-date-time)
                      years (s/gen :elm/pos-years)]
         (let [elm (elm/greater [(elm/add [date-time years]) date-time])]
-          (not (false? (core/-eval (c/compile {} elm) {:now ctu/now} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {:now ctu/now} nil nil)))))))
 
   (testing "Adding a positive amount of months to a year-month makes it greater"
     (satisfies-prop 100
       (prop/for-all [year-month (s/gen :elm/year-month)
                      months (s/gen :elm/pos-months)]
         (let [elm (elm/greater [(elm/add [year-month months]) year-month])]
-          (not (false? (core/-eval (c/compile {} elm) {} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {} nil nil)))))))
 
   (testing "Adding a positive amount of months to a date makes it greater or lets it equal because a date can be also a year and adding a small amount of months to a year doesn't change it."
     (satisfies-prop 100
       (prop/for-all [date (s/gen :elm/literal-date)
                      months (s/gen :elm/pos-months)]
         (let [elm (elm/greater-or-equal [(elm/add [date months]) date])]
-          (not (false? (core/-eval (c/compile {} elm) {} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {} nil nil)))))))
 
   (testing "Adding a positive amount of months to a date-time makes it greater or lets it equal because a date-time can be also a year and adding a small amount of months to a year doesn't change it."
     (satisfies-prop 100
       (prop/for-all [date-time (s/gen :elm/literal-date-time)
                      months (s/gen :elm/pos-months)]
         (let [elm (elm/greater-or-equal [(elm/add [date-time months]) date-time])]
-          (not (false? (core/-eval (c/compile {} elm) {:now ctu/now} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {:now ctu/now} nil nil)))))))
 
   ;; TODO: is that right?
   (testing "Adding a positive amount of days to a year doesn't change it."
@@ -332,7 +329,7 @@
       (prop/for-all [year (s/gen :elm/year)
                      days (s/gen :elm/pos-days)]
         (let [elm (elm/equal [(elm/add [year days]) year])]
-          (true? (core/-eval (c/compile {} elm) {} nil nil))))))
+          (true? (core/-eval (ctu/compile {} elm) {} nil nil))))))
 
   ;; TODO: is that right?
   (testing "Adding a positive amount of days to a year-month doesn't change it."
@@ -340,24 +337,24 @@
       (prop/for-all [year-month (s/gen :elm/year-month)
                      days (s/gen :elm/pos-days)]
         (let [elm (elm/equal [(elm/add [year-month days]) year-month])]
-          (true? (core/-eval (c/compile {} elm) {} nil nil))))))
+          (true? (core/-eval (ctu/compile {} elm) {} nil nil))))))
 
   (testing "Adding a positive amount of days to a date makes it greater or lets it equal because a date can be also a year or year-month and adding any amount of days to a year or year-month doesn't change it."
     (satisfies-prop 1000
       (prop/for-all [date (s/gen :elm/literal-date)
                      days (s/gen :elm/pos-days)]
         (let [elm (elm/greater-or-equal [(elm/add [date days]) date])]
-          (not (false? (core/-eval (c/compile {} elm) {} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {} nil nil)))))))
 
   (testing "Adding a positive amount of days to a date-time makes it greater or lets it equal because a date-time can be also a year or year-month and adding any amount of days to a year or year-month doesn't change it."
     (satisfies-prop 1000
       (prop/for-all [date-time (s/gen :elm/literal-date-time)
                      days (s/gen :elm/pos-days)]
         (let [elm (elm/greater-or-equal [(elm/add [date-time days]) date-time])]
-          (not (false? (core/-eval (c/compile {} elm) {:now ctu/now} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {:now ctu/now} nil nil)))))))
 
   (testing "DateTime + Quantity"
-    (are [x y res] (= res (core/-eval (c/compile {} (elm/add [x y])) {} nil nil))
+    (are [x y res] (= res (core/-eval (ctu/compile {} (elm/add [x y])) {} nil nil))
       #elm/date-time"2019-01-01T00" #elm/quantity [1 "year"] (system/date-time 2020 1 1 0 0 0)
       #elm/date-time"2012-02-29T00" #elm/quantity [1 "year"] (system/date-time 2013 2 28 0 0 0)
       #elm/date-time"2019-01-01T00" #elm/quantity [1 "month"] (system/date-time 2019 2 1 0 0 0)
@@ -367,7 +364,7 @@
       #elm/date-time"2019-01-01T00" #elm/quantity [1 "second"] (system/date-time 2019 1 1 0 0 1)))
 
   (testing "Time + Quantity"
-    (are [x y res] (= res (core/-eval (c/compile {} (elm/add [x y])) {} nil nil))
+    (are [x y res] (= res (core/-eval (ctu/compile {} (elm/add [x y])) {} nil nil))
       #elm/time "00:00:00" #elm/quantity [1 "hour"] (date-time/local-time 1 0 0)
       #elm/time "00:00:00" #elm/quantity [1 "minute"] (date-time/local-time 0 1 0)
       #elm/time "00:00:00" #elm/quantity [1 "second"] (date-time/local-time 0 0 1)))
@@ -381,7 +378,7 @@
 ;;
 ;; If the argument is null, the result is null.
 (deftest compile-ceiling-test
-  (are [x res] (= res (c/compile {} (elm/ceiling x)))
+  (are [x res] (= res (ctu/compile {} (elm/ceiling x)))
     #elm/integer "1" 1
     #elm/decimal "1.1" 2)
 
@@ -483,7 +480,7 @@
     (satisfies-prop 100
       (prop/for-all [decimal (s/gen :elm/non-zero-decimal)]
         (let [elm (elm/equal [(elm/multiply [(elm/divide [decimal decimal]) decimal]) decimal])]
-          (true? (core/-eval (c/compile {} elm) {} nil nil))))))
+          (true? (core/-eval (ctu/compile {} elm) {} nil nil))))))
 
   (ctu/testing-binary-op elm/divide))
 
@@ -493,7 +490,7 @@
 ;;
 ;; If the argument is null, the result is null.
 (deftest compile-exp-test
-  (are [x res] (= res (c/compile {} (elm/exp x)))
+  (are [x res] (= res (ctu/compile {} (elm/exp x)))
     #elm/integer "0" 1M
     #elm/integer "1" 2.71828183M
     #elm/decimal "0" 1M)
@@ -518,7 +515,7 @@
 ;;
 ;; If the argument is null, the result is null.
 (deftest compile-floor-test
-  (are [x res] (= res (c/compile {} (elm/floor x)))
+  (are [x res] (= res (ctu/compile {} (elm/floor x)))
     #elm/integer "1" 1
     #elm/decimal "1.1" 1)
 
@@ -559,7 +556,7 @@
 ;; If either argument is null, the result is null.
 (deftest compile-log-test
   (testing "Integer"
-    (are [x base res] (= res (c/compile {} (elm/log [x base])))
+    (are [x base res] (= res (ctu/compile {} (elm/log [x base])))
       #elm/integer "16" #elm/integer "2" 4M
 
       #elm/integer "0" #elm/integer "2" nil)
@@ -567,7 +564,7 @@
     (ctu/testing-binary-null elm/log #elm/integer "1"))
 
   (testing "Decimal"
-    (are [x base res] (= res (c/compile {} (elm/log [x base])))
+    (are [x base res] (= res (ctu/compile {} (elm/log [x base])))
       #elm/decimal "100" #elm/decimal "10" 2M
       #elm/decimal "1" #elm/decimal "1" nil
 
@@ -601,7 +598,7 @@
 ;;
 ;; If the result of the operation cannot be represented, the result is null.
 (deftest compile-ln-test
-  (are [x res] (= res (c/compile {} (elm/ln x)))
+  (are [x res] (= res (ctu/compile {} (elm/ln x)))
     #elm/integer "1" 0M
     #elm/integer "2" 0.69314718M
     #elm/integer "3" 1.09861229M
@@ -654,7 +651,7 @@
 ;;
 ;; For any other type, attempting to invoke MaxValue results in an error.
 (deftest compile-max-value-test
-  (are [type res] (= res (c/compile {} (elm/max-value type)))
+  (are [type res] (= res (ctu/compile {} (elm/max-value type)))
     "{urn:hl7-org:elm-types:r1}Integer" Integer/MAX_VALUE
     "{urn:hl7-org:elm-types:r1}Long" Long/MAX_VALUE
     "{urn:hl7-org:elm-types:r1}Decimal" (/ (dec 1E28M) 1E8M)
@@ -663,12 +660,12 @@
     "{urn:hl7-org:elm-types:r1}Time" (date-time/local-time 23 59 59 999))
 
   (testing "unknown type name"
-    (given (ba/try-anomaly (c/compile {} (elm/max-value "{urn:hl7-org:elm-types:r1}Foo")))
+    (given (ba/try-anomaly (ctu/compile {} (elm/max-value "{urn:hl7-org:elm-types:r1}Foo")))
       ::anom/category := ::anom/incorrect
-      ::anom/message := "Incorrect type `Foo`."))
+      ::anom/message := "Incorrect type `elm/foo`."))
 
   (testing "unknown type namespace"
-    (given (ba/try-anomaly (c/compile {} (elm/max-value "{foo}Bar")))
+    (given (ba/try-anomaly (ctu/compile {} (elm/max-value "{foo}Bar")))
       ::anom/category := ::anom/incorrect
       ::anom/message := "Incorrect type namespace `foo`.")))
 
@@ -698,7 +695,7 @@
 ;;
 ;; For any other type, attempting to invoke MinValue results in an error.
 (deftest compile-min-value-test
-  (are [type res] (= res (c/compile {} (elm/min-value type)))
+  (are [type res] (= res (ctu/compile {} (elm/min-value type)))
     "{urn:hl7-org:elm-types:r1}Integer" Integer/MIN_VALUE
     "{urn:hl7-org:elm-types:r1}Long" Long/MIN_VALUE
     "{urn:hl7-org:elm-types:r1}Decimal" (/ (inc -1E28M) 1E8M)
@@ -707,12 +704,12 @@
     "{urn:hl7-org:elm-types:r1}Time" (date-time/local-time 0 0 0 0))
 
   (testing "unknown type name"
-    (given (ba/try-anomaly (c/compile {} (elm/min-value "{urn:hl7-org:elm-types:r1}Foo")))
+    (given (ba/try-anomaly (ctu/compile {} (elm/min-value "{urn:hl7-org:elm-types:r1}Foo")))
       ::anom/category := ::anom/incorrect
-      ::anom/message := "Incorrect type `Foo`."))
+      ::anom/message := "Incorrect type `elm/foo`."))
 
   (testing "unknown type namespace"
-    (given (ba/try-anomaly (c/compile {} (elm/min-value "{foo}Bar")))
+    (given (ba/try-anomaly (ctu/compile {} (elm/min-value "{foo}Bar")))
       ::anom/category := ::anom/incorrect
       ::anom/message := "Incorrect type namespace `foo`.")))
 
@@ -746,7 +743,7 @@
     (ctu/testing-binary-null elm/modulo #elm/decimal "1.1"))
 
   (testing "Mixed Integer and Decimal"
-    (are [x div res] (= res (core/-eval (c/compile {} (elm/modulo [x div])) {} nil nil))
+    (are [x div res] (= res (core/-eval (ctu/compile {} (elm/modulo [x div])) {} nil nil))
       #elm/integer "1" #elm/integer "0" nil
       #elm/decimal "1" #elm/decimal "0" nil))
 
@@ -786,7 +783,7 @@
         "99999999999999999999.99999999" "2")))
 
   (testing "Quantity"
-    (are [x y res] (p/equal res (core/-eval (c/compile {} (elm/multiply [x y])) {} nil nil))
+    (are [x y res] (p/equal res (core/-eval (ctu/compile {} (elm/multiply [x y])) {} nil nil))
       #elm/quantity [1 "m"] #elm/integer "2" (quantity 2 "m")
       #elm/quantity [1 "m"] #elm/quantity [2 "m"] (quantity 2 "m2"))
 
@@ -805,15 +802,15 @@
 ;; The Negate operator is defined for the Integer, Decimal, and Quantity types.
 (deftest compile-negate-test
   (testing "Integer"
-    (are [x res] (= res (c/compile {} (elm/negate (elm/integer x))))
+    (are [x res] (= res (ctu/compile {} (elm/negate (elm/integer x))))
       "1" -1))
 
   (testing "Decimal"
-    (are [x res] (= res (c/compile {} (elm/negate (elm/decimal x))))
+    (are [x res] (= res (ctu/compile {} (elm/negate (elm/decimal x))))
       "1" -1M))
 
   (testing "Quantity"
-    (are [x res] (= res (c/compile {} (elm/negate x)))
+    (are [x res] (= res (ctu/compile {} (elm/negate x)))
       #elm/quantity [1] (quantity -1 "1")
       #elm/quantity [1M] (quantity -1M "1")
       #elm/quantity [1 "m"] (quantity -1 "m")
@@ -858,7 +855,7 @@
     (ctu/testing-binary-null elm/power #elm/decimal "1.1"))
 
   (testing "Mixed"
-    (are [x y res] (= res (c/compile {} (elm/power [x y])))
+    (are [x y res] (= res (ctu/compile {} (elm/power [x y])))
       #elm/decimal "2.5" #elm/integer "2" 6.25M
       #elm/decimal "10" #elm/integer "2" 100M
       #elm/decimal "10" #elm/integer "2" 100M))
@@ -904,16 +901,16 @@
 ;; If the result of the operation cannot be represented, the result is null.
 (deftest compile-predecessor-test
   (testing "Integer"
-    (are [x res] (= res (c/compile {} (elm/predecessor x)))
+    (are [x res] (= res (ctu/compile {} (elm/predecessor x)))
       #elm/integer "0" -1))
 
   (testing "Decimal"
-    (are [x res] (= res (c/compile {} (elm/predecessor x)))
+    (are [x res] (= res (ctu/compile {} (elm/predecessor x)))
       (elm/decimal (str decimal/min)) nil
       #elm/decimal "0" -1E-8M))
 
   (testing "Date"
-    (are [x res] (= res (c/compile {} (elm/predecessor x)))
+    (are [x res] (= res (ctu/compile {} (elm/predecessor x)))
       #elm/date "0001" nil
       #elm/date "0001-01" nil
       #elm/date "0001-01-01" nil
@@ -922,7 +919,7 @@
       #elm/date "2019-01-01" #system/date"2018-12-31"))
 
   (testing "DateTime"
-    (are [x res] (= res (c/compile {} (elm/predecessor x)))
+    (are [x res] (= res (ctu/compile {} (elm/predecessor x)))
       #elm/date-time"0001" nil
       #elm/date-time"0001-01" nil
       #elm/date-time"0001-01-01" nil
@@ -933,12 +930,12 @@
       #elm/date-time"2019-01-01T00" (system/date-time 2018 12 31 23 59 59 999)))
 
   (testing "Time"
-    (are [x res] (= res (c/compile {} (elm/predecessor x)))
+    (are [x res] (= res (ctu/compile {} (elm/predecessor x)))
       #elm/time "00:00:00.0" nil
       #elm/time "12:00" (date-time/local-time 11 59)))
 
   (testing "Quantity"
-    (are [x res] (= res (c/compile {} (elm/predecessor x)))
+    (are [x res] (= res (ctu/compile {} (elm/predecessor x)))
       (elm/quantity [decimal/min]) nil
       #_#_#elm/quantity [0 "m"] (quantity -1 "m")  ; TODO: implement
       #elm/quantity [0M "m"] (quantity -1E-8M "m")))
@@ -973,7 +970,7 @@
 (deftest compile-round-test
   (testing "without precision"
     (testing "Static"
-      (are [x res] (= res (c/compile {} (elm/round [x])))
+      (are [x res] (= res (ctu/compile {} (elm/round [x])))
         #elm/integer "1" 1M
         #elm/decimal "1" 1M
         #elm/decimal "0.5" 1M
@@ -989,22 +986,22 @@
     (testing "dynamic null"
       (let [compile-ctx {:library {:parameters {:def [{:name "x"}]}}}
             elm #elm/round [#elm/parameter-ref "x"]
-            expr (c/compile compile-ctx elm)
-            eval-ctx {:parameters {"x" nil}}]
-        (is (nil? (core/-eval expr eval-ctx nil nil))))))
+            expr (ctu/compile compile-ctx elm)
+            scope {"x" nil}]
+        (is (nil? (core/-eval expr {:now ctu/now} nil scope))))))
 
   (testing "with precision"
     (testing "Static"
-      (are [x precision res] (= res (c/compile {} (elm/round [x precision])))
+      (are [x precision res] (= res (ctu/compile {} (elm/round [x precision])))
         #elm/decimal "3.14159" #elm/integer "3" 3.142M
         {:type "Null"} #elm/integer "3" nil))
 
     (testing "dynamic null"
       (let [compile-ctx {:library {:parameters {:def [{:name "x"}]}}}
             elm #elm/round [#elm/parameter-ref "x" #elm/integer "3"]
-            expr (c/compile compile-ctx elm)
-            eval-ctx {:parameters {"x" nil}}]
-        (is (nil? (core/-eval expr eval-ctx nil nil))))))
+            expr (ctu/compile compile-ctx elm)
+            scope {"x" nil}]
+        (is (nil? (core/-eval expr {:now ctu/now} nil scope))))))
 
   (ctu/testing-unary-null elm/round)
 
@@ -1059,7 +1056,7 @@
 ;; If the result of the operation cannot be represented, the result is null.
 (deftest compile-subtract-test
   (testing "Integer"
-    (are [x y res] (= res (core/-eval (c/compile {} (elm/subtract [x y])) {} nil nil))
+    (are [x y res] (= res (core/-eval (ctu/compile {} (elm/subtract [x y])) {} nil nil))
       #elm/integer "-1" #elm/integer "-1" 0
       #elm/integer "-1" #elm/integer "0" -1
       #elm/integer "1" #elm/integer "1" 0
@@ -1072,11 +1069,11 @@
   (testing "Subtracting identical integers results in zero"
     (satisfies-prop 100
       (prop/for-all [integer (s/gen :elm/integer)]
-        (zero? (core/-eval (c/compile {} (elm/subtract [integer integer])) {} nil nil)))))
+        (zero? (core/-eval (ctu/compile {} (elm/subtract [integer integer])) {} nil nil)))))
 
   (testing "Decimal"
     (testing "Decimal"
-      (are [x y res] (= res (core/-eval (c/compile {} (elm/subtract [x y])) {} nil nil))
+      (are [x y res] (= res (core/-eval (ctu/compile {} (elm/subtract [x y])) {} nil nil))
         #elm/decimal "-1" #elm/decimal "-1" 0M
         #elm/decimal "-1" #elm/decimal "0" -1M
         #elm/decimal "1" #elm/decimal "1" 0M
@@ -1089,21 +1086,21 @@
         #elm/decimal "1.1" {:type "Null"} nil))
 
     (testing "Mix with integer"
-      (are [x y res] (= res (core/-eval (c/compile {} (elm/subtract [x y])) {} nil nil))
+      (are [x y res] (= res (core/-eval (ctu/compile {} (elm/subtract [x y])) {} nil nil))
         #elm/decimal "1" #elm/integer "1" 0M))
 
     (testing "Arithmetic overflow results in nil"
-      (are [x y] (nil? (core/-eval (c/compile {} (elm/subtract [x y])) {} nil nil))
+      (are [x y] (nil? (core/-eval (ctu/compile {} (elm/subtract [x y])) {} nil nil))
         #elm/decimal "-99999999999999999999" #elm/decimal "1"
         #elm/decimal "-99999999999999999999.99999999" #elm/decimal "1")))
 
   (testing "Subtracting identical decimals results in zero"
     (satisfies-prop 100
       (prop/for-all [decimal (s/gen :elm/decimal)]
-        (zero? (core/-eval (c/compile {} (elm/subtract [decimal decimal])) {} nil nil)))))
+        (zero? (core/-eval (ctu/compile {} (elm/subtract [decimal decimal])) {} nil nil)))))
 
   (testing "Time-based quantity"
-    (are [x y res] (= res (core/-eval (c/compile {} (elm/subtract [x y])) {} nil nil))
+    (are [x y res] (= res (core/-eval (ctu/compile {} (elm/subtract [x y])) {} nil nil))
       #elm/quantity [1 "year"] #elm/quantity [1 "year"] (date-time/period 0 0 0)
       #elm/quantity [1 "year"] #elm/quantity [1 "month"] (date-time/period 0 11 0)
       #elm/quantity [1 "year"] #elm/quantity [1 "day"] (date-time/period 1 0 (- (* 24 3600 1000)))
@@ -1115,12 +1112,12 @@
       #elm/quantity [1 "year"] #elm/quantity [13.1M "month"] (date-time/period 0 -1.1M 0)))
 
   (testing "UCUM quantity"
-    (are [x y res] (p/equal res (core/-eval (c/compile {} (elm/subtract [x y])) {} nil nil))
+    (are [x y res] (p/equal res (core/-eval (ctu/compile {} (elm/subtract [x y])) {} nil nil))
       #elm/quantity [1 "m"] #elm/quantity [1 "m"] (quantity 0 "m")
       #elm/quantity [1 "m"] #elm/quantity [1 "cm"] (quantity 0.99 "m")))
 
   (testing "Incompatible UCUM Quantity Subtractions"
-    (are [x y] (thrown? UnconvertibleException (core/-eval (c/compile {} (elm/subtract [x y])) {} nil nil))
+    (are [x y] (thrown-with-msg? Exception #"is not compatible with" (core/-eval (ctu/compile {} (elm/subtract [x y])) {} nil nil))
       #elm/quantity [1 "cm2"] #elm/quantity [1 "cm"]
       #elm/quantity [1 "m"] #elm/quantity [1 "s"]))
 
@@ -1131,10 +1128,10 @@
         ;; so use negate trick
         (let [elm (elm/equal [(elm/negate (elm/subtract [quantity quantity]))
                               (elm/subtract [quantity quantity])])]
-          (true? (core/-eval (c/compile {} elm) {} nil nil))))))
+          (true? (core/-eval (ctu/compile {} elm) {} nil nil))))))
 
   (testing "Date - Quantity"
-    (are [x y res] (= res (c/compile {} (elm/subtract [x y])))
+    (are [x y res] (= res (ctu/compile {} (elm/subtract [x y])))
       #elm/date "2019" #elm/quantity [1 "year"] #system/date"2018"
       #elm/date "2019" #elm/quantity [13 "months"] #system/date"2018"
 
@@ -1157,45 +1154,45 @@
       (prop/for-all [year (s/gen :elm/year)
                      years (s/gen :elm/pos-years)]
         (let [elm (elm/less [(elm/subtract [year years]) year])]
-          (not (false? (core/-eval (c/compile {} elm) {} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {} nil nil)))))))
 
   (testing "Subtracting a positive amount of years from a year-month makes it smaller"
     (satisfies-prop 100
       (prop/for-all [year-month (s/gen :elm/year-month)
                      years (s/gen :elm/pos-years)]
         (let [elm (elm/less [(elm/subtract [year-month years]) year-month])]
-          (not (false? (core/-eval (c/compile {} elm) {} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {} nil nil)))))))
 
   (testing "Subtracting a positive amount of years from a date makes it smaller"
     (satisfies-prop 100
       (prop/for-all [date (s/gen :elm/literal-date)
                      years (s/gen :elm/pos-years)]
         (let [elm (elm/less [(elm/subtract [date years]) date])]
-          (not (false? (core/-eval (c/compile {} elm) {} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {} nil nil)))))))
 
   (testing "Subtracting a positive amount of months from a year-month makes it smaller"
     (satisfies-prop 100
       (prop/for-all [year-month (s/gen :elm/year-month)
                      months (s/gen :elm/pos-months)]
         (let [elm (elm/less [(elm/subtract [year-month months]) year-month])]
-          (not (false? (core/-eval (c/compile {} elm) {} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {} nil nil)))))))
 
   (testing "Subtracting a positive amount of months from a date makes it smaller or lets it equal because a date can be also a year and subtracting a small amount of months from a year doesn't change it."
     (satisfies-prop 100
       (prop/for-all [date (s/gen :elm/literal-date)
                      months (s/gen :elm/pos-months)]
         (let [elm (elm/less-or-equal [(elm/subtract [date months]) date])]
-          (not (false? (core/-eval (c/compile {} elm) {} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {} nil nil)))))))
 
   (testing "Subtracting a positive amount of days from a date makes it smaller or lets it equal because a date can be also a year or year-month and subtracting any amount of days from a year or year-month doesn't change it."
     (satisfies-prop 100
       (prop/for-all [date (s/gen :elm/literal-date)
                      days (s/gen :elm/pos-days)]
         (let [elm (elm/less-or-equal [(elm/subtract [date days]) date])]
-          (not (false? (core/-eval (c/compile {} elm) {} nil nil)))))))
+          (not (false? (core/-eval (ctu/compile {} elm) {} nil nil)))))))
 
   (testing "DateTime - Quantity"
-    (are [x y res] (= res (c/compile {} (elm/subtract [x y])))
+    (are [x y res] (= res (ctu/compile {} (elm/subtract [x y])))
       #elm/date-time"2019" #elm/quantity [1 "year"] #system/date-time"2018"
       #elm/date-time"2019" #elm/quantity [13 "months"] #system/date-time"2018"
 
@@ -1221,7 +1218,7 @@
       #elm/date-time"2022-07-07" #elm/quantity [2022 "year"] nil))
 
   (testing "Time - Quantity"
-    (are [x y res] (= res (c/compile {} (elm/subtract [x y])))
+    (are [x y res] (= res (ctu/compile {} (elm/subtract [x y])))
       #elm/time "00:00:00" #elm/quantity [1 "hour"] (date-time/local-time 23 0 0)
       #elm/time "00:00:00" #elm/quantity [1 "minute"] (date-time/local-time 23 59 0)
       #elm/time "00:00:00" #elm/quantity [1 "second"] (date-time/local-time 23 59 59)))
@@ -1255,16 +1252,16 @@
 ;; If the result of the operation cannot be represented, the result is null.
 (deftest compile-successor-test
   (testing "Integer"
-    (are [x res] (= res (c/compile {} (elm/successor x)))
+    (are [x res] (= res (ctu/compile {} (elm/successor x)))
       #elm/integer "0" 1))
 
   (testing "Decimal"
-    (are [x res] (= res (c/compile {} (elm/successor x)))
+    (are [x res] (= res (ctu/compile {} (elm/successor x)))
       (elm/decimal (str decimal/max)) nil
       #elm/decimal "0" 1E-8M))
 
   (testing "Date"
-    (are [x res] (= res (c/compile {} (elm/successor x)))
+    (are [x res] (= res (ctu/compile {} (elm/successor x)))
       #elm/date "9999" nil
       #elm/date "9999-12" nil
       #elm/date "9999-12-31" nil
@@ -1273,7 +1270,7 @@
       #elm/date "2019-01-01" #system/date"2019-01-02"))
 
   (testing "DateTime"
-    (are [x res] (= res (c/compile {} (elm/successor x)))
+    (are [x res] (= res (ctu/compile {} (elm/successor x)))
       #elm/date-time"9999" nil
       #elm/date-time"9999-12" nil
       #elm/date-time"9999-12-31" nil
@@ -1284,12 +1281,12 @@
       #elm/date-time"2019-01-01T00" (system/date-time 2019 1 1 0 0 0 1)))
 
   (testing "Time"
-    (are [x res] (= res (c/compile {} (elm/successor x)))
+    (are [x res] (= res (ctu/compile {} (elm/successor x)))
       #elm/time "23:59:59.999" nil
       #elm/time "00:00:00" (date-time/local-time 0 0 1)))
 
   (testing "Quantity"
-    (are [x res] (= res (c/compile {} (elm/successor x)))
+    (are [x res] (= res (ctu/compile {} (elm/successor x)))
       (elm/quantity [decimal/max]) nil
       #_#_#elm/quantity [0 "m"] (quantity 1 "m")   ; TODO: implement
       #elm/quantity [0M "m"] (quantity 1E-8M "m")))
@@ -1318,7 +1315,7 @@
 ;; If the argument is null, the result is null.
 (deftest compile-truncate-test
   (testing "Static"
-    (are [x res] (= res (c/compile {} (elm/truncate x)))
+    (are [x res] (= res (ctu/compile {} (elm/truncate x)))
       #elm/integer "1" 1
       #elm/decimal "1.1" 1))
 

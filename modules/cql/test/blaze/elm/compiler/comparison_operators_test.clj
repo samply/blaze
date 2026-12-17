@@ -4,7 +4,6 @@
   Section numbers are according to
   https://cql.hl7.org/04-logicalspecification.html."
   (:require
-   [blaze.elm.compiler :as c]
    [blaze.elm.compiler.comparison-operators]
    [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.core-spec]
@@ -103,22 +102,22 @@
     (ctu/testing-binary-null elm/equal #elm/decimal "1.1"))
 
   (testing "Mixed Integer Long"
-    (are [x y pred] (pred (c/compile {} (elm/equal [x y])))
+    (are [x y pred] (pred (ctu/compile {} (elm/equal [x y])))
       #elm/integer "1" #elm/long "1" true?
       #elm/long "1" #elm/integer "1" true?))
 
   (testing "Mixed Integer Decimal"
-    (are [x y pred] (pred (c/compile {} (elm/equal [x y])))
+    (are [x y pred] (pred (ctu/compile {} (elm/equal [x y])))
       #elm/integer "1" #elm/decimal "1" true?
       #elm/decimal "1" #elm/integer "1" true?))
 
   (testing "Mixed Integer String"
-    (are [x y pred] (pred (c/compile {} (elm/equal [x y])))
+    (are [x y pred] (pred (ctu/compile {} (elm/equal [x y])))
       #elm/integer "1" #elm/string "1" false?
       #elm/string "1" #elm/integer "1" false?))
 
   (testing "Mixed Decimal String"
-    (are [x y pred] (pred (c/compile {} (elm/equal [x y])))
+    (are [x y pred] (pred (ctu/compile {} (elm/equal [x y])))
       #elm/decimal "1" #elm/string "1" false?
       #elm/string "1" #elm/decimal "1" false?))
 
@@ -222,7 +221,7 @@
       "2013" "2013-01" nil?))
 
   (testing "Today() = Today()"
-    (are [x y] (true? (core/-eval (c/compile {} (elm/equal [x y])) {:now ctu/now} nil nil))
+    (are [x y] (true? (core/-eval (ctu/compile {} (elm/equal [x y])) {:now ctu/now} nil nil))
       {:type "Today"} {:type "Today"}))
 
   (testing "DateTime with full precision (there is only one precision)"
@@ -248,7 +247,7 @@
     (ctu/testing-binary-null elm/equal #elm/time "12:30:15"))
 
   (testing "Code"
-    (are [x y pred] (pred (core/-eval (c/compile {} (elm/equal [x y])) {} nil nil))
+    (are [x y pred] (pred (core/-eval (ctu/compile {} (elm/equal [x y])) {} nil nil))
       (ctu/code "a" "0") (ctu/code "a" "0") true?
       (ctu/code "a" "0") (ctu/code "a" "1") false?
       (ctu/code "a" "0") (ctu/code "b" "0") false?
@@ -321,7 +320,7 @@
 ;; both of its arguments are null or contain null components.
 (deftest compile-equivalent-test
   (testing "Both null"
-    (are [x y pred] (pred (core/-eval (c/compile {} (elm/equivalent [x y])) {} nil nil))
+    (are [x y pred] (pred (core/-eval (ctu/compile {} (elm/equivalent [x y])) {} nil nil))
       {:type "Null"} {:type "Null"} true?))
 
   (testing "Boolean"
@@ -329,7 +328,7 @@
       "true" "true" true?
       "true" "false" false?)
 
-    (are [x y pred] (pred (core/-eval (c/compile {} (elm/equivalent [x y])) {} nil nil))
+    (are [x y pred] (pred (core/-eval (ctu/compile {} (elm/equivalent [x y])) {} nil nil))
       {:type "Null"} #elm/boolean "true" false?
       #elm/boolean "true" {:type "Null"} false?))
 
@@ -339,7 +338,7 @@
       "1" "2" false?
       "2" "1" false?)
 
-    (are [x y pred] (pred (core/-eval (c/compile {} (elm/equivalent [x y])) {} nil nil))
+    (are [x y pred] (pred (core/-eval (ctu/compile {} (elm/equivalent [x y])) {} nil nil))
       {:type "Null"} #elm/integer "1" false?
       #elm/integer "1" {:type "Null"} false?))
 
@@ -352,12 +351,12 @@
       "1.1" "1.10" true?
       "1.10" "1.1" true?)
 
-    (are [x y pred] (pred (core/-eval (c/compile {} (elm/equivalent [x y])) {} nil nil))
+    (are [x y pred] (pred (core/-eval (ctu/compile {} (elm/equivalent [x y])) {} nil nil))
       {:type "Null"} #elm/decimal "1.1" false?
       #elm/decimal "1.1" {:type "Null"} false?))
 
   (testing "Mixed Integer Decimal"
-    (are [x y pred] (pred (c/compile {} (elm/equivalent [x y])))
+    (are [x y pred] (pred (ctu/compile {} (elm/equivalent [x y])))
       #elm/integer "1" #elm/decimal "1" true?
       #elm/decimal "1" #elm/integer "1" true?))
 
@@ -372,7 +371,7 @@
       [1 "s"] [2 "s"] false?
       [1 "s"] [1 "m"] false?)
 
-    (are [x y pred] (pred (core/-eval (c/compile {} (elm/equivalent [x y])) {} nil nil))
+    (are [x y pred] (pred (core/-eval (ctu/compile {} (elm/equivalent [x y])) {} nil nil))
       {:type "Null"} #elm/quantity [1] false?
       #elm/quantity [1] {:type "Null"} false?
 
@@ -398,7 +397,7 @@
       [[1 "s"] [1 "m"]] [[1 "m"] [1 "s"]] false?
       [[1 "s"] [1 "s"]] [[1 "m"] [1 "s"]] false?)
 
-    (are [x y pred] (pred (core/-eval (c/compile {} (elm/equivalent [x y])) {} nil nil))
+    (are [x y pred] (pred (core/-eval (ctu/compile {} (elm/equivalent [x y])) {} nil nil))
       {:type "Null"} #elm/ratio [[1] [1]] false?
       #elm/ratio [[1] [1]] {:type "Null"} false?
 
@@ -415,7 +414,7 @@
       [#elm/integer "1" #elm/integer "1"]
       [#elm/integer "1" #elm/integer "2"] false?)
 
-    (are [x y pred] (pred (core/-eval (c/compile {} (elm/equivalent [x y])) {} nil nil))
+    (are [x y pred] (pred (core/-eval (ctu/compile {} (elm/equivalent [x y])) {} nil nil))
       #elm/list [#elm/integer "1" {:type "Null"}]
       #elm/list [#elm/integer "1" {:type "Null"}] true?
       #elm/list [{:type "Null"}] #elm/list [{:type "Null"}] true?
@@ -425,7 +424,7 @@
       #elm/list [] {:type "Null"} false?))
 
   (testing "Code"
-    (are [x y pred] (pred (core/-eval (c/compile {} (elm/equivalent [x y])) {} nil nil))
+    (are [x y pred] (pred (core/-eval (ctu/compile {} (elm/equivalent [x y])) {} nil nil))
       (ctu/code "a" "0") (ctu/code "a" "0") true?
       (ctu/code "a" "0") (ctu/code "a" "1") false?
       (ctu/code "a" "0") (ctu/code "b" "0") false?
@@ -444,7 +443,7 @@
           {:library
            {:codeSystems
             {:def [{:name "a" :id "a"}]}}}]
-      (are [x y pred] (pred (core/-eval (c/compile context (elm/equivalent [x y])) {} nil nil))
+      (are [x y pred] (pred (core/-eval (ctu/compile context (elm/equivalent [x y])) {} nil nil))
         #elm/concept [[#elm/code ["a" "0"]]] #elm/concept [[#elm/code ["a" "0"]]] true?
         #elm/concept [[#elm/code ["a" "0"]]] #elm/concept [[#elm/code ["a" "1"]]] false?
 
@@ -502,7 +501,7 @@
     (ctu/testing-binary-null elm/greater #elm/long "1"))
 
   (testing "Mixed Integer Long"
-    (are [x y pred] (pred (c/compile {} (elm/greater [x y])))
+    (are [x y pred] (pred (ctu/compile {} (elm/greater [x y])))
       #elm/integer "2" #elm/long "1" true?
       #elm/long "2" #elm/integer "1" true?))
 
@@ -623,7 +622,7 @@
     (ctu/testing-binary-null elm/greater-or-equal #elm/long "1"))
 
   (testing "Mixed Integer Long"
-    (are [x y pred] (pred (c/compile {} (elm/greater-or-equal [x y])))
+    (are [x y pred] (pred (ctu/compile {} (elm/greater-or-equal [x y])))
       #elm/integer "1" #elm/long "1" true?
       #elm/integer "2" #elm/long "1" true?
       #elm/long "1" #elm/integer "1" true?
@@ -750,7 +749,7 @@
     (ctu/testing-binary-null elm/less #elm/long "1"))
 
   (testing "Mixed Integer Long"
-    (are [x y pred] (pred (c/compile {} (elm/less [x y])))
+    (are [x y pred] (pred (ctu/compile {} (elm/less [x y])))
       #elm/integer "1" #elm/long "2" true?
       #elm/long "1" #elm/integer "2" true?))
 
@@ -889,7 +888,7 @@
     (ctu/testing-binary-null elm/less-or-equal #elm/long "1"))
 
   (testing "Mixed Integer Long"
-    (are [x y pred] (pred (c/compile {} (elm/less-or-equal [x y])))
+    (are [x y pred] (pred (ctu/compile {} (elm/less-or-equal [x y])))
       #elm/integer "1" #elm/long "1" true?
       #elm/integer "1" #elm/long "2" true?
       #elm/long "1" #elm/integer "1" true?
@@ -912,7 +911,7 @@
     (ctu/testing-binary-null elm/less-or-equal #elm/date"2013-06-15"))
 
   (testing "Mixed Date and DateTime"
-    (are [x y pred] (pred (c/compile {} (elm/less-or-equal [x y])))
+    (are [x y pred] (pred (ctu/compile {} (elm/less-or-equal [x y])))
       #elm/date "2013-06-15" #elm/date-time"2013-06-15T00" nil?
       #elm/date-time"2013-06-15T00" #elm/date "2013-06-15" nil?))
 

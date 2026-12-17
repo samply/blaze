@@ -1402,9 +1402,8 @@
 
   (with-handler [handler {node [:blaze.db/node :blaze.db.main/node] ::expr/keys [cache]
                           executor :blaze.test/manual-executor}] (with-cql-expr-cache (config!)) []
-    (let [elm {:type "Exists"
-               :operand {:type "Retrieve" :dataType "{http://hl7.org/fhir}Observation"}}
-          expr (c/compile {:node node :eval-context "Patient"} elm)]
+    (let [form '(exists (retrieve-related "Patient" (context-resource) "Observation"))
+          expr (c/compile {:node node :eval-context "Patient"} form)]
       (ec/get cache expr))
 
     (run-all! executor)
@@ -1415,8 +1414,8 @@
                 :uri "/fhir/__admin/cql/bloom-filters"})
         :status := 200
         [:body count] := 1
-        [:body 0 "hash"] := "78c3f9b9e187480870ce815ad6d324713dfa2cbd12968c5b14727fef7377b985"
+        [:body 0 "hash"] := "1c09e3b4276df550aa7de0b81d07e19eadb3d0a5c585be4befa8f4c544f175ac"
         [:body 0 "t"] := 0
-        [:body 0 "exprForm"] := "(exists (retrieve \"Observation\"))"
+        [:body 0 "exprForm"] := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"
         [:body 0 "patientCount"] := 0
         [:body 0 "memSize"] := 11981))))
