@@ -51,7 +51,7 @@
    [blaze.fhir.spec.type.string-util :as su]
    [blaze.fhir.spec.type.system :as system]
    [blaze.fhir.util :as fu]
-   [blaze.util :refer [condp-identical str]]
+   [blaze.util :refer [cond-else condp-identical str]]
    [clojure.string :as str]
    [cognitect.anomalies :as anom])
   (:import
@@ -1355,9 +1355,10 @@
         (if (identical? JsonToken/VALUE_NUMBER_FLOAT token)
           (.writeNumber buffer (.getDecimalValue parser))
           (.copyCurrentEvent buffer parser))
-        (let [depth (if (.isStructStart token)
-                      (inc depth)
-                      (if (.isStructEnd token) (dec depth) depth))]
+        (let [depth (cond-else
+                      (.isStructStart token) (inc depth)
+                      (.isStructEnd token) (dec depth)
+                      depth)]
           (when (pos? depth)
             (recur depth)))))
     (catch JsonParseException e

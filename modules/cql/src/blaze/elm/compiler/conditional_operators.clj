@@ -6,7 +6,8 @@
   (:require
    [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.macros :refer [reify-expr]]
-   [blaze.elm.protocols :as p]))
+   [blaze.elm.protocols :as p]
+   [blaze.util :refer [cond-else]]))
 
 ;; 15.1. Case
 (defn- attach-cache [items cache]
@@ -64,11 +65,14 @@
     (-eval [_ context resource scope]
       (let [comparand (core/-eval comparand context resource scope)]
         (loop [[[when then] & next-items] items]
-          (if (p/equal comparand (core/-eval when context resource scope))
+          (cond-else
+            (p/equal comparand (core/-eval when context resource scope))
             (core/-eval then context resource scope)
-            (if (empty? next-items)
-              (core/-eval else context resource scope)
-              (recur next-items))))))
+
+            (empty? next-items)
+            (core/-eval else context resource scope)
+
+            (recur next-items)))))
     (-form [_]
       `(~'case ~(core/-form comparand) ~@(map core/-form (flatten items)) ~(core/-form else)))))
 
@@ -92,11 +96,14 @@
        (core/-optimize else db)))
     (-eval [_ context resource scope]
       (loop [[[when then] & next-items] items]
-        (if (core/-eval when context resource scope)
+        (cond-else
+          (core/-eval when context resource scope)
           (core/-eval then context resource scope)
-          (if (empty? next-items)
-            (core/-eval else context resource scope)
-            (recur next-items)))))
+
+          (empty? next-items)
+          (core/-eval else context resource scope)
+
+          (recur next-items))))
     (-form [_]
       `(~'case ~@(map core/-form (flatten items)) ~(core/-form else)))))
 

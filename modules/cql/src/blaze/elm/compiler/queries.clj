@@ -13,7 +13,7 @@
    [blaze.elm.protocols :as p]
    [blaze.elm.resource :as cr]
    [blaze.fhir.spec]
-   [blaze.util :refer [str]]
+   [blaze.util :refer [cond-else str]]
    [cognitect.anomalies :as anom]
    [taoensso.timbre :as log])
   (:import
@@ -198,25 +198,24 @@
 (deftype AscComparator []
   Comparator
   (compare [_ x y]
-    [x y]
-    (cond
+    (cond-else
       (p/less x y) -1
       (p/greater x y) 1
       (and (nil? x) (some? y)) -1
       (and (nil? y) (some? x)) 1
-      :else 0)))
+      0)))
 
 (def asc-comparator (->AscComparator))
 
 (deftype DescComparator []
   Comparator
   (compare [_ x y]
-    (cond
+    (cond-else
       (p/less x y) 1
       (p/greater x y) -1
       (and (nil? x) (some? y)) 1
       (and (nil? y) (some? x)) -1
-      :else 0)))
+      0)))
 
 (def ^:private desc-comparator (->DescComparator))
 
