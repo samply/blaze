@@ -119,6 +119,8 @@ Before finishing a task, ensure the following commands pass:
     * Codecov counts lines, not forms. A line on which some forms are not covered counts as partial, which is not covered. Find the missed and partial lines of your changes in `modules/<module>/target/coverage/codecov.json` (`0` means missed, `true` partial) or in the HTML report next to it.
     * Reflection warnings printed during `make test-coverage` are **normal**: cloverage instruments the code in a way that disables type hints, so reflection warnings appear there even for correctly hinted code. Do not try to fix them based on the coverage run — only reflection warnings from `make lint`/normal compilation matter.
 
+Run the full test runs of a module (`make -C modules/<module> test`) and the coverage runs (`make -C modules/<module> test-coverage`) in a subagent. Their output would otherwise fill the context. The subagent reports only the result: the test and assertion counts, each failing test with its failure message and, for coverage, the missed and partial lines of the change. Run `test-focus` while iterating yourself.
+
 When adding a **new module** under `modules/`, also add it to the `module` matrix in `.github/workflows/build.yml` (the `test` job, sorted alphabetically) so CI picks it up.
 
 **Every change requires a GitHub issue.** If no issue exists for the work, create one first (see above) before writing any code. All work must be tracked by an issue.
