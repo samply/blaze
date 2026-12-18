@@ -86,7 +86,7 @@
   :blaze.rest-api/operations
   [#:blaze.rest-api.operation
     {:code "evaluate-measure"
-     :def-uri "http://hl7.org/fhir/OperationDefinition/Measure-evaluate-measure"
+     :def-uri "https://blaze-server.org/fhir/OperationDefinition/Measure-evaluate-measure"
      :resource-types ["Measure"]
      :type-handler #blaze/ref :blaze.fhir.operation.evaluate-measure/handler
      :instance-handler #blaze/ref :blaze.fhir.operation.evaluate-measure/handler}

@@ -9,7 +9,9 @@ POST [base]/Measure/$evaluate-measure
 POST [base]/Measure/[id]/$evaluate-measure
 ```
 
-The FHIR specification can be found [here][1].
+The operation is formally described by the [OperationDefinition](/fhir/en/OperationDefinition-Measure-evaluate-measure.html){target="_self"} with the canonical URL `https://blaze-server.org/fhir/OperationDefinition/Measure-evaluate-measure`, defined in the [Blaze Implementation Guide](/fhir/en/index.html){target="_self"}. The CapabilityStatement refers to it. <Badge type="warning" text="Since 1.15.0"/>
+
+The OperationDefinition follows the operation of the [FHIR R4 specification][1] and adds the `Measure` resource of the `measure` input and the `parameters` input of the [FHIR R5 operation][4].
 
 ## In Parameters
 
