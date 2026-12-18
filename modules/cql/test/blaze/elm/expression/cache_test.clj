@@ -154,6 +154,19 @@
   (let [elm (elm/exists (elm/retrieve {:type resource-type}))]
     (c/compile {:node node :eval-context "Patient"} elm)))
 
+(defn- compile-overly-large-exists-expr
+  "Compiles an exists expression over an Observation query comparing the id
+  with a string literal so long that the printed form of the expression is
+  longer than the expression size limit of the cache."
+  [node]
+  (let [elm (elm/exists
+             {:type "Query"
+              :source [{:expression (elm/retrieve {:type "Observation"})
+                        :alias "O"}]
+              :where (elm/equal [(elm/scope-property ["O" "id"])
+                                 (elm/string (apply str (repeat 700000 "a")))])})]
+    (c/compile {:node node :eval-context "Patient"} elm)))
+
 (defn- create-bloom-filter!
   "Creates the Bloom filters used in `expr` and runs all tasks of `executor`
   to ensure that the creation is finished."
@@ -171,7 +184,20 @@
         ::bloom-filter/t := 0
         ::bloom-filter/expr-form := "(exists (retrieve \"Observation\"))"
         ::bloom-filter/patient-count := 0
-        ::bloom-filter/mem-size := 11981))))
+        ::bloom-filter/mem-size := 11981)))
+
+  (testing "overly large expressions aren't cached"
+    (with-system [{:blaze.db/keys [node] ::expr/keys [cache]
+                   executor :blaze.test/manual-executor} config]
+      (let [expr (compile-overly-large-exists-expr node)]
+        (is (< 655360 (count (pr-str (c/form expr)))))
+
+        (is (nil? (ec/get cache expr)))
+
+        (run-all! executor)
+
+        (is (nil? (ec/get cache expr)))
+        (is (zero? (ec/total cache)))))))
 
 (deftest with-max-t-test
   (with-system-data [{:blaze.db/keys [node] ::expr/keys [cache]
