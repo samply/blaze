@@ -1,5 +1,6 @@
 (ns build
   (:require
+   [blaze.build.version :as version]
    [clojure.string :as str]
    [clojure.tools.build.api :as b])
   (:import
@@ -26,9 +27,8 @@
     (catch Exception _ nil)))
 
 (defn- write-version-file []
-  ;; the only tags used are release tags like `v1.11.0`, so the version is the
-  ;; tag HEAD points at without its leading `v`
-  (let [version (or (some-> (git "tag" "--points-at" "HEAD") (subs 1))
+  (let [version (or (some-> (git "describe" "--tags" "--long" "--match" "v[0-9]*")
+                            version/from-describe)
                     (git "rev-parse" "--short" "HEAD")
                     "unknown")]
     (println "Build version:" version)

@@ -4,7 +4,7 @@ $(MODULES):
 	$(MAKE) -C $@ $(MAKECMDGOALS)
 
 fmt-root:
-	cljfmt --file-pattern "\.(clj|edn)?$$" check dev profiling resources src test deps.edn tests.edn
+	cljfmt --file-pattern "\.(clj|edn)?$$" check build dev profiling resources src test build.clj deps.edn tests.edn
 
 fmt: $(MODULES) fmt-root
 
@@ -15,7 +15,7 @@ lint-shell:
 	./scripts/lint-shell.sh
 
 lint-root: lint-workflows lint-shell
-	clj-kondo --lint dev src test deps.edn build.clj deps_prep.clj
+	clj-kondo --lint build dev src test deps.edn build.clj deps_prep.clj
 
 lint: $(MODULES) lint-root
 
