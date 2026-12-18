@@ -17,7 +17,7 @@ test: install build-fhir-structure
 	npm run test:unit
 
 build: test
-	npm run build
+	VERSION="$$(cd ../.. && clojure -T:build print-version)" npm run build
 
 cloc-prod:
 	cloc --exclude-ext=json src

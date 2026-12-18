@@ -26,11 +26,21 @@
     (b/git-process {:git-args (vec args)})
     (catch Exception _ nil)))
 
+(defn- build-version []
+  (or (some-> (git "describe" "--tags" "--long" "--match" "v[0-9]*")
+              version/from-describe)
+      (git "rev-parse" "--short" "HEAD")
+      "unknown"))
+
+(defn print-version
+  "Prints the version of the build, without a newline, so that other builds like
+  the one of the frontend can use the same version."
+  [_]
+  (print (build-version))
+  (flush))
+
 (defn- write-version-file []
-  (let [version (or (some-> (git "describe" "--tags" "--long" "--match" "v[0-9]*")
-                            version/from-describe)
-                    (git "rev-parse" "--short" "HEAD")
-                    "unknown")]
+  (let [version (build-version)]
     (println "Build version:" version)
     (b/write-file {:path (str class-dir "/blaze/version.edn")
                    :content {:blaze/version version

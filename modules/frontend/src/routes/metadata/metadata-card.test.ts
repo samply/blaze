@@ -22,10 +22,28 @@ describe('metadata card test', () => {
   // keeps the label and the date on the same line on narrow screens
   it('joins the last updated label and its date with a non-breaking space', () => {
     const { body } = render(MetadataCard, {
-      props: { capabilityStatement }
+      props: { capabilityStatement, frontendVersion: '1.13.0' }
     });
 
     const nbsp = String.fromCharCode(0xa0);
     expect(body).toContain(`Last Updated${nbsp}<time`);
+  });
+
+  it('shows only the backend version if the frontend has the same version', () => {
+    const { body } = render(MetadataCard, {
+      props: { capabilityStatement, frontendVersion: '1.13.0' }
+    });
+
+    expect(body).toContain('Blaze v1.13.0');
+    expect(body).not.toContain('Frontend');
+  });
+
+  it('shows both versions if the frontend has a different version', () => {
+    const { body } = render(MetadataCard, {
+      props: { capabilityStatement, frontendVersion: '1.13.1-0.2+8140f6139' }
+    });
+
+    expect(body).toContain('Blaze v1.13.0');
+    expect(body).toContain('Frontend v1.13.1-0.2+8140f6139');
   });
 });

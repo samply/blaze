@@ -15,6 +15,8 @@ export default defineConfig({
           filename.split(/[/\\]/).includes('node_modules') ? undefined : true
       },
       adapter: adapter(),
+      // Make sets VERSION to the version of the build, see `build.clj`.
+      version: { name: process.env.VERSION },
       paths: {
         base: '/fhir',
         // Backend URLs built with `resolve` have to be root-relative, see `backendUrl`.

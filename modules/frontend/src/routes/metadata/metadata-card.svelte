@@ -15,9 +15,12 @@
 
   interface Props {
     capabilityStatement: CapabilityStatement;
+    frontendVersion: string;
   }
 
-  let { capabilityStatement }: Props = $props();
+  let { capabilityStatement, frontendVersion }: Props = $props();
+
+  let backendVersion = $derived(capabilityStatement.software?.version);
 </script>
 
 <div class="overflow-hidden">
@@ -32,7 +35,12 @@
       {#snippet caption()}
         <div>
           <h1 class="text-base leading-6 font-semibold text-gray-900 dark:text-gray-100">
-            {capabilityStatement.software?.name} v{capabilityStatement.software?.version}
+            {capabilityStatement.software?.name} v{backendVersion}
+            {#if frontendVersion !== backendVersion}
+              <span class="font-normal text-gray-500 dark:text-gray-400"
+                >(Frontend v{frontendVersion})</span
+              >
+            {/if}
           </h1>
 
           <p class="mt-2 text-sm text-gray-700 dark:text-gray-300">
