@@ -12,7 +12,7 @@ The artifacts in this guide describe:
 - **Asynchronous interaction profiles** (`AsyncInteractionRequestBundle`, `AsyncInteractionResponseBundle`) — the Bundle profiles of the asynchronous interaction request pattern.
 - **Code systems and value sets** — the enumerations used in job parameters, job outputs, status reasons, databases, column families, validation status and access control.
 - **Search parameters** (`TaskInput`, `TaskOutput`) — search parameters on Task resources.
-- **Operation definitions** — `$disk-perf`, which measures the I/O performance of the disk a database lives on.
+- **Operation definitions** — `$disk-perf`, which measures the I/O performance of the disk a database lives on, and `$evaluate-measure`, which calculates a Measure as Blaze implements it.
 - **Extensions** — `disk-perf-concurrency` and `validation-outcome`.
 - **Naming systems** — the job number Blaze assigns to every job.
 - **Graph definitions** — `PatientPurge`, selecting the resources the Patient `$purge` operation erases together with the patient.
