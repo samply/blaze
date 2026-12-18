@@ -21,8 +21,8 @@ concurrency:
 
 env:
   # renovate: datasource=github-release-attachments depName=samply/blazectl
-  BLAZECTL_VERSION: v1.8.0
-  BLAZECTL_CHECKSUM: 2943fe1fe9986bd69443216e6402f18fb8eb3849c3ea024401556316d72366d0
+  BLAZECTL_VERSION: v1.9.0
+  BLAZECTL_CHECKSUM: d6286dbadb99df4defc68396cd0ff5ddfc85d6560c94cc41c48bcde25bc57b77
 
   # renovate: datasource=github-releases depName=clojure/brew-install versioning=loose
   CLOJURE_CLI_VERSION: 1.12.8.1686
