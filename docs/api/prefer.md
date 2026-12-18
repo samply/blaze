@@ -88,7 +88,7 @@ Vary: Prefer, Accept
 
 ### Getting the Content
 
-The raw content of a `Binary` resource, read with a non-FHIR `Accept` header, is never omitted. See [Binary Resources](interaction/read.md#binary-resources). The content of an attachment is only available by reading its resource without the preference.
+The raw content of a `Binary` resource, read with a non-FHIR media type in the `Accept` header or the `_format` parameter, is never omitted. See [Binary Resources](interaction/read.md#binary-resources). The content of an attachment is only available by reading its resource without the preference.
 
 ### Paging
 

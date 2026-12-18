@@ -90,7 +90,7 @@
     >
       <dl class="sm:divide-y sm:divide-gray-200 dark:divide-gray-600" role="list">
         {#each properties as property (property.name)}
-          <Property {property} />
+          <Property {resource} {property} />
         {/each}
       </dl>
     </div>

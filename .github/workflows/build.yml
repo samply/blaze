@@ -2103,6 +2103,9 @@ jobs:
     - name: Binary Content Download - found (via vread)
       run: .github/scripts/vread-binary-content-found.sh
 
+    - name: Binary Content Download - found (via _format)
+      run: .github/scripts/read-binary-content-via-format.sh
+
     - name: Binary Summary (via read and vread)
       run: .github/scripts/read-binary-summary.sh
 

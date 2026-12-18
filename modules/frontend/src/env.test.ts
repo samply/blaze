@@ -55,6 +55,30 @@ describe('variables test', () => {
     expect(variables.ENABLE_AUTH.public).toBe(true);
   });
 
+  it('limits the binary size to 64 KiB by default', () => {
+    expect(validate('MAX_BINARY_SIZE', undefined)).toStrictEqual({ value: 65536 });
+    expect(validate('MAX_BINARY_SIZE', '')).toStrictEqual({ value: 65536 });
+  });
+
+  it.each([
+    ['0', 0],
+    ['1024', 1024],
+    ['2147483647', 2 ** 31 - 1]
+  ])('accepts %s for MAX_BINARY_SIZE', (value, expected) => {
+    expect(validate('MAX_BINARY_SIZE', value)).toStrictEqual({ value: expected });
+  });
+
+  // Blaze ignores an invalid size and returns all content, which would let the
+  // memory of the frontend grow with the size of the content again.
+  it.each(['-1', '1.5', '1e3', ' 1', 'a', '2147483648'])(
+    'rejects %s for MAX_BINARY_SIZE',
+    (value) => {
+      expect(validate('MAX_BINARY_SIZE', value)).toStrictEqual({
+        issues: [{ message: 'has to be a non-negative integer up to 2147483647' }]
+      });
+    }
+  );
+
   it('lets ORIGIN unset', () => {
     expect(validate('ORIGIN', undefined)).toStrictEqual({ value: '' });
   });

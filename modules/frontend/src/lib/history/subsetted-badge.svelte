@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { BundleEntry, FhirResource } from 'fhir/r4';
-  import { isSubsetted } from '#lib/resource/subsetted.js';
+  import { hasOmittedContent, isSubsetted } from '#lib/resource/subsetted.js';
   import Badge from '#lib/tailwind/badge.svelte';
 
   interface Props {
@@ -14,7 +14,9 @@
   <div class="ml-2 flex shrink-0">
     <Badge
       value="subsetted"
-      title="Returned in summary mode (_summary=true); some elements are omitted."
+      title={hasOmittedContent(entry.resource)
+        ? 'Large binary content is omitted.'
+        : 'Returned in summary mode (_summary=true); some elements are omitted.'}
       color="orange"
     />
   </div>

@@ -9,10 +9,12 @@
     Address,
     ContactPoint,
     Reference,
-    Dosage
+    Dosage,
+    FhirResource
   } from 'fhir/r4';
 
   import PrimitiveValue from './primitive-value.svelte';
+  import BinaryData from '#lib/resource/binary-data.svelte';
   import ComplexValue from './complex-value.svelte';
   import AttachmentValues from '#lib/values/attachment.svelte';
   import IdentifierValues from '#lib/values/identifier.svelte';
@@ -25,10 +27,11 @@
   import { toTitleCase } from '#lib/util.js';
 
   interface Props {
+    resource: FhirResource;
     property: Property;
   }
 
-  let { property }: Props = $props();
+  let { resource, property }: Props = $props();
 
   let placeholder = $derived(property.values.length > 1 ? 's' : '');
 </script>
@@ -38,7 +41,9 @@
     {toTitleCase(property.humanName)}
   </dt>
   <dd class="mt-1 text-sm text-gray-900 sm:col-span-3 sm:mt-0 dark:text-gray-100">
-    {#if isPrimitive(property.type)}
+    {#if resource.resourceType === 'Binary' && property.name === 'data'}
+      <BinaryData {resource} {property} />
+    {:else if isPrimitive(property.type)}
       {#each property.values as value, index (index)}
         <PrimitiveValue type={property.type} {value} element={property.elements[index]} />
       {/each}

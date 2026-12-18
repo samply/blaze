@@ -20,6 +20,12 @@ No longer used. The base URL of the frontend as accessed by the browser is deriv
 
 The `BASE_URL` of the backend as reachable by the frontend.
 
+#### `MAX_BINARY_SIZE` <Badge type="warning" text="Since 1.15.0"/>
+
+The maximum size in bytes of binary content, like the data of a `Binary` resource or of an attachment, that the frontend loads from the backend. The backend omits larger content, see [Maximum Binary Size](../api/prefer.md#maximum-binary-size). So the memory the frontend uses doesn't grow with the size of the content. The frontend shows the size of omitted content, and the content of a `Binary` resource stays available for download. The value has to be a non-negative integer up to `2^31-1`. Otherwise, the frontend doesn't start.
+
+**Default:** `65536`
+
 #### `ENABLE_AUTH` <Badge type="warning" text="Since 1.14.0"/>
 
 Set this to `false` to deploy the frontend without login, for example as a demo server. Without login, the admin section is removed, because everybody could use it: the **Admin** navigation item and the user menu are hidden, and the admin pages answer with 404. The `AUTH_*` variables aren't needed then, and requests to the backend are sent without an access token, so the backend has to run without [`OPENID_PROVIDER_URL`](#openid-provider-url). The admin API of the backend should stay disabled by not setting [`ENABLE_ADMIN_API`](#enable-admin-api), because it is reachable without login as well.

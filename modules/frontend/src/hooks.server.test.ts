@@ -8,7 +8,8 @@ vi.mock('$app/env/private', () => ({
   AUTH_CLIENT_SECRET: 'client-secret',
   AUTH_ISSUER: 'https://keycloak.localhost/realms/blaze',
   AUTH_SECRET: 'secret',
-  ORIGIN: 'https://blaze.example.com'
+  ORIGIN: 'https://blaze.example.com',
+  MAX_BINARY_SIZE: 1024
 }));
 const authApi = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -274,11 +275,12 @@ function fetchEvent(options: { accessToken?: string; url?: string }) {
 async function callHandleFetch(
   event: ReturnType<typeof fetchEvent>,
   response: Response,
-  requestUrl = 'http://localhost/fhir/Patient'
+  requestUrl = 'http://localhost/fhir/Patient',
+  requestInit?: RequestInit
 ) {
   const fetch = vi.fn().mockResolvedValue(response);
   const result = await handleFetch({
-    request: new Request(requestUrl),
+    request: new Request(requestUrl, requestInit),
     fetch,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     event: event as any
@@ -288,7 +290,7 @@ async function callHandleFetch(
 }
 
 describe('handleFetch test', () => {
-  it('sends the request to the backend with the access token', async () => {
+  it('sends the request to the backend with the access token and the maximum binary size', async () => {
     const event = fetchEvent({ accessToken: 'token' });
 
     const { fetch } = await callHandleFetch(event, new Response('ok'));
@@ -296,6 +298,21 @@ describe('handleFetch test', () => {
     const request = fetch.mock.calls[0][0] as Request;
     expect(request.url).toBe('http://backend:8080/fhir/Patient');
     expect(request.headers.get('Authorization')).toBe('Bearer token');
+    expect(request.headers.get('Prefer')).toBe('blaze.max-binary-size=1024');
+  });
+
+  it('keeps the preferences of the request', async () => {
+    const event = fetchEvent({ accessToken: 'token' });
+
+    const { fetch } = await callHandleFetch(
+      event,
+      new Response('ok'),
+      'http://localhost/fhir/Patient',
+      { headers: { Prefer: 'handling=strict' } }
+    );
+
+    const request = fetch.mock.calls[0][0] as Request;
+    expect(request.headers.get('Prefer')).toBe('handling=strict, blaze.max-binary-size=1024');
   });
 
   // The origin of the backend request is the one the adapter derived for the
