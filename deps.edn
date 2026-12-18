@@ -110,7 +110,9 @@
 
  :aliases
  {:build
-  {:deps
+  {:paths ["." "build"]
+
+   :deps
    {io.github.clojure/tools.build
     {:git/tag "v0.10.14" :git/sha "1176afd"}}
    :ns-default build}
@@ -146,7 +148,7 @@
     "--interactive"]}
 
   :test
-  {:extra-paths ["dev" "test"]
+  {:extra-paths ["build" "dev" "test"]
 
    :extra-deps
    {blaze/db-stub
