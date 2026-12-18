@@ -15,6 +15,7 @@
    [blaze.elm.expression.cache.codec :as codec]
    [blaze.elm.expression.cache.codec.by-t :as codec-by-t]
    [blaze.elm.expression.cache.codec.form :as form]
+   [blaze.elm.expression.cache.impl :as impl]
    [blaze.elm.expression.cache.protocols :as p]
    [blaze.elm.expression.cache.spec]
    [blaze.elm.expression.spec]
@@ -179,7 +180,7 @@
   (< concurrent-bloom-filter-creation-limit num-running-bloom-filter-creations))
 
 (defn- overly-large? [expression]
-  (< expression-size-limit (count (pr-str (core/-form expression)))))
+  (impl/printed-longer-than? expression-size-limit (core/-form expression)))
 
 (defn- not-found-anom [hash]
   (ba/not-found (format "The Bloom filter with hash `%s` was not found." hash)))
