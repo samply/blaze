@@ -1,4 +1,11 @@
 (ns blaze.jepsen.resource-history
+  "The resource history test over independent patients, checking the
+  linearizability of the history of each patient on its own.
+
+  Groups of threads work on one patient each. Splitting the threads keeps the
+  number of operations that are concurrently pending on one history small. The
+  cost of the linearizability check grows with the factorial of that number. So
+  with all threads on one patient, the check sometimes runs out of memory."
   (:require
    [blaze.anomaly :as ba]
    [blaze.async.comp :as ac]
@@ -12,6 +19,7 @@
    [jepsen.cli :as cli]
    [jepsen.client :as client]
    [jepsen.generator :as gen]
+   [jepsen.independent :as independent]
    [jepsen.tests :as tests]
    [knossos.model :as model])
   (:import
@@ -91,6 +99,11 @@
       (when (zero? (mod (inc i) warm-up-reset-interval))
         (client-reset-history context id)))))
 
+(defn- patient-id
+  "Returns the id of the patient of `key` in the test with `id`."
+  [id key]
+  (str id "-" key))
+
 (defrecord Client [context]
   client/Client
   (open! [this _test node]
@@ -102,10 +115,13 @@
     this)
 
   (invoke! [_ test op]
-    (case (:f op)
-      :read (merge op (client-read-history context (:id test)))
-      :add (merge op (client-add-history context (:id test) (:value op)))
-      :reset (merge op (client-reset-history context (:id test)))))
+    (let [[key value] (:value op)
+          id (patient-id (:id test) key)]
+      (case (:f op)
+        :read (let [{:keys [type value]} (client-read-history context id)]
+                (assoc op :type type :value (independent/tuple key value)))
+        :add (merge op (client-add-history context id value))
+        :reset (merge op (client-reset-history context id)))))
 
   (teardown! [this _test]
     this)
@@ -122,13 +138,18 @@
     :name "resource-history"
     :remote (u/->Remote)
     :client (->Client {})
-    :checker (checker/linearizable
-              {:model (->History nil)
-               :algorithm :linear})
-    :generator (->> (gen/mix [read-history add-history])
-                    (gen/limit 120)
-                    (gen/then (gen/once reset-history))
-                    (gen/cycle)
+    :checker (independent/checker
+              (checker/linearizable
+               {:model (->History nil)
+                :algorithm :linear}))
+    :generator (->> (independent/concurrent-generator
+                     (:threads-per-key opts)
+                     (range)
+                     (fn [_]
+                       (->> (gen/mix [read-history add-history])
+                            (gen/limit 120)
+                            (gen/then (gen/once reset-history))
+                            (gen/cycle))))
                     (gen/stagger (:delta-time opts))
                     (gen/nemesis [])
                     (gen/time-limit (:time-limit opts)))}
@@ -136,10 +157,13 @@
 
 (def cli-opts
   "Additional command line options."
-  [[nil "--id ID" "The ID of the patient to use." :default (str (random-uuid))]
+  [[nil "--id ID" "The ID prefix of the patients to use." :default (str (random-uuid))]
    [nil "--delta-time s" "The duration between requests."
     :default 0.1
-    :parse-fn parse-double]])
+    :parse-fn parse-double]
+   [nil "--threads-per-key n" "The number of threads working on one patient."
+    :default 4
+    :parse-fn parse-long]])
 
 (defn -main
   "Handles command line arguments. Can either run a test, or a web server for
