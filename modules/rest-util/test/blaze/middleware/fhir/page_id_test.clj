@@ -4,6 +4,7 @@
    [blaze.async.comp :as ac]
    [blaze.middleware.fhir.page-id :refer [encrypt wrap-decrypt-page-id]]
    [blaze.middleware.fhir.page-id-spec]
+   [blaze.page-id-cipher.test-util]
    [blaze.test-util :as tu :refer [satisfies-prop]]
    [clojure.spec.alpha :as s]
    [clojure.spec.test.alpha :as st]
@@ -11,21 +12,19 @@
    [clojure.test.check.generators :as gen]
    [clojure.test.check.properties :as prop]
    [cognitect.anomalies :as anom]
+   [integrant.core :as ig]
    [juxt.iota :refer [given]])
   (:import
-   [com.google.crypto.tink Aead KeysetHandle RegistryConfiguration]
-   [com.google.crypto.tink.aead AeadConfig PredefinedAeadParameters]
+   [com.google.crypto.tink Aead]
    [java.util Base64 HexFormat]))
 
 (set! *warn-on-reflection* true)
 (st/instrument)
-(AeadConfig/register)
 
 (test/use-fixtures :each tu/fixture)
 
 (def page-id-cipher
-  (-> (KeysetHandle/generateNew PredefinedAeadParameters/AES128_GCM)
-      (.getPrimitive (RegistryConfiguration/get) Aead)))
+  (:blaze.test/page-id-cipher (ig/init {:blaze.test/page-id-cipher {}})))
 
 (def paging-params
   {"__token" "token-130842"

@@ -2134,6 +2134,9 @@ jobs:
     - name: Create Patient With Ancient Birth Year
       run: .github/scripts/create-patient-with-ancient-birth-year.sh
 
+    - name: Conditional History Read
+      run: .github/scripts/conditional-history-read.sh
+
     - name: Delete History
       if: ${{ matrix.feature == 'full' || matrix.feature == 'delete-history' }}
       run: .github/scripts/delete-history.sh

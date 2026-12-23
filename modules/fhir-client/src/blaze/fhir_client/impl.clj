@@ -150,6 +150,17 @@
        body))
    handle-error))
 
+(defn delete-history [uri opts]
+  (hc/delete
+   uri
+   (merge
+    {:accept :fhir+json
+     :as :fhir
+     :async? true}
+    opts)
+   #(get (:headers %) "etag")
+   handle-error))
+
 (defn post [uri resource opts]
   (hc/post
    uri

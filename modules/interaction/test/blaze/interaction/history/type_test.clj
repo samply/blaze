@@ -22,6 +22,7 @@
    [blaze.middleware.fhir.page-id-spec]
    [blaze.module.test-util :refer [given-failed-system]]
    [blaze.page-id-cipher.spec]
+   [blaze.page-id-cipher.test-util]
    [blaze.test-util :as tu]
    [blaze.util-spec]
    [clojure.spec.alpha :as s]
@@ -528,3 +529,193 @@
             [:issue 0 :severity] := #fhir/code "error"
             [:issue 0 :code] := #fhir/code "incomplete"
             [:issue 0 :diagnostics] := #fhir/string "The resource content of `Patient/0` with hash `C9ADE22457D5AD750735B6B166E3CE8D6878D09B64C2C2868DCB6DE4C9EFBD4F` was not found."))))))
+
+(deftest conditional-read-test
+  (with-system-data [{:blaze.db/keys [node]
+                      :blaze.test/keys [page-id-cipher]
+                      handler :blaze.interaction.history/type}
+                     step-clock-config]
+    [[[:put {:fhir/type :fhir/Patient :id "0" :gender #fhir/code "male"}]]
+     [[:put {:fhir/type :fhir/Patient :id "0" :gender #fhir/code "female"}]]]
+
+    (let [handler (wrap-middleware handler node page-id-cipher)
+          request {}
+          page-2-request {::reitit/match page-match
+                          :path-params
+                          (page-path-params
+                           page-id-cipher
+                           {"_count" "1" "__t" "2" "__page-t" "1" "__page-id" "0"})}
+          if-none-match #(assoc %1 :headers {"if-none-match" %2})
+          headers-2 {"ETag" "W/\"2-0\""
+                     "Last-Modified" "Thu, 01 Jan 1970 00:00:02 GMT"
+                     "Cache-Control" "no-cache"}
+          headers-3 {"ETag" "W/\"3-0\""
+                     "Last-Modified" "Thu, 01 Jan 1970 00:00:03 GMT"
+                     "Cache-Control" "no-cache"}]
+
+      (testing "returns the last change of the history"
+        (given @(handler request)
+          :status := 200
+          :headers := headers-2))
+
+      (testing "returns not modified on a matching ETag"
+        (doseq [etag ["W/\"2-0\"" "\"2-0\"" "W/\"1-0\", W/\"2-0\""]]
+          (given @(handler (if-none-match request etag))
+            :status := 304
+            :headers := headers-2
+            :body := nil)))
+
+      (testing "returns the history on a different ETag"
+        (given @(handler (if-none-match request "W/\"1-0\""))
+          :status := 200
+          :headers := headers-2
+          [:body :entry count] := 2))
+
+      (testing "returns not modified for a page with a next link"
+        (given @(handler (assoc request :params {"_count" "1"}))
+          :status := 200
+          :headers := headers-2
+          [:body #(link-url % "next")] :? some?)
+
+        (given @(handler (-> (assoc request :params {"_count" "1"})
+                             (if-none-match "W/\"2-0\"")))
+          :status := 304
+          :headers := headers-2
+          :body := nil))
+
+      (testing "after deleting the history"
+        @(d/transact node [[:delete-history "Patient" "0"]])
+
+        (testing "the ETag changes"
+          (given @(handler (if-none-match request "W/\"2-0\""))
+            :status := 200
+            :headers := headers-3
+            [:body :entry count] := 1))
+
+        (testing "the ETag of the second page stays the same"
+          (given @(handler page-2-request)
+            :status := 200
+            :headers := headers-2)
+
+          (given @(handler (if-none-match page-2-request "W/\"2-0\""))
+            :status := 304
+            :headers := headers-2
+            :body := nil))
+
+        (testing "deleting the history again doesn't change the ETag"
+          @(d/transact node [[:delete-history "Patient" "0"]])
+
+          (given @(handler (if-none-match request "W/\"3-0\""))
+            :status := 304
+            :headers := headers-3)))))
+
+  (testing "the total count is available since an instant before the first transaction"
+    (with-system-data [{:blaze.db/keys [node]
+                        :blaze.test/keys [page-id-cipher]
+                        handler :blaze.interaction.history/type}
+                       step-clock-config]
+      [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
+
+      (let [handler (wrap-middleware handler node page-id-cipher)
+            {:keys [body]} @(handler {:params {"_since" "1970-01-01T00:00:00Z"}})]
+        (given body
+          [:entry count] := 1
+          :total := #fhir/unsignedInt 1))))
+
+  (testing "a missing history has no ETag"
+    (with-handler [handler]
+      (given @(handler {:headers {"if-none-match" "W/\"0-0\""}})
+        :status := 200
+        :headers := {"Cache-Control" "no-cache"}))))
+
+(deftest etag-test
+  (with-handler [handler node]
+    [[[:put {:fhir/type :fhir/Patient :id "0"}]]
+     [[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean false}]]]
+
+    (let [request {}]
+      (given @(handler request)
+        [:headers "ETag"] := "W/\"2-0\"")
+
+      (testing "a resource of another type doesn't change the ETag"
+        @(d/transact node [[:put {:fhir/type :fhir/Observation :id "0"}]])
+        (given @(handler request)
+          [:headers "ETag"] := "W/\"2-0\""))
+
+      (testing "another resource of the type changes the ETag"
+        @(d/transact node [[:put {:fhir/type :fhir/Patient :id "1"}]])
+        (given @(handler request)
+          [:headers "ETag"] := "W/\"4-0\""))
+
+      (testing "another version changes the ETag"
+        @(d/transact node [[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean true}]])
+        (given @(handler request)
+          [:headers "ETag"] := "W/\"5-0\""))
+
+      (testing "deleting a single version changes the ETag"
+        @(d/transact node [[:delete-history-version "Patient" "0" 1]])
+        (given @(handler request)
+          [:headers "ETag"] := "W/\"6-0\"")))))
+
+(deftest etag-since-test
+  (with-system-data [{:blaze.db/keys [node]
+                      :blaze.test/keys [page-id-cipher]
+                      handler :blaze.interaction.history/type}
+                     step-clock-config]
+    [[[:put {:fhir/type :fhir/Patient :id "0"}]]
+     [[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean false}]]]
+
+    (let [handler (wrap-middleware handler node page-id-cipher)
+          request (fn [since]
+                    {:params {"_since" since}
+                     :headers {"if-none-match" "W/\"2-0\""}})]
+      (testing "the first version is cut off"
+        (given @(handler (request "1970-01-01T00:00:01Z"))
+          :status := 304
+          [:headers "ETag"] := "W/\"2-0\"")
+
+        (testing "a resource of another type doesn't change the ETag"
+          @(d/transact node [[:put {:fhir/type :fhir/Observation :id "0"}]])
+          (given @(handler (request "1970-01-01T00:00:01Z"))
+            :status := 304
+            [:headers "ETag"] := "W/\"2-0\""))
+
+        (testing "deleting it changes the ETag, although it isn't part of the history"
+          @(d/transact node [[:delete-history-version "Patient" "0" 1]])
+          (given @(handler (request "1970-01-01T00:00:01Z"))
+            :status := 200
+            [:headers "ETag"] := "W/\"4-0\""
+            [:body :entry count] := 1)))
+
+      (testing "all versions are cut off"
+        (given @(handler (request "1970-01-01T00:00:04Z"))
+          :status := 200
+          [:headers "ETag"] := "W/\"4-0\""
+          [:body :entry count] := 0)))))
+
+(deftest key-rotation-test
+  (let [primary-key-id (atom 0)]
+    (with-system-data [{:blaze.db/keys [node]
+                        :blaze.test/keys [page-id-cipher]
+                        handler :blaze.interaction.history/type}
+                       (assoc-in config [:blaze.test/page-id-cipher :primary-key-id]
+                                 #(deref primary-key-id))]
+      [[[:put {:fhir/type :fhir/Patient :id "0"}]]
+       [[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean true}]]]
+
+      (let [handler (wrap-middleware handler node page-id-cipher)
+            request {:params {"_count" "1"}
+                     :headers {"if-none-match" "W/\"2-0\""}}]
+        (given @(handler request)
+          :status := 304
+          [:headers "ETag"] := "W/\"2-0\"")
+
+        (reset! primary-key-id 1)
+
+        (testing "a new key leads to a complete page with a new ETag"
+          (let [{:keys [body] :as response} @(handler request)]
+            (given response
+              :status := 200
+              [:headers "ETag"] := "W/\"2-1\"")
+
+            (is (some? (link-url body "next")))))))))

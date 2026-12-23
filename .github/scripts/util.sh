@@ -104,6 +104,28 @@ fetch_headers_strict() {
   curl -sSf -o /dev/null -D - -H 'Accept: application/fhir+json' -H 'Prefer: handling=strict' "$1"
 }
 
+# Returns the body of a successful GET request to the URL $1. Further arguments
+# are passed to curl.
+fetch_json() {
+  curl -sSfH 'Accept: application/fhir+json' "$@"
+}
+
+# Returns the response headers of a successful GET request to the URL $1.
+# Further arguments are passed to curl.
+fetch_headers() {
+  curl -sSf -o /dev/null -D - -H 'Accept: application/fhir+json' "$@"
+}
+
+# Returns the ETag of the response of a successful GET request to the URL $1.
+fetch_etag() {
+  header_value "$(fetch_headers "$1")" "ETag"
+}
+
+# Returns the status code of a conditional read of the URL $1 with the ETag $2.
+conditional_read_status() {
+  curl -sS -o /dev/null -w '%{response_code}' -H 'Accept: application/fhir+json' -H "If-None-Match: $2" "$1"
+}
+
 # Returns the history of the resource with type $2 and id $3 from the server $1.
 # The optional $4 holds query params like `_count=1`.
 fetch_instance_history() {

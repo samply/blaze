@@ -246,11 +246,11 @@
                :t :blaze.db/t)
   :ret (s/nilable :blaze.db/resource-handle))
 
-(s/fdef d/total-num-of-instance-changes
+(s/fdef d/instance-history-stats
   :args (s/cat :db :blaze.db/db
                :type :fhir.resource/type
                :id :blaze.resource/id)
-  :ret nat-int?)
+  :ret :blaze.db/history-stats)
 
 ;; ---- Type-Level History Functions ------------------------------------------
 
@@ -261,10 +261,10 @@
                :start-id (s/? (s/nilable :blaze.resource/id)))
   :ret (cs/coll-of :blaze.db/resource-handle))
 
-(s/fdef d/total-num-of-type-changes
+(s/fdef d/type-history-stats
   :args (s/cat :db :blaze.db/db
                :type :fhir.resource/type)
-  :ret (s/or :value nat-int? :anomaly ::anom/anomaly))
+  :ret :blaze.db/history-stats)
 
 ;; ---- System-Level History Functions ----------------------------------------
 
@@ -280,9 +280,9 @@
                      :start-id (s/? (s/nilable :blaze.resource/id)))))))
   :ret (cs/coll-of :blaze.db/resource-handle))
 
-(s/fdef d/total-num-of-system-changes
+(s/fdef d/system-history-stats
   :args (s/cat :db :blaze.db/db)
-  :ret (s/or :value nat-int? :anomaly ::anom/anomaly))
+  :ret :blaze.db/history-stats)
 
 (s/fdef d/changes
   :args (s/cat :db :blaze.db/db)

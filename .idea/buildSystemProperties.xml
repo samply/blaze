@@ -483,6 +483,14 @@
             </ModuleState>
           </value>
         </entry>
+        <entry key="page-id-cipher-test-util">
+          <value>
+            <ModuleState>
+              <option name="buildSystemId" value="CLOJURE_DEPS" />
+              <option name="displayName" value="page-id-cipher-test-util" />
+            </ModuleState>
+          </value>
+        </entry>
         <entry key="page-store">
           <value>
             <ModuleState>

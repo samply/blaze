@@ -17,6 +17,7 @@
    [blaze.middleware.fhir.output-spec]
    [blaze.module.test-util :refer [given-failed-system with-system]]
    [blaze.module.test-util.ring :as tu-r]
+   [blaze.page-id-cipher.test-util]
    [blaze.rest-api :as rest-api]
    [blaze.rest-api.capabilities-handler]
    [blaze.rest-api.routes-spec]

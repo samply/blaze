@@ -669,8 +669,10 @@
       (with-db [db node]
         (is (= 2 (d/type-total db "Patient")))
         (is (= 2 (d/system-total db)))
-        (is (= 2 (d/total-num-of-type-changes db "Patient")))
-        (is (= 2 (d/total-num-of-system-changes db)))))))
+        (given (d/type-history-stats db "Patient")
+          :num-changes := 2)
+        (given (d/system-history-stats db)
+          :num-changes := 2)))))
 
 (defn- submit-patient [node id]
   (node/submit-tx node [[:put {:fhir/type :fhir/Patient :id id}]]))

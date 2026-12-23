@@ -327,6 +327,60 @@
      (decoder tid id tid-id-size t since-t)
      (inc tid-id-size) (start-key tid id start-t))))
 
+(defn- purged-at!
+  "Reads the t at which the version with the value buffer `vb` was deleted from
+  the history. Returns nil if it wasn't deleted at `base-t`."
+  [^long base-t vb]
+  (bb/set-position! vb (unchecked-add-int (bb/position vb) min-value-size))
+  (when (<= codec/t-size (bb/remaining vb))
+    (let [purged-at (bb/get-long! vb)]
+      (when (<= purged-at base-t)
+        purged-at))))
+
+(defn- history-stats-xf
+  "Returns a transducer which decodes the history stats (see
+  `instance-history-stats`) of a single version out of key and value byte buffers
+  from the ResourceAsOf index.
+
+  Terminates the reduction once `since-t` is reached, because the index is
+  ordered by descending `t` within an iteration prefix.
+
+  Both byte buffers are changed during decoding and have to be reset accordingly
+  after decoding."
+  [tid-id-size base-t since-t]
+  (fn [rf]
+    (fn
+      ([result] (rf result))
+      ([result [kb vb]]
+       (let [version-t (read-t! kb tid-id-size)]
+         (if (< (long since-t) version-t)
+           (if-let [purged-at (purged-at! base-t vb)]
+             (rf result {:num-changes 0 :last-change-t purged-at})
+             (rf result {:num-changes 1 :last-change-t version-t}))
+           (reduced result)))))))
+
+(defn- merge-history-stats [a b]
+  {:num-changes (+ (long (:num-changes a)) (long (:num-changes b)))
+   :last-change-t (max (long (:last-change-t a 0)) (long (:last-change-t b)))})
+
+(defn instance-history-stats
+  "Returns the stats of the history of the resource with `tid` and `id` of the
+  database with the point in time `t`, down to `since-t` (exclusive).
+
+  The stats are a map of:
+   * :num-changes - the number of versions
+   * :last-change-t - the `t` of the last transaction that added a version to
+     the history or deleted one from it, missing if there was none"
+  [snapshot t since-t tid id]
+  (let [tid-id-size (+ codec/tid-size (codec/id-size id))]
+    (reduce
+     merge-history-stats
+     {:num-changes 0}
+     (i/prefix-entries
+      snapshot :resource-as-of-index
+      (history-stats-xf tid-id-size t since-t)
+      (inc tid-id-size) (start-key tid id t)))))
+
 (defn- resource-handle*
   "Returns the resource handle of the newest version of the resource with `tid`
   and `id` at or before `seek-t`, if that version isn't purged at `base-t` and

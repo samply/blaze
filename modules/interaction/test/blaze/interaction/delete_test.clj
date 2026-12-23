@@ -63,7 +63,7 @@
         (is (= 204 status))
 
         (testing "Transaction time in Last-Modified header"
-          (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+          (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
         (testing "Version in ETag header"
           ;; 1 is the T of the transaction of the resource update
@@ -83,7 +83,7 @@
         (is (= 204 status))
 
         (testing "Transaction time in Last-Modified header"
-          (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+          (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
         (testing "Version in ETag header"
           ;; 2 is the T of the transaction of the resource update
@@ -104,7 +104,7 @@
         (is (= 204 status))
 
         (testing "Transaction time in Last-Modified header"
-          (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+          (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
         (testing "Version in ETag header"
           ;; 3 is the T of the transaction of the resource update

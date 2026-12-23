@@ -44,6 +44,17 @@
   (i/seek-value snapshot :type-stats-index decode-value! codec/tid-size
                 (bs/from-byte-array (encode-key tid t))))
 
+(defn- decode-t! [buf]
+  (bb/set-position! buf codec/tid-size)
+  (codec/descending-long (bb/get-long! buf)))
+
+(defn last-change-t
+  "Returns the t of the last transaction, according to `t`, that changed
+  resources of the type with `tid` or their history, if there is any."
+  [snapshot tid t]
+  (i/seek-key snapshot :type-stats-index decode-t! codec/tid-size
+              (bs/from-byte-array (encode-key tid t))))
+
 (defn- encode-value [{:keys [total num-changes]}]
   (-> (bsb/allocate value-size)
       (bsb/put-long! total)

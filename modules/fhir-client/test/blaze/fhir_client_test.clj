@@ -272,14 +272,37 @@
         :fhir/type := :fhir/OperationOutcome))))
 
 (deftest delete-history-test
-  (let [{:keys [^HttpClientMock http-client] :as opts} (opts)]
+  (testing "with ETag"
+    (let [{:keys [^HttpClientMock http-client] :as opts} (opts)]
 
-    (-> (.onDelete http-client "http://localhost:8080/fhir/Patient/0/_history")
-        (.doReturnStatus 204))
+      (-> (.onDelete http-client "http://localhost:8080/fhir/Patient/0/_history")
+          (.doReturnStatus 204)
+          (.withHeader "etag" "W/\"23\""))
 
-    (is (nil? @(fhir-client/delete-history "http://localhost:8080/fhir"
-                                           "Patient" "0"
-                                           opts)))))
+      (is (= "W/\"23\"" @(fhir-client/delete-history "http://localhost:8080/fhir"
+                                                     "Patient" "0"
+                                                     opts)))))
+
+  (testing "without ETag"
+    (let [{:keys [^HttpClientMock http-client] :as opts} (opts)]
+
+      (-> (.onDelete http-client "http://localhost:8080/fhir/Patient/0/_history")
+          (.doReturnStatus 204))
+
+      (is (nil? @(fhir-client/delete-history "http://localhost:8080/fhir"
+                                             "Patient" "0"
+                                             opts)))))
+
+  (testing "error"
+    (let [{:keys [^HttpClientMock http-client] :as opts} (opts)]
+
+      (-> (.onDelete http-client "http://localhost:8080/fhir/Patient/0/_history")
+          (.doReturnStatus 405))
+
+      (given-failed-future (fhir-client/delete-history "http://localhost:8080/fhir"
+                                                       "Patient" "0"
+                                                       opts)
+        ::anom/category := ::anom/incorrect))))
 
 (defn- resource-matcher [bundle {:keys [writing-context]}]
   (Matchers/is (fhir-spec/write-json-as-string writing-context bundle)))

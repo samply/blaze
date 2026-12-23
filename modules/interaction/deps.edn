@@ -35,7 +35,10 @@
     {:local/root "../db-stub"}
 
     blaze/metrics
-    {:local/root "../metrics"}}}
+    {:local/root "../metrics"}
+
+    blaze/page-id-cipher-test-util
+    {:local/root "../page-id-cipher-test-util"}}}
 
   :kaocha
   {:extra-deps

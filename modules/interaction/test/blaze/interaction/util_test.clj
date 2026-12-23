@@ -125,7 +125,7 @@
     (given (iu/read-response nil resource-with-tx)
       :status := 200
       [:headers "ETag"] := "W/\"1\""
-      [:headers "Last-Modified"] := "Thu, 1 Jan 1970 00:00:00 GMT"
+      [:headers "Last-Modified"] := "Thu, 01 Jan 1970 00:00:00 GMT"
       [:headers "Preference-Applied"] := nil
       :body := resource-with-tx))
 

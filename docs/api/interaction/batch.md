@@ -13,7 +13,7 @@ The request body has to be a Bundle of type `batch`. The following methods are s
 
 | Method   | Description                                                                                                                                                                |
 |----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `GET`    | [read](read.md), [versioned read](vread.md), [search](search-type.md), [capabilities](capabilities.md) via `metadata` and read-only operations like [Measure $evaluate-measure](../operation/measure-evaluate-measure.md). |
+| `GET`    | [read](read.md), [versioned read](vread.md), [search](search-type.md), history of an [instance](history-instance.md) or a [type](history-type.md), including conditional reads via `Bundle.entry.request.ifNoneMatch`, [capabilities](capabilities.md) via `metadata` and read-only operations like [Measure $evaluate-measure](../operation/measure-evaluate-measure.md). |
 | `POST`   | [create](create.md), including conditional create via `Bundle.entry.request.ifNoneExist`, and operations invoked with a `Parameters` resource.                             |
 | `PUT`    | [update](update.md), including version-aware updates via `Bundle.entry.request.ifMatch` and updates of not yet existing resources via `Bundle.entry.request.ifNoneMatch`.  |
 | `DELETE` | [delete](delete.md) by id, [conditional delete](delete-type.md) via `DELETE [type]?[search parameters]`, [delete history](delete-history.md) and [delete history version](delete-history-version.md). |

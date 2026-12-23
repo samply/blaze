@@ -39,15 +39,15 @@
 
   (-historic-resource-handle [db tid id t])
 
-  (-total-num-of-instance-changes [db tid id])
+  (-instance-history-stats [db tid id])
 
   (-type-history [db type start-t start-id])
 
-  (-total-num-of-type-changes [db type])
+  (-type-history-stats [db tid])
 
   (-system-history [db start-t start-tid start-id])
 
-  (-total-num-of-system-changes [db])
+  (-system-history-stats [db])
 
   (-changes [db])
 

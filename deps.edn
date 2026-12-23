@@ -154,6 +154,9 @@
    {blaze/db-stub
     {:local/root "modules/db-stub"}
 
+    blaze/page-id-cipher-test-util
+    {:local/root "modules/page-id-cipher-test-util"}
+
     org.clojure/tools.namespace
     {:mvn/version "1.5.1"}}}
 
@@ -238,6 +241,7 @@
     "-d" "modules/operation-value-set-validate-code"
     "-d" "modules/operation-versions"
     "-d" "modules/page-id-cipher"
+    "-d" "modules/page-id-cipher-test-util"
     "-d" "modules/page-store"
     "-d" "modules/page-store-cassandra"
     "-d" "modules/rest-api"

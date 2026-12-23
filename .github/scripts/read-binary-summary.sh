@@ -38,10 +38,6 @@ echo "Created Binary resource with ID $id in versions $version_id_v1 and $versio
 read_url="$base/Binary/$id"
 vread_url="$base/Binary/$id/_history/$version_id_v1"
 
-fetch_json() {
-  curl -sSfH 'Accept: application/fhir+json' "$1"
-}
-
 headers_file=$(mktemp)
 trap 'rm -f "$headers_file"' EXIT
 

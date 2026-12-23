@@ -13,7 +13,7 @@ The request body has to be a Bundle of type `transaction`. The following methods
 
 | Method   | Description                                                                                                                                                                     |
 |----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `GET`    | [read](read.md), [versioned read](vread.md), [search](search-type.md) and other read-only interactions. They are executed after the writes, against the new database state.    |
+| `GET`    | [read](read.md), [versioned read](vread.md), [search](search-type.md), history of an [instance](history-instance.md) or a [type](history-type.md), including conditional reads via `Bundle.entry.request.ifNoneMatch`, and other read-only interactions. They are executed after the writes, against the new database state.    |
 | `POST`   | [create](create.md), including conditional create via `Bundle.entry.request.ifNoneExist`.                                                                                      |
 | `PUT`    | [update](update.md), including version-aware updates via `Bundle.entry.request.ifMatch` and updates of not yet existing resources via `Bundle.entry.request.ifNoneMatch`.      |
 | `DELETE` | [delete](delete.md) by id, [conditional delete](delete-type.md) via `DELETE [type]?[search parameters]` and [delete history version](delete-history-version.md).                |

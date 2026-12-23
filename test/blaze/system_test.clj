@@ -27,6 +27,7 @@
    [blaze.module.test-util :refer [with-system]]
    [blaze.module.test-util.ring :as tu-r]
    [blaze.operation.patient.everything]
+   [blaze.page-id-cipher.test-util]
    [blaze.page-store.protocols :as pp]
    [blaze.rest-api :as rest-api]
    [blaze.rest-api.async-status-cancel-handler]
@@ -252,7 +253,8 @@
    :blaze.interaction/delete
    {:node (ig/ref :blaze.db/node)}
    :blaze.interaction/delete-history
-   {:node (ig/ref :blaze.db/node)}
+   {:node (ig/ref :blaze.db/node)
+    :page-id-cipher (ig/ref :blaze.test/page-id-cipher)}
    :blaze.interaction/delete-history-version
    {:node (ig/ref :blaze.db/node)}
    :blaze.interaction/conditional-delete-type

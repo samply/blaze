@@ -15,10 +15,4 @@
   {:local/root "../fhir-structure"}
 
   blaze/module-test-util
-  {:local/root "../module-test-util"}
-
-  com.google.crypto.tink/tink
-  {:mvn/version "1.24.0"
-   :exclusions
-   [com.google.code.findbugs/jsr305
-    com.google.errorprone/error_prone_annotations]}}}
+  {:local/root "../module-test-util"}}}

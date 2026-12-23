@@ -20,6 +20,7 @@ set -euo pipefail
 #    the observation to return 404
 #  * expects the type and system history to contain no entries of the patient
 #    and of the observation
+#  * expects the ETags of the type and system history to change
 #  * expects $everything to return 404 and the compartment search to be empty
 #  * expects no resource to reference the patient
 #  * expects the resource totals to be decreased by exactly the number of
@@ -155,6 +156,9 @@ next_link="$(echo "$first_page" | jq -r '.link[] | select(.relation == "next") |
 echo "▶️ calling \$purge via GET should not be allowed"
 test "GET response code" "$(status_code "$patient_ref/\$purge")" "405"
 
+type_etag="$(fetch_etag "$base/Patient/_history")"
+system_etag="$(fetch_etag "$base/_history")"
+
 echo "▶️ calling \$purge via POST..."
 test "purge outcome" "$(purge "$patient_id")" "200 success: The patient with id \`$patient_id\` was purged successfully."
 
@@ -176,6 +180,8 @@ download_recent_history "Patient"
 test "number of type history entries of the patient" "$(num_history_entries "$patient_ref")" "0"
 download_recent_history
 test "number of system history entries of the patient and the observation" "$(num_history_entries "$patient_ref" "$observation_ref")" "0"
+test "type history response code with the old ETag" "$(conditional_read_status "$base/Patient/_history" "$type_etag")" "200"
+test "system history response code with the old ETag" "$(conditional_read_status "$base/_history" "$system_etag")" "200"
 test "\$everything response code" "$(status_code "$patient_ref/\$everything")" "404"
 test "compartment search total" "$(search_strict "$base/$patient_ref/Observation?_summary=count" | jq -r '.total')" "0"
 

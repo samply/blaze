@@ -337,7 +337,7 @@
             (is (= (str base-url "/Patient/0/_history/1") (get headers "Location"))))
 
           (testing "Transaction time in Last-Modified header"
-            (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+            (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
           (testing "VersionId in ETag header"
             (is (= "W/\"1\"" (get headers "ETag"))))
@@ -371,7 +371,7 @@
             (is (= "return=minimal" (get headers "Preference-Applied"))))
 
           (testing "Transaction time in Last-Modified header"
-            (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+            (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
           (testing "VersionId in ETag header"
             (is (= "W/\"1\"" (get headers "ETag"))))
@@ -398,7 +398,7 @@
             (is (= (str base-url "/Patient/0/_history/1") (get headers "Location"))))
 
           (testing "Transaction time in Last-Modified header"
-            (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+            (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
           (testing "VersionId in ETag header"
             (is (= "W/\"1\"" (get headers "ETag"))))
@@ -432,7 +432,7 @@
               (is (= (str base-url "/Patient/0/_history/3") (get headers "Location"))))
 
             (testing "Transaction time in Last-Modified header"
-              (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+              (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
             (testing "VersionId in ETag header"
               (is (= "W/\"3\"" (get headers "ETag"))))
@@ -465,7 +465,7 @@
               (is (= 200 status)))
 
             (testing "Transaction time in Last-Modified header"
-              (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+              (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
             (testing "VersionId in ETag header"
               (is (= "W/\"2\"" (get headers "ETag"))))
@@ -498,7 +498,7 @@
             (is (= 200 status)))
 
           (testing "Transaction time in Last-Modified header"
-            (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+            (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
           (testing "VersionId in ETag header is not incremented"
             (is (= "W/\"1\"" (get headers "ETag"))))
@@ -535,7 +535,7 @@
                 (is (= 200 status)))
 
               (testing "Transaction time in Last-Modified header"
-                (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+                (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
               (testing "VersionId in ETag header shows one retry"
                 (is (= "W/\"4\"" (get headers "ETag"))))
@@ -566,7 +566,7 @@
           (is (= (str base-url "/Observation/0/_history/1") (get headers "Location"))))
 
         (testing "Transaction time in Last-Modified header"
-          (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+          (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
         (testing "VersionId in ETag header"
           (is (= "W/\"1\"" (get headers "ETag"))))

@@ -37,7 +37,10 @@
 
    :extra-deps
    {blaze/db-stub
-    {:local/root "../db-stub"}}}
+    {:local/root "../db-stub"}
+
+    blaze/page-id-cipher-test-util
+    {:local/root "../page-id-cipher-test-util"}}}
 
   :kaocha
   {:extra-deps

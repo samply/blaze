@@ -157,7 +157,8 @@
   {:node #blaze/ref :blaze.db.main/node}
 
   :blaze.interaction/delete-history
-  {:node #blaze/ref :blaze.db.main/node}
+  {:node #blaze/ref :blaze.db.main/node
+   :page-id-cipher #blaze/ref :blaze/page-id-cipher}
 
   :blaze.interaction/delete-history-version
   {:node #blaze/ref :blaze.db.main/node}
@@ -1542,7 +1543,8 @@
        {:handler #blaze/ref :blaze.interaction/delete-history}}}
 
     :blaze.interaction/delete-history
-    {:node #blaze/ref :blaze.db.main/node}}}
+    {:node #blaze/ref :blaze.db.main/node
+     :page-id-cipher #blaze/ref :blaze/page-id-cipher}}}
 
   {:key :delete-history-version
    :name "Interaction delete-history-version"

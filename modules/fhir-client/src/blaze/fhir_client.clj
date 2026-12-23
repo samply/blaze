@@ -44,11 +44,15 @@
   (impl/delete (str base-uri "/" type "/" id) opts))
 
 (defn delete-history
-  "Returns a CompletableFuture that will complete with resource of `type` and
-  `id` deleted."
+  "Returns a CompletableFuture that will complete with the ETag of the history of
+  the resource with `type` and `id` after all its old versions were deleted, or
+  nil if the server doesn't return one.
+
+  The ETag must not be used to update the resource, because it's not the one of
+  the resource itself."
   {:arglists '([base-uri type id & [opts]])}
   [base-uri type id & [opts]]
-  (impl/delete (str base-uri "/" type "/" id "/_history") opts))
+  (impl/delete-history (str base-uri "/" type "/" id "/_history") opts))
 
 (defn transact
   "Returns a CompletableFuture that will complete with `bundle` transacted."

@@ -26,8 +26,9 @@
    [reitit.ring]
    [ring.util.response :as ring])
   (:import
-   [java.time Instant ZoneId ZoneOffset ZonedDateTime]
-   [java.time.format DateTimeFormatter]))
+   [java.time Instant ZoneOffset]
+   [java.time.format DateTimeFormatter]
+   [java.time.temporal ChronoUnit]))
 
 (set! *warn-on-reflection* true)
 (st/instrument)
@@ -266,16 +267,40 @@
          (fhir-util/versioned-instance-url context "Patient" "0" "1"))))
 
 (deftest last-modified-test
-  (satisfies-prop 1000
-    (prop/for-all [{:blaze.db.tx/keys [instant] :as tx} (s/gen :blaze.db/tx)]
-      (= (->> (ZonedDateTime/ofInstant instant (ZoneId/of "GMT"))
-              (.format DateTimeFormatter/RFC_1123_DATE_TIME))
-         (fhir-util/last-modified tx)))))
+  (testing "the day always has two digits"
+    (are [instant s] (= s (fhir-util/last-modified {:blaze.db/t 1 :blaze.db.tx/instant (Instant/parse instant)}))
+      "1970-01-01T00:00:00Z" "Thu, 01 Jan 1970 00:00:00 GMT"
+      "2026-12-09T23:59:59.999Z" "Wed, 09 Dec 2026 23:59:59 GMT"
+      "2026-12-22T09:03:22Z" "Tue, 22 Dec 2026 09:03:22 GMT"))
+
+  (testing "can be parsed back to the instant with a precision of one second"
+    (satisfies-prop 1000
+      (prop/for-all [{:blaze.db.tx/keys [instant] :as tx} (s/gen :blaze.db/tx)]
+        (= (.truncatedTo ^Instant instant ChronoUnit/SECONDS)
+           (->> (fhir-util/last-modified tx)
+                (.parse DateTimeFormatter/RFC_1123_DATE_TIME)
+                (Instant/from)))))))
 
 (deftest etag-test
   (satisfies-prop 1000
     (prop/for-all [{:blaze.db/keys [t] :as tx} (s/gen :blaze.db/tx)]
       (= (format "W/\"%d\"" t) (fhir-util/etag tx)))))
+
+(deftest if-none-match->tags-test
+  (testing "works with nil"
+    (is (= #{} (fhir-util/if-none-match->tags nil))))
+
+  (testing "examples"
+    (are [value tags] (= tags (fhir-util/if-none-match->tags value))
+      "W/\"foo\"" #{"foo"}
+      "\"foo\"" #{"foo"}
+      "W/\"foo\", \"bar\"" #{"foo" "bar"}))
+
+  (testing "works with all input strings"
+    (satisfies-prop 10000
+      (prop/for-all [s gen/string]
+        (let [tags (fhir-util/if-none-match->tags s)]
+          (and (set? tags) (every? string? tags)))))))
 
 (deftest pull-test
   (testing "not-found"
@@ -295,7 +320,7 @@
           ::anom/category := ::anom/not-found
           ::anom/message := "Resource `Patient/0` was deleted."
           :http/status := 410
-          :http/headers := [["Last-Modified" "Thu, 1 Jan 1970 00:00:00 GMT"]
+          :http/headers := [["Last-Modified" "Thu, 01 Jan 1970 00:00:00 GMT"]
                             ["ETag" "W/\"2\""]]
           :fhir/issue := "deleted"))))
 
@@ -395,7 +420,7 @@
             ::anom/category := ::anom/not-found
             ::anom/message := "Resource `Patient/0` was deleted in version `1`."
             :http/status := 410
-            :http/headers := [["Last-Modified" "Thu, 1 Jan 1970 00:00:00 GMT"]
+            :http/headers := [["Last-Modified" "Thu, 01 Jan 1970 00:00:00 GMT"]
                               ["ETag" "W/\"1\""]]
             :fhir/issue := "deleted")))))
 

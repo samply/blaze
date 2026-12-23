@@ -19,8 +19,9 @@
    [reitit.core :as reitit]
    [reitit.ring])
   (:import
-   [java.time Instant OffsetDateTime ZonedDateTime ZoneId]
-   [java.time.format DateTimeFormatter DateTimeParseException]))
+   [java.time Instant OffsetDateTime ZoneId]
+   [java.time.format DateTimeFormatter DateTimeParseException]
+   [java.util Locale]))
 
 (set! *warn-on-reflection* true)
 
@@ -168,21 +169,37 @@
   ;; and the URL encoding in reitit is slow: https://github.com/metosin/reitit/issues/477
   (str (instance-url context type id) "/_history/" vid))
 
-(def ^:private gmt (ZoneId/of "GMT"))
+(def ^:private ^DateTimeFormatter http-date-formatter
+  "Formatter for HTTP dates like `Thu, 01 Jan 1970 00:00:00 GMT`.
+
+  In contrast to DateTimeFormatter/RFC_1123_DATE_TIME, the day always has two
+  digits, as HTTP requires."
+  (-> (DateTimeFormatter/ofPattern "EEE, dd MMM yyyy HH:mm:ss 'GMT'" Locale/ENGLISH)
+      (.withZone (ZoneId/of "GMT"))))
 
 (defn last-modified
   "Returns the instant of `tx` formatted suitable for the Last-Modified HTTP
   header."
   {:arglists '([tx])}
   [{:blaze.db.tx/keys [instant]}]
-  (->> (ZonedDateTime/ofInstant instant gmt)
-       (.format DateTimeFormatter/RFC_1123_DATE_TIME)))
+  (.format http-date-formatter instant))
 
 (defn etag
   "Returns the t of `tx` formatted as ETag."
   {:arglists '([tx])}
   [{:blaze.db/keys [t]}]
   (str "W/\"" t "\""))
+
+(defn- etag->tag [etag]
+  (let [start (min (if (str/starts-with? etag "W/") 3 1) (count etag))]
+    (subs etag start (max start (dec (count etag))))))
+
+(defn if-none-match->tags
+  "Converts an If-None-Match header `value` into a set of tags.
+
+  Example: \"W/\\\"foo\\\", \\\"bar\\\"\" -> #{\"foo\" \"bar\"}"
+  [value]
+  (into #{} (map etag->tag) (some-> value (str/split #"\s*,\s*"))))
 
 (defn- deleted-anom [db {:fhir/keys [type] :keys [id t]}]
   (let [tx (d/tx db t)]

@@ -88,6 +88,7 @@
    [blaze.fhir.spec.type :as type]
    [blaze.module :as m]
    [blaze.page-id-cipher.impl :as impl]
+   [blaze.page-id-cipher.protocols :as p]
    [blaze.page-id-cipher.spec]
    [blaze.scheduler :as sched]
    [blaze.scheduler.spec]
@@ -217,11 +218,26 @@
 ;; rotations without having to be notified. The `future` is the handle of the
 ;; scheduled key rotation, used to cancel it on shutdown.
 (defrecord Cipher [state future]
+  p/PageIdCipher
+  (-primary-key-id [_]
+    (impl/primary-key-id (:key-set-handle @state)))
   Aead
   (encrypt [_ plaintext associatedData]
     (.encrypt ^Aead (:aead @state) plaintext associatedData))
   (decrypt [_ ciphertext associatedData]
     (.decrypt ^Aead (:aead @state) ciphertext associatedData)))
+
+(defn primary-key-id
+  "Returns the ID of the key `cipher` currently encrypts page IDs with.
+
+  A page ID stays decryptable for at least three rotation periods as long as its
+  key is still the primary one. So a change of the ID tells that paging links
+  handed out before have to be renewed.
+
+  The ID isn't sensitive. It's a sequential number, which is also contained in
+  each page ID in the clear."
+  [cipher]
+  (p/-primary-key-id cipher))
 
 (defn- update-key-set-handle
   "Returns `key-set-resource` with its key set handle replaced by the result of

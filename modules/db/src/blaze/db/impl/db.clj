@@ -67,6 +67,25 @@
   (or (sr/get-by-url search-param-registry url)
       (ba/not-found (format "Search parameter with URL `%s` not found." url))))
 
+(defn- history-stats
+  "Returns the history stats of a type or the whole system."
+  [stats last-change-t]
+  (cond-> {:num-changes (:num-changes stats 0)}
+    last-change-t (assoc :last-change-t last-change-t)))
+
+(defn- since-history-stats
+  "Returns the history stats of a type or the whole system on a since-db.
+
+  Leaves out the number of changes, because purges of versions created before
+  `since-t` make an exact number unavailable.
+
+  The last change is never before `since-t`. If the clock is set back, a
+  transaction can move `since-t` forward and so remove versions from the history
+  since an instant, without being the last change of the complete history."
+  [since-t last-change-t]
+  (cond-> {}
+    last-change-t (assoc :last-change-t (max since-t last-change-t))))
+
 (defrecord Db [node kv-store resource-handle-cache snapshot t since-t]
   p/Db
   (-node [_]
@@ -158,8 +177,8 @@
   (-historic-resource-handle [db tid id version-t]
     (rao/historic-resource-handle db tid id version-t))
 
-  (-total-num-of-instance-changes [_ tid id]
-    (coll/count-reducible (rao/instance-history snapshot t since-t tid id t)))
+  (-instance-history-stats [_ tid id]
+    (rao/instance-history-stats snapshot t since-t tid id))
 
   ;; ---- Type-Level History Functions ----------------------------------------
 
@@ -167,10 +186,11 @@
     (let [start-t (if (some-> start-t (<= t)) start-t t)]
       (tao/type-history snapshot t since-t tid start-t start-id)))
 
-  (-total-num-of-type-changes [_ tid]
-    (if (zero? since-t)
-      (:num-changes (type-stats/seek-value snapshot tid t) 0)
-      (ba/unsupported "Total number of changes is not supported on since-dbs.")))
+  (-type-history-stats [_ tid]
+    (let [last-change-t (type-stats/last-change-t snapshot tid t)]
+      (if (zero? since-t)
+        (history-stats (type-stats/seek-value snapshot tid t) last-change-t)
+        (since-history-stats since-t last-change-t))))
 
   ;; ---- System-Level History Functions --------------------------------------
 
@@ -178,10 +198,11 @@
     (let [start-t (if (some-> start-t (<= t)) start-t t)]
       (sao/system-history db start-t start-tid start-id)))
 
-  (-total-num-of-system-changes [_]
-    (if (zero? since-t)
-      (:num-changes (system-stats/seek-value snapshot t) 0)
-      (ba/unsupported "Total number of changes is not supported on since-dbs.")))
+  (-system-history-stats [_]
+    (let [last-change-t (system-stats/last-change-t snapshot t)]
+      (if (zero? since-t)
+        (history-stats (system-stats/seek-value snapshot t) last-change-t)
+        (since-history-stats since-t last-change-t))))
 
   (-changes [_]
     (sao/changes snapshot t))

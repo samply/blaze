@@ -62,7 +62,7 @@
   (:import
    [blaze.db.impl.query.type PatientTypeQuery]
    [com.google.common.base CaseFormat]
-   [java.time Instant]
+   [java.time Clock Instant]
    [java.util.concurrent Flow$Subscriber TimeUnit]))
 
 (set! *warn-on-reflection* true)
@@ -690,6 +690,26 @@
         (with-db [db node]
           (is (= 1 (count (vec (d/instance-history db "Patient" "0"))))))))))
 
+(defn- total-num-of-instance-changes
+  "Returns the total number of changes (versions) of the resource with the given
+  `type` and `id` starting as-of `db`.
+
+  Only changes after the `since-t` of `db` are counted."
+  [db type id]
+  (:num-changes (d/instance-history-stats db type id)))
+
+(defn- total-num-of-type-changes
+  "Returns the total number of changes (versions) of resources with the given
+  `type` starting as-of `db` or nil on a since-db."
+  [db type]
+  (:num-changes (d/type-history-stats db type)))
+
+(defn- total-num-of-system-changes
+  "Returns the total number of changes (versions) of resources starting as-of
+  `db` or nil on a since-db."
+  [db]
+  (:num-changes (d/system-history-stats db)))
+
 (deftest transact-put-test
   (testing "on empty database"
     (with-system [{:blaze.db/keys [node]} config]
@@ -817,15 +837,15 @@
               [meta :blaze.db/op] := :create))
 
           (testing "instance history contains only one entry"
-            (is (= 1 (d/total-num-of-instance-changes db "Patient" "0")))
+            (is (= 1 (total-num-of-instance-changes db "Patient" "0")))
             (is (= 1 (coll/count-reducible (d/instance-history db "Patient" "0")))))
 
           (testing "type history contains only one entry"
-            (is (= 1 (d/total-num-of-type-changes db "Patient")))
+            (is (= 1 (total-num-of-type-changes db "Patient")))
             (is (= 1 (coll/count-reducible (d/type-history db "Patient")))))
 
           (testing "system history contains only one entry"
-            (is (= 1 (d/total-num-of-system-changes db)))
+            (is (= 1 (total-num-of-system-changes db)))
             (is (= 1 (coll/count-reducible (d/system-history db)))))))))
 
   (testing "recreating a deleted Patient"
@@ -846,7 +866,7 @@
           (is (= 1 (d/type-total db "Patient"))))
 
         (testing "the instance history contains all three versions"
-          (is (= 3 (d/total-num-of-instance-changes db "Patient" "0")))
+          (is (= 3 (total-num-of-instance-changes db "Patient" "0")))
           (given (vec (d/instance-history db "Patient" "0"))
             count := 3
             [0 :op] := :put
@@ -1311,20 +1331,20 @@
                      (d/resource-handle db-after "Patient" "0"))))
 
             (testing "the instance histories are the same"
-              (is (= (d/total-num-of-instance-changes db-before "Patient" "0")
-                     (d/total-num-of-instance-changes db-after "Patient" "0")))
+              (is (= (total-num-of-instance-changes db-before "Patient" "0")
+                     (total-num-of-instance-changes db-after "Patient" "0")))
               (is (= (vec (d/instance-history db-before "Patient" "0"))
                      (vec (d/instance-history db-after "Patient" "0")))))
 
             (testing "the type histories are the same"
-              (is (= (d/total-num-of-type-changes db-before "Patient")
-                     (d/total-num-of-type-changes db-after "Patient")))
+              (is (= (total-num-of-type-changes db-before "Patient")
+                     (total-num-of-type-changes db-after "Patient")))
               (is (= (vec (d/type-history db-before "Patient"))
                      (vec (d/type-history db-after "Patient")))))
 
             (testing "the system histories are the same"
-              (is (= (d/total-num-of-system-changes db-before)
-                     (d/total-num-of-system-changes db-after)))
+              (is (= (total-num-of-system-changes db-before)
+                     (total-num-of-system-changes db-after)))
               (is (= (vec (d/system-history db-before))
                      (vec (d/system-history db-after))))))))))
 
@@ -1343,17 +1363,17 @@
                   :active := #fhir/boolean true))
 
               (testing "the instance history contains only that patient"
-                (is (= 1 (d/total-num-of-instance-changes db-after "Patient" "0")))
+                (is (= 1 (total-num-of-instance-changes db-after "Patient" "0")))
                 (is (= [patient] (pull-instance-history db-after "Patient" "0"))))))
 
           (testing "the type history contains only one entry"
-            (is (= 1 (d/total-num-of-type-changes db-after "Patient")))
+            (is (= 1 (total-num-of-type-changes db-after "Patient")))
             (given (pull-type-history db-after "Patient")
               count := 1
               [0 :active] := #fhir/boolean true))
 
           (testing "the system history contains only one entry"
-            (is (= 1 (d/total-num-of-system-changes db-after)))
+            (is (= 1 (total-num-of-system-changes db-after)))
             (given (pull-system-history db-after)
               count := 1
               [0 :active] := #fhir/boolean true))
@@ -1365,14 +1385,14 @@
               [1 :active] := #fhir/boolean false))
 
           (testing "the type history of db-before still contains two entries"
-            (is (= 2 (d/total-num-of-type-changes db-before "Patient")))
+            (is (= 2 (total-num-of-type-changes db-before "Patient")))
             (given (pull-type-history db-before "Patient")
               count := 2
               [0 :active] := #fhir/boolean true
               [1 :active] := #fhir/boolean false))
 
           (testing "the system history of db-before still contains two entries"
-            (is (= 2 (d/total-num-of-system-changes db-before)))
+            (is (= 2 (total-num-of-system-changes db-before)))
             (given (pull-system-history db-before)
               count := 2
               [0 :active] := #fhir/boolean true
@@ -1394,18 +1414,18 @@
                 :active := #fhir/boolean true))
 
             (testing "the instance history contains only that patient"
-              (is (= 1 (d/total-num-of-instance-changes db-after "Patient" "1")))
+              (is (= 1 (total-num-of-instance-changes db-after "Patient" "1")))
               (is (= [patient] (pull-instance-history db-after "Patient" "1"))))))
 
         (testing "the type history contains two entries"
-          (is (= 2 (d/total-num-of-type-changes db-after "Patient")))
+          (is (= 2 (total-num-of-type-changes db-after "Patient")))
           (given (pull-type-history db-after "Patient")
             count := 2
             [0 :active] := #fhir/boolean true
             [1 :id] := "0"))
 
         (testing "the system history contains two entries"
-          (is (= 2 (d/total-num-of-system-changes db-after)))
+          (is (= 2 (total-num-of-system-changes db-after)))
           (given (pull-system-history db-after)
             count := 2
             [0 :active] := #fhir/boolean true
@@ -1428,13 +1448,13 @@
               [0 :op] := :delete))
 
           (testing "the type history contains only one entry"
-            (is (= 1 (d/total-num-of-type-changes db-after "Patient")))
+            (is (= 1 (total-num-of-type-changes db-after "Patient")))
             (given (vec (d/type-history db-after "Patient"))
               count := 1
               [0 :op] := :delete))
 
           (testing "the system history contains only one entry"
-            (is (= 1 (d/total-num-of-system-changes db-after)))
+            (is (= 1 (total-num-of-system-changes db-after)))
             (given (vec (d/system-history db-after))
               count := 1
               [0 :op] := :delete))
@@ -1446,14 +1466,14 @@
               [1 :op] := :create))
 
           (testing "the type history of db-before still contains two entries"
-            (is (= 2 (d/total-num-of-type-changes db-before "Patient")))
+            (is (= 2 (total-num-of-type-changes db-before "Patient")))
             (given (vec (d/type-history db-before "Patient"))
               count := 2
               [0 :op] := :delete
               [1 :op] := :create))
 
           (testing "the system history of db-before still contains two entries"
-            (is (= 2 (d/total-num-of-system-changes db-before)))
+            (is (= 2 (total-num-of-system-changes db-before)))
             (given (vec (d/system-history db-before))
               count := 2
               [0 :op] := :delete
@@ -1479,14 +1499,14 @@
               [1 :active] := #fhir/boolean true))
 
           (testing "the type history contains two entries"
-            (is (= 2 (d/total-num-of-type-changes db-after "Patient")))
+            (is (= 2 (total-num-of-type-changes db-after "Patient")))
             (given (pull-type-history db-after "Patient")
               count := 2
               [0 :gender] := #fhir/code "male"
               [1 :active] := #fhir/boolean true))
 
           (testing "the system history contains two entries"
-            (is (= 2 (d/total-num-of-system-changes db-after)))
+            (is (= 2 (total-num-of-system-changes db-after)))
             (given (pull-system-history db-after)
               count := 2
               [0 :gender] := #fhir/code "male"
@@ -1498,13 +1518,13 @@
               [0 :active] := #fhir/boolean true))
 
           (testing "the type history of db-before still contains only one entry"
-            (is (= 1 (d/total-num-of-type-changes db-before "Patient")))
+            (is (= 1 (total-num-of-type-changes db-before "Patient")))
             (given (pull-type-history db-before "Patient")
               count := 1
               [0 :active] := #fhir/boolean true))
 
           (testing "the system history of db-before still contains only one entry"
-            (is (= 1 (d/total-num-of-system-changes db-before)))
+            (is (= 1 (total-num-of-system-changes db-before)))
             (given (pull-system-history db-before)
               count := 1
               [0 :active] := #fhir/boolean true)))))))
@@ -1561,10 +1581,10 @@
           (with-db [db-after node @(d/transact node [[:delete-history-version "Patient" "0" 2]])]
             (is (= (vec (d/instance-history db-before "Patient" "0"))
                    (vec (d/instance-history db-after "Patient" "0"))))
-            (is (= (d/total-num-of-type-changes db-before "Patient")
-                   (d/total-num-of-type-changes db-after "Patient")))
-            (is (= (d/total-num-of-system-changes db-before)
-                   (d/total-num-of-system-changes db-after))))))))
+            (is (= (total-num-of-type-changes db-before "Patient")
+                   (total-num-of-type-changes db-after "Patient")))
+            (is (= (total-num-of-system-changes db-before)
+                   (total-num-of-system-changes db-after))))))))
 
   (testing "one patient with three versions"
     (with-system-data [{:blaze.db/keys [node]} config]
@@ -1579,7 +1599,7 @@
               :gender := #fhir/code "other"))
 
           (testing "the instance history contains the other two versions"
-            (is (= 2 (d/total-num-of-instance-changes db-after "Patient" "0")))
+            (is (= 2 (total-num-of-instance-changes db-after "Patient" "0")))
             (given (pull-instance-history db-after "Patient" "0")
               count := 2
               [0 :gender] := #fhir/code "other"
@@ -1591,14 +1611,14 @@
               [0 :gender] := #fhir/code "male"))
 
           (testing "the type history contains the other two versions"
-            (is (= 2 (d/total-num-of-type-changes db-after "Patient")))
+            (is (= 2 (total-num-of-type-changes db-after "Patient")))
             (given (pull-type-history db-after "Patient")
               count := 2
               [0 :gender] := #fhir/code "other"
               [1 :gender] := #fhir/code "male"))
 
           (testing "the system history contains the other two versions"
-            (is (= 2 (d/total-num-of-system-changes db-after)))
+            (is (= 2 (total-num-of-system-changes db-after)))
             (given (pull-system-history db-after)
               count := 2
               [0 :gender] := #fhir/code "other"
@@ -1612,18 +1632,18 @@
               [2 :gender] := #fhir/code "male"))
 
           (testing "the type history of db-before still contains three entries"
-            (is (= 3 (d/total-num-of-type-changes db-before "Patient")))
+            (is (= 3 (total-num-of-type-changes db-before "Patient")))
             (is (= 3 (count (pull-type-history db-before "Patient")))))
 
           (testing "the system history of db-before still contains three entries"
-            (is (= 3 (d/total-num-of-system-changes db-before)))
+            (is (= 3 (total-num-of-system-changes db-before)))
             (is (= 3 (count (pull-system-history db-before)))))
 
           (testing "deleting the version again changes nothing"
             (with-db [db-after-2 node @(d/transact node [[:delete-history-version "Patient" "0" 2]])]
-              (is (= 2 (d/total-num-of-instance-changes db-after-2 "Patient" "0")))
-              (is (= 2 (d/total-num-of-type-changes db-after-2 "Patient")))
-              (is (= 2 (d/total-num-of-system-changes db-after-2)))))))))
+              (is (= 2 (total-num-of-instance-changes db-after-2 "Patient" "0")))
+              (is (= 2 (total-num-of-type-changes db-after-2 "Patient")))
+              (is (= 2 (total-num-of-system-changes db-after-2)))))))))
 
   (testing "deleting two versions of one patient together"
     (with-system-data [{:blaze.db/keys [node]} config]
@@ -1634,14 +1654,14 @@
       (with-db [db-after node @(d/transact node [[:delete-history-version "Patient" "0" 1]
                                                  [:delete-history-version "Patient" "0" 2]])]
         (testing "the instance history contains only the current version"
-          (is (= 1 (d/total-num-of-instance-changes db-after "Patient" "0")))
+          (is (= 1 (total-num-of-instance-changes db-after "Patient" "0")))
           (given (pull-instance-history db-after "Patient" "0")
             count := 1
             [0 :gender] := #fhir/code "other"))
 
         (testing "the type and system history contain only the current version"
-          (is (= 1 (d/total-num-of-type-changes db-after "Patient")))
-          (is (= 1 (d/total-num-of-system-changes db-after)))))))
+          (is (= 1 (total-num-of-type-changes db-after "Patient")))
+          (is (= 1 (total-num-of-system-changes db-after)))))))
 
   (testing "one deleted patient"
     (with-system-data [{:blaze.db/keys [node]} config]
@@ -1666,9 +1686,9 @@
       (with-db [db-after node @(d/transact node [[:patient-purge "0"]])]
         (testing "the patient is gone"
           (is (nil? (d/resource-handle db-after "Patient" "0")))
-          (is (zero? (d/total-num-of-instance-changes db-after "Patient" "0")))
-          (is (zero? (d/total-num-of-type-changes db-after "Patient")))
-          (is (zero? (d/total-num-of-system-changes db-after)))
+          (is (zero? (total-num-of-instance-changes db-after "Patient" "0")))
+          (is (zero? (total-num-of-type-changes db-after "Patient")))
+          (is (zero? (total-num-of-system-changes db-after)))
           (is (coll/empty? (d/instance-history db-after "Patient" "0")))
           (is (coll/empty? (d/type-history db-after "Patient")))
           (is (coll/empty? (d/system-history db-after)))
@@ -1678,9 +1698,9 @@
         (with-db [db-after node @(d/transact node [[:patient-purge "0"]])]
           (testing "the patient is still gone"
             (is (nil? (d/resource-handle db-after "Patient" "0")))
-            (is (zero? (d/total-num-of-instance-changes db-after "Patient" "0")))
-            (is (zero? (d/total-num-of-type-changes db-after "Patient")))
-            (is (zero? (d/total-num-of-system-changes db-after)))
+            (is (zero? (total-num-of-instance-changes db-after "Patient" "0")))
+            (is (zero? (total-num-of-type-changes db-after "Patient")))
+            (is (zero? (total-num-of-system-changes db-after)))
             (is (coll/empty? (d/instance-history db-after "Patient" "0")))
             (is (coll/empty? (d/type-history db-after "Patient")))
             (is (coll/empty? (d/system-history db-after)))
@@ -1707,9 +1727,9 @@
       (with-db [db-after node @(d/transact node [[:patient-purge "0"]])]
         (testing "the patient is gone"
           (is (nil? (d/resource-handle db-after "Patient" "0")))
-          (is (zero? (d/total-num-of-instance-changes db-after "Patient" "0")))
-          (is (zero? (d/total-num-of-type-changes db-after "Patient")))
-          (is (zero? (d/total-num-of-system-changes db-after)))
+          (is (zero? (total-num-of-instance-changes db-after "Patient" "0")))
+          (is (zero? (total-num-of-type-changes db-after "Patient")))
+          (is (zero? (total-num-of-system-changes db-after)))
           (is (coll/empty? (d/instance-history db-after "Patient" "0")))
           (is (coll/empty? (d/type-history db-after "Patient")))
           (is (coll/empty? (d/system-history db-after)))
@@ -1726,10 +1746,10 @@
           (testing "both patients are gone"
             (is (nil? (d/resource-handle db-after "Patient" "0")))
             (is (nil? (d/resource-handle db-after "Patient" "1")))
-            (is (zero? (d/total-num-of-instance-changes db-after "Patient" "0")))
-            (is (zero? (d/total-num-of-instance-changes db-after "Patient" "1")))
-            (is (zero? (d/total-num-of-type-changes db-after "Patient")))
-            (is (zero? (d/total-num-of-system-changes db-after)))
+            (is (zero? (total-num-of-instance-changes db-after "Patient" "0")))
+            (is (zero? (total-num-of-instance-changes db-after "Patient" "1")))
+            (is (zero? (total-num-of-type-changes db-after "Patient")))
+            (is (zero? (total-num-of-system-changes db-after)))
             (is (coll/empty? (d/instance-history db-after "Patient" "0")))
             (is (coll/empty? (d/instance-history db-after "Patient" "1")))
             (is (coll/empty? (d/type-history db-after "Patient")))
@@ -1745,10 +1765,10 @@
           (testing "only the first patient is gone"
             (is (nil? (d/resource-handle db-after "Patient" "0")))
             (is (= "1" (:id (d/resource-handle db-after "Patient" "1"))))
-            (is (zero? (d/total-num-of-instance-changes db-after "Patient" "0")))
-            (is (= 1 (d/total-num-of-instance-changes db-after "Patient" "1")))
-            (is (= 1 (d/total-num-of-type-changes db-after "Patient")))
-            (is (= 1 (d/total-num-of-system-changes db-after)))
+            (is (zero? (total-num-of-instance-changes db-after "Patient" "0")))
+            (is (= 1 (total-num-of-instance-changes db-after "Patient" "1")))
+            (is (= 1 (total-num-of-type-changes db-after "Patient")))
+            (is (= 1 (total-num-of-system-changes db-after)))
             (is (coll/empty? (d/instance-history db-after "Patient" "0")))
             (is (= 1 (coll/count-reducible (d/instance-history db-after "Patient" "1"))))
             (is (= 1 (coll/count-reducible (d/type-history db-after "Patient"))))
@@ -1764,14 +1784,14 @@
       (testing "purging the middle one"
         (with-db [db-after node @(d/transact node [[:patient-purge "1"]])]
           (testing "the type history contains the two remaining patients"
-            (is (= 2 (d/total-num-of-type-changes db-after "Patient")))
+            (is (= 2 (total-num-of-type-changes db-after "Patient")))
             (given (pull-type-history db-after "Patient")
               count := 2
               [0 :id] := "2"
               [1 :id] := "0"))
 
           (testing "the system history contains the two remaining patients"
-            (is (= 2 (d/total-num-of-system-changes db-after)))
+            (is (= 2 (total-num-of-system-changes db-after)))
             (given (pull-system-history db-after)
               count := 2
               [0 :id] := "2"
@@ -1787,11 +1807,11 @@
         (testing "the patient and the observation are gone"
           (is (nil? (d/resource-handle db-after "Patient" "0")))
           (is (nil? (d/resource-handle db-after "Observation" "0")))
-          (is (zero? (d/total-num-of-instance-changes db-after "Patient" "0")))
-          (is (zero? (d/total-num-of-instance-changes db-after "Observation" "0")))
-          (is (zero? (d/total-num-of-type-changes db-after "Patient")))
-          (is (zero? (d/total-num-of-type-changes db-after "Observation")))
-          (is (zero? (d/total-num-of-system-changes db-after)))
+          (is (zero? (total-num-of-instance-changes db-after "Patient" "0")))
+          (is (zero? (total-num-of-instance-changes db-after "Observation" "0")))
+          (is (zero? (total-num-of-type-changes db-after "Patient")))
+          (is (zero? (total-num-of-type-changes db-after "Observation")))
+          (is (zero? (total-num-of-system-changes db-after)))
           (is (coll/empty? (d/instance-history db-after "Patient" "0")))
           (is (coll/empty? (d/instance-history db-after "Observation" "0")))
           (is (coll/empty? (d/type-history db-after "Patient")))
@@ -1813,13 +1833,13 @@
           (is (nil? (d/resource-handle db-after "Patient" "0")))
           (is (nil? (d/resource-handle db-after "Encounter" "0")))
           (is (nil? (d/resource-handle db-after "Observation" "0")))
-          (is (zero? (d/total-num-of-instance-changes db-after "Patient" "0")))
-          (is (zero? (d/total-num-of-instance-changes db-after "Encounter" "0")))
-          (is (zero? (d/total-num-of-instance-changes db-after "Observation" "0")))
-          (is (zero? (d/total-num-of-type-changes db-after "Patient")))
-          (is (zero? (d/total-num-of-type-changes db-after "Encounter")))
-          (is (zero? (d/total-num-of-type-changes db-after "Observation")))
-          (is (zero? (d/total-num-of-system-changes db-after)))
+          (is (zero? (total-num-of-instance-changes db-after "Patient" "0")))
+          (is (zero? (total-num-of-instance-changes db-after "Encounter" "0")))
+          (is (zero? (total-num-of-instance-changes db-after "Observation" "0")))
+          (is (zero? (total-num-of-type-changes db-after "Patient")))
+          (is (zero? (total-num-of-type-changes db-after "Encounter")))
+          (is (zero? (total-num-of-type-changes db-after "Observation")))
+          (is (zero? (total-num-of-system-changes db-after)))
           (is (coll/empty? (d/instance-history db-after "Patient" "0")))
           (is (coll/empty? (d/instance-history db-after "Encounter" "0")))
           (is (coll/empty? (d/instance-history db-after "Observation" "0")))
@@ -1842,13 +1862,13 @@
           (is (nil? (d/resource-handle db-after "Patient" "0")))
           (is (nil? (d/resource-handle db-after "MedicationAdministration" "0")))
           (is (= "0" (:id (d/resource-handle db-after "Medication" "0"))))
-          (is (zero? (d/total-num-of-instance-changes db-after "Patient" "0")))
-          (is (zero? (d/total-num-of-instance-changes db-after "MedicationAdministration" "0")))
-          (is (= 1 (d/total-num-of-instance-changes db-after "Medication" "0")))
-          (is (zero? (d/total-num-of-type-changes db-after "Patient")))
-          (is (zero? (d/total-num-of-type-changes db-after "MedicationAdministration")))
-          (is (= 1 (d/total-num-of-type-changes db-after "Medication")))
-          (is (= 1 (d/total-num-of-system-changes db-after)))
+          (is (zero? (total-num-of-instance-changes db-after "Patient" "0")))
+          (is (zero? (total-num-of-instance-changes db-after "MedicationAdministration" "0")))
+          (is (= 1 (total-num-of-instance-changes db-after "Medication" "0")))
+          (is (zero? (total-num-of-type-changes db-after "Patient")))
+          (is (zero? (total-num-of-type-changes db-after "MedicationAdministration")))
+          (is (= 1 (total-num-of-type-changes db-after "Medication")))
+          (is (= 1 (total-num-of-system-changes db-after)))
           (is (coll/empty? (d/instance-history db-after "Patient" "0")))
           (is (coll/empty? (d/instance-history db-after "MedicationAdministration" "0")))
           (is (= 1 (coll/count-reducible (d/instance-history db-after "Medication" "0"))))
@@ -1870,11 +1890,11 @@
           (is (coll/empty? (d/type-list db-after "Patient"))))
 
         (testing "patient history contains two entries from patient 1"
-          (is (= 2 (d/total-num-of-type-changes db-after "Patient")))
+          (is (= 2 (total-num-of-type-changes db-after "Patient")))
           (is (= ["1" "1"] (mapv :id (d/type-history db-after "Patient")))))
 
         (testing "system history contains two entries from patient 1"
-          (is (= 2 (d/total-num-of-system-changes db-after)))
+          (is (= 2 (total-num-of-system-changes db-after)))
           (is (= ["1" "1"] (mapv :id (d/system-history db-after))))))))
 
   (testing "purge, create and purge a patient"
@@ -1887,15 +1907,15 @@
           (is (= ["0"] (mapv :id (d/type-list db-after "Patient")))))
 
         (testing "instance history contains one entry"
-          (is (= 1 (d/total-num-of-instance-changes db-after "Patient" "0")))
+          (is (= 1 (total-num-of-instance-changes db-after "Patient" "0")))
           (is (= ["0"] (mapv :id (d/instance-history db-after "Patient" "0")))))
 
         (testing "type history contains one entry"
-          (is (= 1 (d/total-num-of-type-changes db-after "Patient")))
+          (is (= 1 (total-num-of-type-changes db-after "Patient")))
           (is (= ["0"] (mapv :id (d/type-history db-after "Patient")))))
 
         (testing "system history contains one entry"
-          (is (= 1 (d/total-num-of-system-changes db-after)))
+          (is (= 1 (total-num-of-system-changes db-after)))
           (is (= ["0"] (mapv :id (d/system-history db-after))))))))
 
   (testing "one patient linked by another patient"
@@ -2237,9 +2257,9 @@
         (with-db [db-after node @(d/transact node [[:patient-purge "0"]])]
           (testing "the patient is gone"
             (is (nil? (d/resource-handle db-after "Patient" "0")))
-            (is (zero? (d/total-num-of-instance-changes db-after "Patient" "0")))
-            (is (zero? (d/total-num-of-type-changes db-after "Patient")))
-            (is (zero? (d/total-num-of-system-changes db-after)))
+            (is (zero? (total-num-of-instance-changes db-after "Patient" "0")))
+            (is (zero? (total-num-of-type-changes db-after "Patient")))
+            (is (zero? (total-num-of-system-changes db-after)))
             (is (coll/empty? (d/instance-history db-after "Patient" "0")))
             (is (coll/empty? (d/type-history db-after "Patient")))
             (is (coll/empty? (d/system-history db-after)))
@@ -3331,16 +3351,12 @@
               ::anom/category := ::anom/unsupported
               ::anom/message := "Total is not supported on since-dbs."))
 
-          (testing "total number of type and system changes on since-db is not implemented"
-            (given (d/total-num-of-type-changes db-1->2 "Patient")
-              ::anom/category := ::anom/unsupported
-              ::anom/message := "Total number of changes is not supported on since-dbs.")
-            (given (d/total-num-of-system-changes db-1->2)
-              ::anom/category := ::anom/unsupported
-              ::anom/message := "Total number of changes is not supported on since-dbs."))
+          (testing "the total number of type and system changes is missing on a since-db"
+            (is (nil? (total-num-of-type-changes db-1->2 "Patient")))
+            (is (nil? (total-num-of-system-changes db-1->2))))
 
           (testing "since-db history is truncated"
-            (is (apply < (map #(d/total-num-of-instance-changes % "Patient" "0") dbs)))
+            (is (apply < (map #(total-num-of-instance-changes % "Patient" "0") dbs)))
             (doseq [val [(pull-instance-history db-1->2 "Patient" "0")
                          (pull-type-history db-1->2 "Patient")
                          (pull-system-history db-1->2)]]
@@ -3348,7 +3364,7 @@
                 count := 1
                 [0 :gender] := #fhir/code "female"
                 [0 :meta :versionId] := #fhir/id "2"))
-            (is (= (d/total-num-of-instance-changes db-1->2 "Patient" "0") 1)))))))
+            (is (= (total-num-of-instance-changes db-1->2 "Patient" "0") 1)))))))
 
   (testing "with multiple resources"
     (with-system-data [{:blaze.db/keys [node]} since-step-clock-config]
@@ -3394,10 +3410,10 @@
             (is (apply = (map pull-system-history dbs)))
             (is (apply = (map #(d/resource-handle % "Patient" "0") dbs)))
             (is (apply = (map #(d/resource-handle % "Patient" "1") dbs)))
-            (is (apply = (map d/total-num-of-system-changes dbs)))
-            (is (apply = (map #(d/total-num-of-type-changes % "Patient") dbs)))
-            (is (apply = (map #(d/total-num-of-instance-changes % "Patient" "0") dbs)))
-            (is (apply = (map #(d/total-num-of-instance-changes % "Patient" "1") dbs)))))
+            (is (apply = (map total-num-of-system-changes dbs)))
+            (is (apply = (map #(total-num-of-type-changes % "Patient") dbs)))
+            (is (apply = (map #(total-num-of-instance-changes % "Patient" "0") dbs)))
+            (is (apply = (map #(total-num-of-instance-changes % "Patient" "1") dbs)))))
 
         (let [db2->4 (d/since db-4 plus-2)
               dbs [db2->4 db-4]]
@@ -3410,10 +3426,10 @@
 
             (is (apply = (map d/t dbs)))
             (is (apply = (map d/t dbs)))
-            (is (apply = (map #(d/total-num-of-instance-changes % "Patient" "1") dbs))))
+            (is (apply = (map #(total-num-of-instance-changes % "Patient" "1") dbs))))
 
           (testing "since db has limited view"
-            (is (apply < (map #(d/total-num-of-instance-changes % "Patient" "0") dbs)))
+            (is (apply < (map #(total-num-of-instance-changes % "Patient" "0") dbs)))
 
             (given (pull-type-list db2->4 "Patient")
               count := 1
@@ -3491,8 +3507,8 @@
             (is (empty? (pull-system-history db-4->4)))
             (is (nil? (d/resource-handle db-4->4 "Patient" "0")))
             (is (nil? (d/resource-handle db-4->4 "Patient" "1")))
-            (is (zero? (d/total-num-of-instance-changes db-4->4 "Patient" "0")))
-            (is (zero? (d/total-num-of-instance-changes db-4->4 "Patient" "1"))))))))
+            (is (zero? (total-num-of-instance-changes db-4->4 "Patient" "0")))
+            (is (zero? (total-num-of-instance-changes db-4->4 "Patient" "1"))))))))
 
   (testing "an instant of a transaction newer than the database"
     (with-system-data [{:blaze.db/keys [node]} since-step-clock-config]
@@ -3505,7 +3521,7 @@
             (is (= 1 (d/since-t db))))
 
           (testing "the instance total is zero"
-            (is (= 0 (d/total-num-of-instance-changes db "Patient" "0"))))
+            (is (= 0 (total-num-of-instance-changes db "Patient" "0"))))
 
           (testing "the history is empty"
             (is (coll/empty? (d/system-history db)))
@@ -3526,13 +3542,11 @@
             (is (coll/empty? (d/instance-history db "Patient" "0"))))
 
           (testing "the instance total is zero"
-            (is (zero? (d/total-num-of-instance-changes db "Patient" "0"))))
+            (is (zero? (total-num-of-instance-changes db "Patient" "0"))))
 
-          (testing "the total number of type and system changes is not supported"
-            (given (d/total-num-of-type-changes db "Patient")
-              ::anom/category := ::anom/unsupported)
-            (given (d/total-num-of-system-changes db)
-              ::anom/category := ::anom/unsupported)))))))
+          (testing "the total number of type and system changes is missing"
+            (is (nil? (total-num-of-type-changes db "Patient")))
+            (is (nil? (total-num-of-system-changes db)))))))))
 
 (deftest t-test
   (with-system-data [{:blaze.db/keys [node]} config]
@@ -13797,7 +13811,7 @@
     (with-system [{:blaze.db/keys [node]} config]
       (with-db [db node]
         (is (coll/empty? (d/instance-history db "Patient" "0")))
-        (is (zero? (d/total-num-of-instance-changes db "Patient" "0"))))))
+        (is (zero? (total-num-of-instance-changes db "Patient" "0"))))))
 
   (testing "a node with one patient"
     (with-system-data [{:blaze.db/keys [node]} config]
@@ -13805,7 +13819,7 @@
 
       (testing "has one history entry"
         (with-db [db node]
-          (is (= 1 (d/total-num-of-instance-changes db "Patient" "0")))))
+          (is (= 1 (total-num-of-instance-changes db "Patient" "0")))))
 
       (testing "contains that patient"
         (with-db [db node]
@@ -13818,7 +13832,7 @@
       (testing "has an empty history on another patient"
         (with-db [db node]
           (is (coll/empty? (d/instance-history db "Patient" "1")))
-          (is (zero? (d/total-num-of-instance-changes db "Patient" "1")))))))
+          (is (zero? (total-num-of-instance-changes db "Patient" "1")))))))
 
   (testing "a node with one deleted patient"
     (with-system-data [{:blaze.db/keys [node]} config]
@@ -13827,7 +13841,7 @@
 
       (testing "has two history entries"
         (with-db [db node]
-          (is (= 2 (d/total-num-of-instance-changes db "Patient" "0")))))
+          (is (= 2 (total-num-of-instance-changes db "Patient" "0")))))
 
       (with-db [db node]
         (let [patients (pull-instance-history db "Patient" "0")]
@@ -13855,7 +13869,7 @@
 
       (testing "the first patient has two history entries"
         (with-db [db node]
-          (is (= 2 (d/total-num-of-instance-changes db "Patient" "0")))))
+          (is (= 2 (total-num-of-instance-changes db "Patient" "0")))))
 
       (testing "contains both versions in reverse transaction order"
         (with-db [db node]
@@ -13885,7 +13899,7 @@
         (with-db [db node @(d/transact node [[:put {:fhir/type :fhir/Patient :id "0"
                                                     :active #fhir/boolean true}]])]
           (testing "has one history entry"
-            (is (= 1 (d/total-num-of-instance-changes (d/since db since) "Patient" "0"))))
+            (is (= 1 (total-num-of-instance-changes (d/since db since) "Patient" "0"))))
 
           (testing "contains the patient"
             (given (pull-instance-history (d/since db since) "Patient" "0")
@@ -13902,7 +13916,7 @@
 
           (testing "the original database"
             (testing "has still only one history entry"
-              (is (= 1 (d/total-num-of-instance-changes db "Patient" "0"))))
+              (is (= 1 (total-num-of-instance-changes db "Patient" "0"))))
 
             (testing "contains still the original patient"
               (given (pull-instance-history db "Patient" "0")
@@ -13920,7 +13934,7 @@
       (testing "the original database"
         (testing "has still only one history entry"
           (with-db [db node]
-            (is (= 1 (d/total-num-of-instance-changes db "Patient" "a")))))
+            (is (= 1 (total-num-of-instance-changes db "Patient" "a")))))
 
         (testing "contains still the original patient"
           (with-db [db node]
@@ -14015,7 +14029,7 @@
     (with-system [{:blaze.db/keys [node]} config]
       (with-db [db node]
         (is (coll/empty? (d/type-history db "Patient")))
-        (is (zero? (d/total-num-of-type-changes db "Patient"))))))
+        (is (zero? (total-num-of-type-changes db "Patient"))))))
 
   (testing "a node with one patient"
     (with-system-data [{:blaze.db/keys [node]} config]
@@ -14023,7 +14037,7 @@
 
       (testing "has one history entry"
         (with-db [db node]
-          (is (= 1 (d/total-num-of-type-changes db "Patient")))))
+          (is (= 1 (total-num-of-type-changes db "Patient")))))
 
       (testing "contains that patient"
         (with-db [db node]
@@ -14036,7 +14050,7 @@
       (testing "has an empty observation history"
         (with-db [db node]
           (is (coll/empty? (d/type-history db "Observation")))
-          (is (zero? (d/total-num-of-type-changes db "Observation")))))))
+          (is (zero? (total-num-of-type-changes db "Observation")))))))
 
   (testing "a node with one deleted patient"
     (with-system-data [{:blaze.db/keys [node]} config]
@@ -14045,7 +14059,7 @@
 
       (testing "has two history entries"
         (with-db [db node]
-          (is (= 2 (d/total-num-of-type-changes db "Patient")))))
+          (is (= 2 (total-num-of-type-changes db "Patient")))))
 
       (with-db [db node]
         (let [patients (pull-type-history db "Patient")]
@@ -14072,7 +14086,7 @@
 
       (testing "has two history entries"
         (with-db [db node]
-          (is (= 2 (d/total-num-of-type-changes db "Patient")))))
+          (is (= 2 (total-num-of-type-changes db "Patient")))))
 
       (testing "contains both patients in reverse transaction order"
         (with-db [db node]
@@ -14098,7 +14112,7 @@
 
       (testing "has two history entries"
         (with-db [db node]
-          (is (= 2 (d/total-num-of-type-changes db "Patient")))))
+          (is (= 2 (total-num-of-type-changes db "Patient")))))
 
       (testing "contains both patients in the order of their ids"
         (with-db [db node]
@@ -14122,9 +14136,8 @@
       (let [since (bt/instant system-clock)
             _ (Thread/sleep 200)]
         (with-db [db node @(d/transact node [[:put {:fhir/type :fhir/Patient :id "1"}]])]
-          (testing "the total number of changes is not supported"
-            (given (d/total-num-of-type-changes (d/since db since) "Patient")
-              ::anom/category := ::anom/unsupported))
+          (testing "the total number of changes is missing"
+            (is (nil? (total-num-of-type-changes (d/since db since) "Patient"))))
 
           (testing "contains the patient"
             (given (pull-type-history (d/since db since) "Patient")
@@ -14141,7 +14154,7 @@
 
           (testing "the original database"
             (testing "has still only one history entry"
-              (is (= 1 (d/total-num-of-type-changes db "Patient"))))
+              (is (= 1 (total-num-of-type-changes db "Patient"))))
 
             (testing "contains still the original patient"
               (given (pull-type-history db "Patient")
@@ -14160,7 +14173,7 @@
 
           (testing "the original database"
             (testing "has still only one history entry"
-              (is (= 1 (d/total-num-of-type-changes db "Patient"))))
+              (is (= 1 (total-num-of-type-changes db "Patient"))))
 
             (testing "contains still the first patient"
               (given (pull-type-history db "Patient")
@@ -14176,7 +14189,7 @@
     (with-system [{:blaze.db/keys [node]} config]
       (with-db [db node]
         (is (coll/empty? (d/system-history db)))
-        (is (zero? (d/total-num-of-system-changes db))))))
+        (is (zero? (total-num-of-system-changes db))))))
 
   (testing "a node with one patient"
     (with-system-data [{:blaze.db/keys [node]} config]
@@ -14184,7 +14197,7 @@
 
       (testing "has one history entry"
         (with-db [db node]
-          (is (= 1 (d/total-num-of-system-changes db)))))
+          (is (= 1 (total-num-of-system-changes db)))))
 
       (testing "contains that patient"
         (with-db [db node]
@@ -14201,7 +14214,7 @@
 
       (testing "has two history entries"
         (with-db [db node]
-          (is (= 2 (d/total-num-of-system-changes db)))))
+          (is (= 2 (total-num-of-system-changes db)))))
 
       (with-db [db node]
         (let [patients (pull-system-history db)]
@@ -14228,7 +14241,7 @@
 
       (testing "has two history entries"
         (with-db [db node]
-          (is (= 2 (d/total-num-of-system-changes db)))))
+          (is (= 2 (total-num-of-system-changes db)))))
 
       (testing "contains both resources in reverse transaction order"
         (with-db [db node]
@@ -14250,7 +14263,7 @@
 
       (testing "has two history entries"
         (with-db [db node]
-          (is (= 2 (d/total-num-of-system-changes db)))))
+          (is (= 2 (total-num-of-system-changes db)))))
 
       (testing "contains both resources in the order of their type hashes"
         (with-db [db node]
@@ -14272,7 +14285,7 @@
 
       (testing "has two history entries"
         (with-db [db node]
-          (is (= 2 (d/total-num-of-system-changes db)))))
+          (is (= 2 (total-num-of-system-changes db)))))
 
       (testing "contains both patients"
         (with-db [db node]
@@ -14296,9 +14309,8 @@
       (let [since (bt/instant system-clock)
             _ (Thread/sleep 200)]
         (with-db [db node @(d/transact node [[:put {:fhir/type :fhir/Patient :id "1"}]])]
-          (testing "the total number of changes is not supported"
-            (given (d/total-num-of-system-changes (d/since db since))
-              ::anom/category := ::anom/unsupported))
+          (testing "the total number of changes is missing"
+            (is (nil? (total-num-of-system-changes (d/since db since)))))
 
           (testing "contains the patient"
             (given (pull-system-history (d/since db since))
@@ -14315,7 +14327,7 @@
 
           (testing "the original database"
             (testing "has still only one history entry"
-              (is (= 1 (d/total-num-of-system-changes db))))
+              (is (= 1 (total-num-of-system-changes db))))
 
             (testing "contains still the original patient"
               (given (pull-system-history db)
@@ -14334,7 +14346,7 @@
 
           (testing "the original database"
             (testing "has still only one history entry"
-              (is (= 1 (d/total-num-of-system-changes db))))
+              (is (= 1 (total-num-of-system-changes db))))
 
             (testing "contains still the first patient"
               (given (pull-system-history db)
@@ -14342,6 +14354,248 @@
                 [0 :fhir/type] := :fhir/Patient
                 [0 :id] := "0"
                 [0 :meta :versionId] := #fhir/id "1"))))))))
+
+(defn- settable-clock
+  "Returns a clock that always shows the instant in the atom `instant`."
+  [instant]
+  (proxy [Clock] []
+    (instant [] @instant)))
+
+(deftest history-stats-test
+  (testing "a new node has no changes"
+    (with-system [{:blaze.db/keys [node]} config]
+      (with-db [db node]
+        (given (d/instance-history-stats db "Patient" "0")
+          :num-changes := 0
+          :last-change-t := nil)
+        (given (d/type-history-stats db "Patient")
+          :num-changes := 0
+          :last-change-t := nil)
+        (given (d/system-history-stats db)
+          :num-changes := 0
+          :last-change-t := nil))))
+
+  (testing "the last change is the one of the newest version"
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [[[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean false}]]
+       [[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean true}]]]
+
+      (with-db [db node]
+        (given (d/instance-history-stats db "Patient" "0")
+          :num-changes := 2
+          :last-change-t := 2)
+        (given (d/type-history-stats db "Patient")
+          :num-changes := 2
+          :last-change-t := 2)
+        (given (d/system-history-stats db)
+          :num-changes := 2
+          :last-change-t := 2))
+
+      (testing "changes of other resources"
+        (with-db [db node @(d/transact node [[:put {:fhir/type :fhir/Patient :id "1"}]])]
+          (testing "don't change the instance history"
+            (given (d/instance-history-stats db "Patient" "0")
+              :num-changes := 2
+              :last-change-t := 2))
+
+          (testing "change the type history"
+            (given (d/type-history-stats db "Patient")
+              :num-changes := 3
+              :last-change-t := 3))))
+
+      (testing "changes of other types"
+        (with-db [db node @(d/transact node [[:put {:fhir/type :fhir/Medication :id "0"}]])]
+          (testing "don't change the type history"
+            (given (d/type-history-stats db "Patient")
+              :num-changes := 3
+              :last-change-t := 3))
+
+          (testing "change the system history"
+            (given (d/system-history-stats db)
+              :num-changes := 4
+              :last-change-t := 4))))))
+
+  (testing "a deletion is a change"
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [[[:put {:fhir/type :fhir/Patient :id "0"}]]
+       [[:delete "Patient" "0"]]]
+
+      (with-db [db node]
+        (given (d/instance-history-stats db "Patient" "0")
+          :num-changes := 2
+          :last-change-t := 2)
+        (given (d/type-history-stats db "Patient")
+          :num-changes := 2
+          :last-change-t := 2)
+        (given (d/system-history-stats db)
+          :num-changes := 2
+          :last-change-t := 2))))
+
+  (testing "deleting the history is a change"
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [[[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean false}]]
+       [[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean true}]]]
+
+      (with-db [db-before node]
+        (with-db [db node @(d/transact node [[:delete-history "Patient" "0"]])]
+          (given (d/instance-history-stats db "Patient" "0")
+            :num-changes := 1
+            :last-change-t := 3)
+          (given (d/type-history-stats db "Patient")
+            :num-changes := 1
+            :last-change-t := 3)
+          (given (d/system-history-stats db)
+            :num-changes := 1
+            :last-change-t := 3))
+
+        (testing "but not in the database before"
+          (given (d/instance-history-stats db-before "Patient" "0")
+            :num-changes := 2
+            :last-change-t := 2)
+          (given (d/type-history-stats db-before "Patient")
+            :num-changes := 2
+            :last-change-t := 2)
+          (given (d/system-history-stats db-before)
+            :num-changes := 2
+            :last-change-t := 2))
+
+        (testing "but not if there are no old versions left"
+          (with-db [db node @(d/transact node [[:delete-history "Patient" "0"]])]
+            (is (= 4 (d/t db)))
+            (given (d/instance-history-stats db "Patient" "0")
+              :num-changes := 1
+              :last-change-t := 3)
+            (given (d/type-history-stats db "Patient")
+              :num-changes := 1
+              :last-change-t := 3)
+            (given (d/system-history-stats db)
+              :num-changes := 1
+              :last-change-t := 3)))
+
+        (testing "a new version is the last change again"
+          (with-db [db node @(d/transact node [[:put {:fhir/type :fhir/Patient :id "0"}]])]
+            (given (d/instance-history-stats db "Patient" "0")
+              :num-changes := 2
+              :last-change-t := 5)
+            (given (d/type-history-stats db "Patient")
+              :num-changes := 2
+              :last-change-t := 5)
+            (given (d/system-history-stats db)
+              :num-changes := 2
+              :last-change-t := 5))))))
+
+  (testing "deleting a single version is a change"
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [[[:put {:fhir/type :fhir/Patient :id "0"}]]
+       [[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean false}]]
+       [[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean true}]]
+       [[:delete-history-version "Patient" "0" 2]]
+       [[:delete-history-version "Patient" "0" 1]]]
+
+      (with-db [db node 4]
+        (given (d/instance-history-stats db "Patient" "0")
+          :num-changes := 2
+          :last-change-t := 4))
+
+      (with-db [db node]
+        (given (d/instance-history-stats db "Patient" "0")
+          :num-changes := 1
+          :last-change-t := 5)
+        (given (d/type-history-stats db "Patient")
+          :num-changes := 1
+          :last-change-t := 5)
+        (given (d/system-history-stats db)
+          :num-changes := 1
+          :last-change-t := 5))))
+
+  (testing "a failed transaction isn't a change"
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
+
+      (given-failed-future (d/transact node [[:create {:fhir/type :fhir/Patient :id "0"}]])
+        ::anom/category := ::anom/conflict)
+
+      (with-db [db node]
+        (given (d/instance-history-stats db "Patient" "0")
+          :num-changes := 1
+          :last-change-t := 1)
+        (given (d/type-history-stats db "Patient")
+          :num-changes := 1
+          :last-change-t := 1)
+        (given (d/system-history-stats db)
+          :num-changes := 1
+          :last-change-t := 1))))
+
+  (testing "doesn't spill over into other IDs with the same prefix"
+    (with-system-data [{:blaze.db/keys [node]} config]
+      [[[:put {:fhir/type :fhir/Patient :id "a"}]]
+       [[:put {:fhir/type :fhir/Patient :id "aa"}]]]
+
+      (with-db [db node]
+        (given (d/instance-history-stats db "Patient" "a")
+          :num-changes := 1
+          :last-change-t := 1))))
+
+  (testing "using since"
+    (with-system-data [{:blaze.db/keys [node]} since-step-clock-config]
+      [[[:put {:fhir/type :fhir/Patient :id "0"}]]
+       [[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean false}]]
+       [[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean true}]]]
+
+      (testing "deleting a version before since doesn't change the instance history"
+        (with-db [db node @(d/transact node [[:delete-history-version "Patient" "0" 1]])]
+          (let [db (d/since db plus-1)]
+            (given (d/instance-history-stats db "Patient" "0")
+              :num-changes := 2
+              :last-change-t := 3)
+
+            (testing "the number of changes isn't available for types and the system"
+              (given (d/type-history-stats db "Patient")
+                :num-changes := nil
+                :last-change-t := 4)
+              (given (d/system-history-stats db)
+                :num-changes := nil
+                :last-change-t := 4)))))
+
+      (testing "deleting a version after since changes the instance history"
+        (with-db [db node @(d/transact node [[:delete-history-version "Patient" "0" 2]])]
+          (given (d/instance-history-stats (d/since db plus-1) "Patient" "0")
+            :num-changes := 1
+            :last-change-t := 5)))))
+
+  (testing "the clock is set back"
+    (let [instant (atom plus-1)]
+      (with-system-data [{:blaze.db/keys [node]}
+                         (assoc-in config [::tx-log/local :clock] (settable-clock instant))]
+        [[[:put {:fhir/type :fhir/Patient :id "0"}]]]
+
+        (reset! instant plus-4)
+        (with-db [db node @(d/transact node [[:put {:fhir/type :fhir/Patient :id "1"}]])]
+          (let [db (d/since db plus-2)]
+            (is (= 1 (count (vec (d/type-history db "Patient")))))
+            (is (= 1 (count (vec (d/system-history db)))))
+            (given (d/type-history-stats db "Patient")
+              :last-change-t := 2)
+            (given (d/system-history-stats db)
+              :last-change-t := 2)))
+
+        (reset! instant plus-2)
+        ;; there are no old versions, so this transaction itself changes nothing
+        (with-db [db node @(d/transact node [[:delete-history "Patient" "0"]])]
+          (let [db (d/since db plus-2)]
+            (testing "the history since an instant loses a version"
+              (is (= 0 (count (vec (d/type-history db "Patient")))))
+              (is (= 0 (count (vec (d/system-history db))))))
+
+            (testing "which is a change"
+              (given (d/type-history-stats db "Patient")
+                :last-change-t := 3)
+              (given (d/system-history-stats db)
+                :last-change-t := 3))
+
+            (testing "a type without any changes still has no last change"
+              (given (d/type-history-stats db "Medication")
+                :last-change-t := nil))))))))
 
 (deftest changes-test
   (testing "a node with one patient"

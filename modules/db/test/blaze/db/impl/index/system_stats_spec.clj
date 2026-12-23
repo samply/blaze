@@ -10,6 +10,10 @@
   :args (s/cat :snapshot :blaze.db.kv/snapshot :t :blaze.db/t)
   :ret (s/nilable :blaze.db.index/stats))
 
+(s/fdef system-stats/last-change-t
+  :args (s/cat :snapshot :blaze.db.kv/snapshot :t :blaze.db/t)
+  :ret (s/nilable :blaze.db/t))
+
 (s/fdef system-stats/index-entry
   :args (s/cat :t :blaze.db/t :value :blaze.db.index/stats)
   :ret :blaze.db.kv/put-entry)
