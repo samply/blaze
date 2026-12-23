@@ -77,6 +77,10 @@
   :args (s/cat :tx :blaze.db/tx)
   :ret string?)
 
+(s/fdef fhir-util/if-none-match->tags
+  :args (s/cat :value (s/nilable string?))
+  :ret (s/coll-of string? :kind set?))
+
 (s/fdef fhir-util/resource-handle
   :args (s/cat :db :blaze.db/db :type :fhir.resource/type :id :blaze.resource/id)
   :ret ac/completable-future?)

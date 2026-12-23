@@ -39,6 +39,14 @@
                :start-t :blaze.db/t)
   :ret (cs/coll-of :blaze.db/resource-handle))
 
+(s/fdef rao/instance-history-stats
+  :args (s/cat :snapshot :blaze.db.kv/snapshot
+               :t :blaze.db/t
+               :since-t :blaze.db/t
+               :tid :blaze.db/tid
+               :id :blaze.resource/id)
+  :ret :blaze.db/history-stats)
+
 (s/fdef rao/uncached-resource-handle
   :args (s/cat :db :blaze.db.impl/db
                :tid :blaze.db/tid

@@ -70,6 +70,8 @@ This index is used to access the version of a resource at a particular point in 
 
 Index entries with a `purged-at` logical timestamp at or before the current `t` of a database are not considered part of that database.
 
+The last change of the history of a resource is the greater one of the `t` of its newest version and the greatest `purged-at` at or before the `t` of the database. The `ETag` of the [instance history](../api/interaction/history-instance.md#conditional-read) is derived from it. If entries with a `purged-at` are ever physically removed from the index, the one with the greatest `purged-at` of each resource has to be kept. Otherwise the `ETag` would go back to its value before the deletion, and clients would be told that their copy of the complete history is still up to date.
+
 ##### Example
 
 The following `ResourceAsOf` index:
@@ -168,7 +170,7 @@ The `TByInstant` index is the reverse of `TxSuccess`, mapping a real-world `java
 
 #### TypeStats
 
-The `TypeStats` index keeps track of the total number of resources and the number of changes for each resource type at a given `t`. This is used to efficiently populate the total count in type-level search and history queries.
+The `TypeStats` index keeps track of the total number of resources and the number of changes for each resource type at a given `t`. This is used to efficiently populate the total count in type-level search and history queries. Only transactions that add or remove versions of resources of a type write an entry for it. So the `t` of the newest entry is the last change of the [type history](../api/interaction/history-type.md#conditional-read), from which its `ETag` is derived.
 
 #### SystemStats
 

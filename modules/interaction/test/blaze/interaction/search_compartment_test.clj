@@ -22,6 +22,7 @@
    [blaze.module-spec]
    [blaze.module.test-util :refer [given-failed-system]]
    [blaze.page-id-cipher.spec]
+   [blaze.page-id-cipher.test-util]
    [blaze.page-store-spec]
    [blaze.page-store.local]
    [blaze.page-store.spec]

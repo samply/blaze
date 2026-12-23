@@ -3,7 +3,6 @@
 
   https://www.hl7.org/fhir/http.html#history"
   (:require
-   [blaze.async.comp :as ac]
    [blaze.db.api :as d]
    [blaze.db.spec]
    [blaze.interaction.history.util :as history-util]
@@ -12,12 +11,9 @@
    [blaze.module :as m]
    [blaze.page-id-cipher.spec]
    [blaze.spec]
-   [blaze.util :refer [conj-vec]]
    [clojure.spec.alpha :as s]
-   [cognitect.anomalies :as anom]
    [integrant.core :as ig]
    [reitit.core :as reitit]
-   [ring.util.response :as ring]
    [taoensso.timbre :as log]))
 
 (defn- next-link
@@ -27,27 +23,6 @@
                                   (:id resource-handle))
        (link "next")))
 
-(defn- build-response
-  [{:blaze/keys [db] :as context} {:keys [page-size] :as params} total handles]
-  (let [{:keys [handles next-handle]} (history-util/build-page page-size handles)
-        next-link (partial next-link context params)]
-    (-> (d/pull-many db handles (history-util/pull-opts params))
-        (ac/exceptionally
-         #(assoc %
-                 ::anom/category ::anom/fault
-                 :fhir/issue "incomplete"))
-        (ac/then-apply
-         (fn [paged-versions]
-           (ring/response
-            (cond->
-             (assoc
-              (history-util/build-bundle context total params)
-              :entry
-              (mapv (partial history-util/build-entry context) paged-versions))
-
-              next-handle
-              (update :link conj-vec (next-link next-handle)))))))))
-
 (defmethod m/pre-init-spec :blaze.interaction.history/type [_]
   (s/keys :req [::search-util/link]
           :req-un [:blaze/clock :blaze/rng-fn :blaze/page-id-cipher]))
@@ -56,18 +31,20 @@
   (log/info "Init FHIR history type interaction handler")
   (fn [{:blaze/keys [base-url db paging-params]
         ::reitit/keys [router]
-        :keys [params]
+        :keys [headers params]
         {{:fhir.resource/keys [type]} :data} ::reitit/match}]
     (let [{:keys [page-t page-id since] :as params}
           (history-util/decode-params params paging-params)
           page-id (when page-t page-id)
           db (cond-> db since (d/since since))
-          total (when-not since (d/total-num-of-type-changes db type))
+          stats (d/type-history-stats db type)
           version-handles (d/type-history db type page-t page-id)
           context (assoc context
+                         :headers headers
                          :blaze/base-url base-url
                          :blaze/db db
                          ::reitit/router router
                          ::reitit/match (reitit/match-by-name router (keyword type "history"))
                          :page-match #(reitit/match-by-name router (keyword type "history-page") {:page-id %}))]
-      (build-response context params total version-handles))))
+      (history-util/build-response context params stats version-handles
+                                   (partial next-link context params)))))

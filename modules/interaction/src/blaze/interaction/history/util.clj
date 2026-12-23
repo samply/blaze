@@ -1,6 +1,7 @@
 (ns blaze.interaction.history.util
   (:refer-clojure :exclude [str])
   (:require
+   [blaze.async.comp :as ac :refer [do-sync]]
    [blaze.db.api :as d]
    [blaze.fhir.canonical :as canonical]
    [blaze.fhir.spec.type :as type]
@@ -9,8 +10,11 @@
    [blaze.interaction.search.util :as search-util]
    [blaze.middleware.fhir.page-id :as page-id]
    [blaze.module :as m]
-   [blaze.util :as u :refer [str]]
-   [reitit.core :as reitit]))
+   [blaze.page-id-cipher :as page-id-cipher]
+   [blaze.util :as u :refer [conj-vec str]]
+   [cognitect.anomalies :as anom]
+   [reitit.core :as reitit]
+   [ring.util.response :as ring]))
 
 (set! *warn-on-reflection* true)
 
@@ -142,13 +146,97 @@
     :link [(self-link context params)]}
     total (assoc :total (total-value total))))
 
-(defn build-page [page-size handles]
+(defn- build-page [page-size handles]
   (let [handles (into [] (take (inc page-size)) handles)]
     (if (< page-size (count handles))
       {:handles (pop handles)
        :next-handle (peek handles)}
       {:handles handles})))
 
-(defn pull-opts [{:keys [summary page-t]}]
+(defn- pull-opts [{:keys [summary page-t]}]
   (cond-> {:variant summary}
     page-t (assoc :skip-cache-insertion? true)))
+
+(defn last-change
+  "Returns the last change of a history at `t` consisting of:
+   * :tx - the transaction
+   * :tag - the opaque tag of the ETag of the history
+
+  Besides `t`, the tag contains the ID of the key `page-id-cipher` currently
+  encrypts paging links with. So a client can't be told that its copy of a page
+  is still up to date after the next link it contains is about to expire."
+  [db page-id-cipher t]
+  {:tx (d/tx db t)
+   :tag (str t "-" (page-id-cipher/primary-key-id page-id-cipher))})
+
+(defn add-validators
+  "Adds the Last-Modified and ETag headers of the `last-change` of a history to
+  `response`."
+  {:arglists '([response last-change])}
+  [response {:keys [tx tag]}]
+  (-> response
+      (ring/header "Last-Modified" (fhir-util/last-modified tx))
+      (ring/header "ETag" (str "W/\"" tag "\""))))
+
+(defn- not-modified?
+  "Returns true if the If-None-Match header of `headers` contains the ETag of
+  `last-change`."
+  {:arglists '([headers last-change])}
+  [{:strs [if-none-match]} {:keys [tag]}]
+  (contains? (fhir-util/if-none-match->tags if-none-match) tag))
+
+(defn- add-cache-headers
+  "Adds the headers which allow caches to store `response` but force them to
+  revalidate it on each use.
+
+  The `last-change` of the history is optional."
+  [response last-change]
+  (cond-> (ring/header response "Cache-Control" "no-cache")
+    last-change (add-validators last-change)))
+
+(defn- build-bundle-response
+  {:arglists '([context params total page next-link])}
+  [{:blaze/keys [db] :as context} params total {:keys [handles next-handle]}
+   next-link]
+  (-> (d/pull-many db handles (pull-opts params))
+      (ac/exceptionally
+       #(assoc %
+               ::anom/category ::anom/fault
+               :fhir/issue "incomplete"))
+      (ac/then-apply
+       (fn [paged-versions]
+         (ring/response
+          (cond->
+           (assoc
+            (build-bundle context total params)
+            :entry
+            (mapv (partial build-entry context) paged-versions))
+
+            next-handle
+            (update :link conj-vec (next-link next-handle))))))))
+
+(defn build-response
+  "Returns a CompletableFuture that will complete with the response containing
+  the page of the history starting with `handles`.
+
+  The `stats` are the history stats of the database. The function `next-link`
+  returns the next link of a page from the first resource handle of the next
+  page.
+
+  Responds with 304 Not Modified if the If-None-Match header of the :headers in
+  `context` contains the ETag of the last change of the history.
+
+  Determines the ETag before it creates the next link. So if the key used for
+  paging links is rotated in between, the link is newer than its ETag tells and
+  not older."
+  {:arglists '([context params stats handles next-link])}
+  [{:blaze/keys [db] :keys [headers page-id-cipher] :as context}
+   {:keys [page-size] :as params} {:keys [num-changes last-change-t]} handles
+   next-link]
+  (let [last-change (some->> last-change-t (last-change db page-id-cipher))]
+    (if (and last-change (not-modified? headers last-change))
+      (ac/completed-future (add-cache-headers (ring/status 304) last-change))
+      (do-sync [response (build-bundle-response context params num-changes
+                                                (build-page page-size handles)
+                                                next-link)]
+        (add-cache-headers response last-change)))))

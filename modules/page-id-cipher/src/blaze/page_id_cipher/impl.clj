@@ -31,6 +31,12 @@
 (defn size [handle]
   (.size ^KeysetHandle handle))
 
+(defn primary-key-id
+  "Returns the ID of the key of the key set `handle` that is used for
+  encryption."
+  [handle]
+  (.getId (.getPrimary ^KeysetHandle handle)))
+
 (defn- last-entry [handle]
   (.getAt ^KeysetHandle handle (unchecked-dec-int (size handle))))
 

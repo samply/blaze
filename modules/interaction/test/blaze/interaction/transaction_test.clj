@@ -34,6 +34,7 @@
    [blaze.middleware.fhir.db-spec]
    [blaze.module-spec]
    [blaze.module.test-util :refer [given-failed-system]]
+   [blaze.page-id-cipher.test-util]
    [blaze.page-store-spec]
    [blaze.page-store.local]
    [blaze.test-util :as tu]
@@ -189,7 +190,8 @@
     :node (ig/ref :blaze.db/node)}
 
    :blaze.interaction/delete-history
-   {:node (ig/ref :blaze.db/node)}
+   {:node (ig/ref :blaze.db/node)
+    :page-id-cipher (ig/ref :blaze.test/page-id-cipher)}
 
    :blaze.interaction/delete-history-version
    {:node (ig/ref :blaze.db/node)}
@@ -1523,7 +1525,7 @@
               :status := #fhir/string "204"))
 
           (testing "only the current version remains"
-            (is (= 1 @(d/with-sync-db node #(ac/completed-future (d/total-num-of-instance-changes % "Patient" "0")))))))))))
+            (is (= 1 @(d/with-sync-db node #(ac/completed-future (:num-changes (d/instance-history-stats % "Patient" "0"))))))))))))
 
 (defn- instance-versions
   "Returns the version ids of the resource with `type` and `id` in the current
@@ -1744,7 +1746,7 @@
               :status := #fhir/string "204"))
 
           (testing "only the current version remains"
-            (is (= 1 @(d/with-sync-db node #(ac/completed-future (d/total-num-of-instance-changes % "Patient" "0")))))))))
+            (is (= 1 @(d/with-sync-db node #(ac/completed-future (:num-changes (d/instance-history-stats % "Patient" "0"))))))))))
 
     (testing "returns an error entry on deleting the current version"
       (with-handler [handler]
@@ -1802,6 +1804,40 @@
                 :type := #fhir/code "history"
                 :total := #fhir/unsignedInt 0
                 :entry :? empty?))))))))
+
+(deftest handler-conditional-history-test
+  (doseq [type ["transaction" "batch"]]
+    (testing (format "On %s bundle" type)
+      (testing "returns not modified on a matching ETag"
+        (with-handler [handler]
+          [[[:put {:fhir/type :fhir/Patient :id "0"}]]
+           [[:put {:fhir/type :fhir/Patient :id "0" :active #fhir/boolean true}]]]
+
+          (let [{:keys [status]
+                 {[{:keys [resource response]}] :entry} :body}
+                @(handler
+                  {:body
+                   {:fhir/type :fhir/Bundle
+                    :type (type/code type)
+                    :entry
+                    [{:fhir/type :fhir.Bundle/entry
+                      :request
+                      {:fhir/type :fhir.Bundle.entry/request
+                       :method #fhir/code "GET"
+                       :url #fhir/uri "Patient/0/_history"
+                       :ifNoneMatch #fhir/string "W/\"2-0\""}}]}})]
+
+            (testing "response status"
+              (is (= 200 status)))
+
+            (testing "entry response"
+              (given response
+                :status := #fhir/string "304"
+                :etag := #fhir/string "W/\"2-0\""
+                :lastModified := #fhir/instant #system/date-time "1970-01-01T00:00:00Z"))
+
+            (testing "there is no entry resource"
+              (is (nil? resource)))))))))
 
 (deftest handler-transaction-missing-request-test
   (with-handler [handler]

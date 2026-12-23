@@ -93,6 +93,11 @@
       (prop/for-all [n (gen/choose 3 10000)]
         (= 3 (impl/size (rotate-keys-n n)))))))
 
+(deftest primary-key-id-test
+  (testing "each key stays primary for two rotations"
+    (is (= [0 0 1 1 2 2 3 3]
+           (mapv #(impl/primary-key-id (rotate-keys-n %)) (range 8))))))
+
 (defn- b64-encode [bytes]
   (.encodeToString (Base64/getEncoder) bytes))
 

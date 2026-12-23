@@ -84,7 +84,6 @@
     blaze.middleware.fhir.db db
     blaze.middleware.fhir.output fhir-output
     blaze.module.test-util mtu
-    blaze.rest-api.header header
     blaze.scheduler sched
     blaze.terminology-service ts
     blaze.test-util tu

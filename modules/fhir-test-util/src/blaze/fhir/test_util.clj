@@ -7,15 +7,12 @@
    [integrant.core :as ig]
    [java-time.api :as time])
   (:import
-   [com.google.crypto.tink Aead DeterministicAead KeysetHandle RegistryConfiguration]
-   [com.google.crypto.tink.daead DeterministicAeadConfig PredefinedDeterministicAeadParameters]
    [java.time Instant InstantSource ZoneOffset]
    [java.util Random]
    [java.util.concurrent ConcurrentLinkedQueue Executor Executors TimeUnit]
    [java.util.concurrent.atomic AtomicReference]))
 
 (set! *warn-on-reflection* true)
-(DeterministicAeadConfig/register)
 
 (defmethod ig/init-key :blaze.test/fixed-clock
   [_ _]
@@ -94,19 +91,6 @@
 
 (defn link-url [body link-relation]
   (->> body :link (filter (comp #{link-relation} :value :relation)) first :url :value))
-
-(defmethod ig/init-key :blaze.test/page-id-cipher
-  [_ _]
-  (let [^DeterministicAead aead
-        (-> (KeysetHandle/generateNew PredefinedDeterministicAeadParameters/AES256_SIV)
-            (.getPrimitive (RegistryConfiguration/get) DeterministicAead))]
-    ;; this wraps a DeterministicAead into a normal Aead
-    ;; should be only done in tests
-    (reify Aead
-      (encrypt [_ plaintext associatedData]
-        (.encryptDeterministically aead plaintext associatedData))
-      (decrypt [_ ciphertext associatedData]
-        (.decryptDeterministically aead ciphertext associatedData)))))
 
 (defmethod ig/init-key :blaze.test/json-parser
   [_ {:keys [parsing-context]}]

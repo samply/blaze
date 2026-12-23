@@ -1,0 +1,3 @@
+{:deps
+ {blaze/page-id-cipher
+  {:local/root "../page-id-cipher"}}}

@@ -33,6 +33,7 @@ Rigorous adherence to these patterns is required:
 * **Java Interop:**
   * Avoid reflection.
   * **Mandatory:** Add `(set! *warn-on-reflection* true)` to any namespace performing Java interop.
+  * Never use `java.util.Date`. Use the classes of `java.time` instead, like `Instant`. This also rules out library functions that take or return a `java.util.Date`, like `ring.util.time/format-date`.
 * **Null Checks in Java:** Guard every argument of a public constructor or method of a Java class that must not be `null` with `requireNonNull`, statically imported from `java.util.Objects` (e.g. `this.snapshot = requireNonNull(snapshot);`). So a `null` fails at the call passing it, not later where it is used, possibly on another thread. Arguments of non-public constructors and methods don't need a guard, because their callers are in the same package.
 * **Async Composition:**
   * Prefer the `blaze.async.comp/do-sync` macro over `blaze.async.comp/then-apply` where feasible, also for a single step. Binding the result to a name reads better than an anonymous function like `#(into [] (take 2) %)`. If the `then-apply` is followed by other steps like `blaze.async.comp/exceptionally`, put the `do-sync` form first in the threading macro.
@@ -68,6 +69,7 @@ Rigorous adherence to these patterns is required:
 
 ## Integration Test Scripts
 
+* **Cover the documented API:** Every behaviour a client can observe needs an integration test against a running server, in addition to the unit tests. If a change adds or alters statements under `docs/api/`, go through them one by one and make sure that a script in `.github/scripts` tests each of them. Extend the existing script of the interaction or operation, or add a new one, and call new scripts in the `integration-test` job of `.github/workflows/build.yml`. Use the helper functions in `.github/scripts/util.sh`. Run the scripts against a locally started server before finishing, because they also reveal documented behaviour that doesn't exist. Name the statements that can't be tested this way, like those depending on elapsed time.
 * **Downloading search results:** In integration test scripts (`.github/scripts`, `.github/integration-test-*`), use `blazectl download` to fetch all resources matching a FHIR search — blazectl performs paging. Do **not** use `curl` with a large `_count` value, which silently truncates the result at one page.
 
 ## Monitoring
@@ -77,7 +79,7 @@ Rigorous adherence to these patterns is required:
 ## Documentation
 
 * **Environment Variables:** Every new environment variable introduced via `#blaze/cfg` in `resources/blaze.edn` must be documented in `docs/deployment/environment-variables.md`, following the existing format (heading, description, default value, since badge).
-* **API Behaviour:** Before finishing, state whether the change alters what a client can observe on an existing interaction or operation (accepted header, parameter, status code, response media type). If it does, update the corresponding page under `docs/api/`, including the sibling pages sharing that behaviour, and badge new sections with the version of the issue's GitHub milestone (`gh issue view <issue-number> --json milestone`). If it's unclear whether a behaviour change is user-facing, ask rather than guess.
+* **API Behaviour:** Before finishing, state whether the change alters what a client can observe on an existing interaction or operation (accepted header, parameter, status code, response media type). If it does, update the corresponding page under `docs/api/`, including the sibling pages sharing that behaviour, and badge new sections with the version of the issue's GitHub milestone (`gh issue view <issue-number> --json milestone`). If it's unclear whether a behaviour change is user-facing, ask rather than guess. Each documented behaviour also needs an integration test (see [Integration Test Scripts](#integration-test-scripts)).
 
 ## Design Documents
 

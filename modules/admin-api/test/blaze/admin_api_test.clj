@@ -32,6 +32,7 @@
    [blaze.middleware.fhir.output-spec]
    [blaze.middleware.fhir.resource-spec]
    [blaze.module.test-util :refer [given-failed-system with-system]]
+   [blaze.page-id-cipher.test-util]
    [blaze.page-store-spec]
    [blaze.page-store.local]
    [blaze.terminology-service :as-alias ts]
@@ -1322,7 +1323,7 @@
         (is (= 200 status))
 
         (given headers
-          "Last-Modified" := "Thu, 1 Jan 1970 00:00:00 GMT"
+          "Last-Modified" := "Thu, 01 Jan 1970 00:00:00 GMT"
           "ETag" := "W/\"1\"")
 
         (given body
@@ -1348,7 +1349,7 @@
         (is (= 200 status))
 
         (given headers
-          "Last-Modified" := "Thu, 1 Jan 1970 00:00:00 GMT"
+          "Last-Modified" := "Thu, 01 Jan 1970 00:00:00 GMT"
           "ETag" := "W/\"1\"")
 
         (given body
@@ -1374,7 +1375,7 @@
         (is (= 200 status))
 
         (given headers
-          "Last-Modified" := "Thu, 1 Jan 1970 00:00:00 GMT"
+          "Last-Modified" := "Thu, 01 Jan 1970 00:00:00 GMT"
           "ETag" := "W/\"1\"")
 
         (given body

@@ -40,6 +40,16 @@
   (i/seek-value snapshot :system-stats-index decode-value! 0
                 (bs/from-byte-array (encode-key t))))
 
+(defn- decode-t! [buf]
+  (codec/descending-long (bb/get-long! buf)))
+
+(defn last-change-t
+  "Returns the t of the last transaction, according to `t`, that changed any
+  resources or their history, if there is any."
+  [snapshot t]
+  (i/seek-key snapshot :system-stats-index decode-t! 0
+              (bs/from-byte-array (encode-key t))))
+
 (defn- encode-value [{:keys [total num-changes]}]
   (-> (bsb/allocate value-size)
       (bsb/put-long! total)

@@ -541,13 +541,18 @@
   [db type id t]
   (p/-historic-resource-handle db (codec/tid type) id t))
 
-(defn total-num-of-instance-changes
-  "Returns the total number of changes (versions) of the resource with the given
-  `type` and `id` starting as-of `db`.
+(defn instance-history-stats
+  "Returns the stats of the history of the resource with the given `type` and
+  `id` as-of `db`.
 
-  Only changes after the `since-t` of `db` are counted."
+  The stats are a map of:
+   * :num-changes - the number of changes (versions)
+   * :last-change-t - the `t` of the last transaction that added a version to
+     the history or deleted one from it, missing if there was none
+
+  Only versions created after the `since-t` of `db` are considered."
   [db type id]
-  (p/-total-num-of-instance-changes db (codec/tid type) id))
+  (p/-instance-history-stats db (codec/tid type) id))
 
 ;; ---- Type-Level History Functions ------------------------------------------
 
@@ -567,14 +572,21 @@
   ([db type start-t start-id]
    (p/-type-history db (codec/tid type) start-t start-id)))
 
-(defn total-num-of-type-changes
-  "Returns the total number of changes (versions) of resources with the given
-  `type` starting as-of `db`.
+(defn type-history-stats
+  "Returns the stats of the history of resources with the given `type` as-of
+  `db`.
 
-  Returns an unsupported anomaly on a since-db, because purges of versions
-  created before its `since-t` make an exact number unavailable."
+  The stats are a map of:
+   * :num-changes - the number of changes (versions), missing on a since-db,
+     because purges of versions created before its `since-t` make an exact number
+     unavailable
+   * :last-change-t - the `t` of the last transaction that added a version to
+     the history or deleted one from it, missing if there was none
+
+  On a since-db, the :last-change-t is the greater one of its `since-t` and the
+  :last-change-t of the complete history."
   [db type]
-  (p/-total-num-of-type-changes db (codec/tid type)))
+  (p/-type-history-stats db (codec/tid type)))
 
 ;; ---- System-Level History Functions ----------------------------------------
 
@@ -596,14 +608,12 @@
   ([db start-t start-type start-id]
    (p/-system-history db start-t (some-> start-type codec/tid) start-id)))
 
-(defn total-num-of-system-changes
-  "Returns the total number of changes (versions) of resources starting as-of
-  `db`.
+(defn system-history-stats
+  "Returns the stats of the history of all resources as-of `db`.
 
-  Returns an unsupported anomaly on a since-db, because purges of versions
-  created before its `since-t` make an exact number unavailable."
+  The stats are the same as those of `type-history-stats`."
   [db]
-  (p/-total-num-of-system-changes db))
+  (p/-system-history-stats db))
 
 (defn changes
   "Returns a reducible collection of all resource handles changed at the `t` of

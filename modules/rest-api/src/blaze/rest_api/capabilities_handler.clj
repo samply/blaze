@@ -12,7 +12,6 @@
    [blaze.handler.fhir.util :as fhir-util]
    [blaze.module :as m]
    [blaze.rest-api :as-alias rest-api]
-   [blaze.rest-api.header :as header]
    [blaze.rest-api.spec]
    [blaze.rest-api.util :as u]
    [blaze.spec]
@@ -367,7 +366,7 @@
 
 (defn response [{:strs [if-none-match]} capabilities]
   (let [tag (tag capabilities)]
-    (-> (if ((header/if-none-match->tags if-none-match) tag)
+    (-> (if ((fhir-util/if-none-match->tags if-none-match) tag)
           (ring/status 304)
           (ring/response capabilities))
         (ring/header "ETag" (format "W/\"%s\"" tag)))))

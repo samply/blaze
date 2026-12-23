@@ -18,6 +18,7 @@
    [blaze.module.test-util :refer [given-failed-system]]
    [blaze.operation.patient.everything]
    [blaze.page-id-cipher.spec]
+   [blaze.page-id-cipher.test-util]
    [blaze.spec]
    [blaze.test-util :as tu]
    [blaze.time :as bt]

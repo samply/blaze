@@ -26,3 +26,9 @@
 
 (s/def ::util/params
   (s/keys :req-un [::page-size ::since ::summary ::page-t ::page-type ::page-id]))
+
+(s/def ::util/tag
+  string?)
+
+(s/def ::util/last-change
+  (s/keys :req-un [:blaze.db/tx ::util/tag]))

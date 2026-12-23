@@ -21,6 +21,7 @@
    [blaze.operation.graph.cache-spec]
    [blaze.operation.graph.compiler-spec]
    [blaze.page-id-cipher.spec]
+   [blaze.page-id-cipher.test-util]
    [blaze.test-util :as tu]
    [clojure.spec.alpha :as s]
    [clojure.spec.test.alpha :as st]

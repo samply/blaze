@@ -16,6 +16,7 @@ set -euo pipefail
 #  * expects a versioned read of the deleted version to return 404
 #  * expects the type history doesn't contain the deleted version
 #  * expects the system history doesn't contain the deleted version
+#  * expects the ETags of the instance, type and system history to change
 #  * expects deleting the deleted version again to return 204
 #  * expects deleting a valid version id that isn't a version number to return 204
 #  * expects deleting an invalid version id to return 400
@@ -105,8 +106,17 @@ v1="$(echo "$history" | jq -r '.entry[2].resource.meta.versionId')"
 # expect deleting the current version to fail
 test "delete current version status code" "$(delete_history_version "$patient_id" "$v3")" "409"
 
+instance_etag="$(fetch_etag "$base/Patient/$patient_id/_history")"
+type_etag="$(fetch_etag "$base/Patient/_history")"
+system_etag="$(fetch_etag "$base/_history")"
+
 # delete the second version of the patient
 test "delete second version status code" "$(delete_history_version "$patient_id" "$v2")" "204"
+
+# expect the deletion to change all histories
+test "instance history status code with the old ETag" "$(conditional_read_status "$base/Patient/$patient_id/_history" "$instance_etag")" "200"
+test "type history status code with the old ETag" "$(conditional_read_status "$base/Patient/_history" "$type_etag")" "200"
+test "system history status code with the old ETag" "$(conditional_read_status "$base/_history" "$system_etag")" "200"
 
 # expect the history to contain only the first and the current version
 history="$(fetch_instance_history "$base" Patient "$patient_id")"

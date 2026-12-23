@@ -1,5 +1,7 @@
 (ns blaze.interaction.history.util-spec
   (:require
+   [blaze.async.comp :as ac]
+   [blaze.coll.spec :as cs]
    [blaze.db.api-spec]
    [blaze.handler.fhir.util-spec]
    [blaze.http.spec]
@@ -7,6 +9,7 @@
    [blaze.interaction.history.util.spec]
    [blaze.interaction.search.util :as-alias search-util]
    [blaze.module-spec]
+   [blaze.page-id-cipher-spec]
    [blaze.spec]
    [blaze.util-spec]
    [clojure.spec.alpha :as s]
@@ -41,3 +44,23 @@
          :total (s/nilable nat-int?)
          :params ::util/params)
   :ret :fhir/Bundle)
+
+(s/fdef util/last-change
+  :args (s/cat :db :blaze.db/db :page-id-cipher :blaze/page-id-cipher
+               :t :blaze.db/t)
+  :ret ::util/last-change)
+
+(s/fdef util/add-validators
+  :args (s/cat :response map? :last-change ::util/last-change)
+  :ret map?)
+
+(s/fdef util/build-response
+  :args (s/cat
+         :context (s/keys :req [::search-util/link :blaze/base-url :blaze/db
+                                ::reitit/match ::reitit/router]
+                          :req-un [:blaze/page-id-cipher])
+         :params ::util/params
+         :stats :blaze.db/history-stats
+         :handles (cs/coll-of :blaze.db/resource-handle)
+         :next-link fn?)
+  :ret ac/completable-future?)

@@ -231,7 +231,7 @@
                    (get headers "Location"))))
 
           (testing "Transaction time in Last-Modified header"
-            (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+            (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
           (testing "Version in ETag header"
             ;; 1 is the T of the transaction of the resource creation
@@ -289,7 +289,7 @@
             (is (= "return=minimal" (get headers "Preference-Applied"))))
 
           (testing "Transaction time in Last-Modified header"
-            (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+            (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
           (testing "Version in ETag header"
             ;; 1 is the T of the transaction of the resource creation
@@ -312,7 +312,7 @@
                    (get headers "Location"))))
 
           (testing "Transaction time in Last-Modified header"
-            (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+            (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
           (testing "Version in ETag header"
             ;; 1 is the T of the transaction of the resource creation
@@ -339,7 +339,7 @@
                    (get headers "Location"))))
 
           (testing "Transaction time in Last-Modified header"
-            (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+            (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
           (testing "Version in ETag header"
             ;; 1 is the T of the transaction of the resource creation
@@ -532,7 +532,7 @@
                  (get headers "Location"))))
 
         (testing "Transaction time in Last-Modified header"
-          (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+          (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
         (testing "Version in ETag header"
           ;; 1 is the T of the transaction of the resource creation
@@ -569,7 +569,7 @@
                  (get headers "Location"))))
 
         (testing "Transaction time in Last-Modified header"
-          (is (= "Thu, 1 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
+          (is (= "Thu, 01 Jan 1970 00:00:00 GMT" (get headers "Last-Modified"))))
 
         (testing "Version in ETag header"
           ;; 1 is the T of the transaction of the resource creation

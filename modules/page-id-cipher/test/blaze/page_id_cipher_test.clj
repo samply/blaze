@@ -240,6 +240,20 @@
         [1 :primary] := false
         [1 :status] := :key.status/enabled))))
 
+(deftest primary-key-id-test
+  (with-system [{:blaze/keys [page-id-cipher]
+                 :blaze.test/keys [manual-scheduler]} config]
+    (testing "the first key"
+      (is (= 0 (page-id-cipher/primary-key-id page-id-cipher))))
+
+    (testing "stays primary after the first rotation"
+      (is (not= ::timeout (rotate-keys! page-id-cipher manual-scheduler)))
+      (is (= 0 (page-id-cipher/primary-key-id page-id-cipher))))
+
+    (testing "is replaced on the second rotation"
+      (is (not= ::timeout (rotate-keys! page-id-cipher manual-scheduler)))
+      (is (= 1 (page-id-cipher/primary-key-id page-id-cipher))))))
+
 (defn- encrypt
   ([cipher plaintext]
    (encrypt cipher plaintext "associated-data"))

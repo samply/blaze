@@ -23,6 +23,13 @@
 (s/def :blaze.db/num-changes
   nat-int?)
 
+(s/def :blaze.db.history-stats/last-change-t
+  :blaze.db/t)
+
+(s/def :blaze.db/history-stats
+  (s/keys :opt-un [:blaze.db/num-changes
+                   :blaze.db.history-stats/last-change-t]))
+
 (s/def :blaze.db/db
   #(satisfies? p/Db %))
 
