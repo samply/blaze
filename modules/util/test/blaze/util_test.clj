@@ -17,7 +17,13 @@
 (test/use-fixtures :each tu/fixture)
 
 (deftest duration-s-test
-  (is (pos? (u/duration-s (System/nanoTime)))))
+  (testing "is a decimal with nanosecond precision"
+    (let [duration (u/duration-s (System/nanoTime))]
+      (is (decimal? duration))
+      (is (= 9 (.scale ^BigDecimal duration)))))
+
+  (testing "is in seconds"
+    (is (<= 1.5M (u/duration-s (- (System/nanoTime) 1500000000)) 60M))))
 
 (deftest to-seq-test
   (testing "nil"

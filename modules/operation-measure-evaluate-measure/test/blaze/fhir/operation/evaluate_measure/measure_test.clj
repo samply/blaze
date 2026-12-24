@@ -13,6 +13,7 @@
    [blaze.fhir.operation.evaluate-measure.measure.population-spec]
    [blaze.fhir.operation.evaluate-measure.measure.stratifier-spec]
    [blaze.fhir.operation.evaluate-measure.measure.util-spec]
+   [blaze.fhir.operation.evaluate-measure.test-util :as em-tu]
    [blaze.fhir.parsing-context]
    [blaze.fhir.spec :as fhir-spec]
    [blaze.fhir.spec.type :as type]
@@ -866,6 +867,141 @@
     (conj [:put {:fhir/type :fhir/MedicationStatement :id (str id)
                  :medication #fhir/Reference{:reference #fhir/string "Medication/0"}
                  :subject (type/reference {:reference (type/string (str "Patient/" id))})}])))
+
+(defn- slow-type-query
+  "Returns a variant of the `type-query` function that takes at least `millis`
+  longer."
+  [type-query millis]
+  (fn [db type clauses]
+    (Thread/sleep (long millis))
+    (type-query db type clauses)))
+
+(defn- eval-duration [measure-report]
+  (-> measure-report :extension first :value :value :value))
+
+(deftest evaluate-measure-eval-duration-test
+  (testing "the eval duration includes the preparation, starting with resolving the library"
+    (with-system-data
+      [{:blaze.db/keys [node] :blaze.test/keys [fixed-clock fixed-rng-fn executor]
+        ::ts/keys [local] :blaze/keys [value-set-expander]} config]
+      [[[:put {:fhir/type :fhir/Patient :id "0"}]
+        [:put {:fhir/type :fhir/Library :id "0" :url #fhir/uri "0"
+               :content [(library-content (library true))]}]]]
+
+      (with-db [db node]
+        (let [context {:clock fixed-clock :rng-fn fixed-rng-fn :db db
+                       :executor executor :terminology-service local :value-set-expander value-set-expander
+                       :blaze/base-url "" ::reitit/router router}
+              measure (initial-population-measure "0")
+              params {:period [#system/date "2000" #system/date "2020"]
+                      :report-type "population"}]
+
+          (with-redefs [d/type-query (slow-type-query d/type-query 100)]
+            (is (<= 0.1 (eval-duration (:resource @(measure/evaluate-measure context measure params)))))))))))
+
+(def ^:private measure-ops
+  ["resolve-library" "translate" "compile" "eval-unfiltered" "resolve-refs"
+   "optimize" "attach-cache" "evaluate"])
+
+(defn- duration-counts []
+  (into {} (map (juxt identity em-tu/duration-count)) measure-ops))
+
+(defn- duration-count-increments
+  "Returns the increments of the duration counts of all ops since the
+  `previous` counts."
+  [previous]
+  (merge-with - (duration-counts) previous))
+
+(deftest evaluate-measure-duration-seconds-test
+  (testing "the duration of every phase is observed"
+    (with-system-data
+      [{:blaze.db/keys [node] ::expr/keys [cache]
+        :blaze.test/keys [fixed-clock fixed-rng-fn executor]
+        ::ts/keys [local] :blaze/keys [value-set-expander]} config]
+      [[[:put {:fhir/type :fhir/Patient :id "0"}]
+        [:put {:fhir/type :fhir/Library :id "0" :url #fhir/uri "0"
+               :content [(library-content (library true))]}]]]
+
+      (with-db [db node]
+        (let [context {:clock fixed-clock :rng-fn fixed-rng-fn :db db
+                       :executor executor :terminology-service local :value-set-expander value-set-expander
+                       :blaze/base-url "" ::reitit/router router}
+              measure (initial-population-measure "0")
+              params {:period [#system/date "2000" #system/date "2020"]
+                      :report-type "population"}]
+
+          (testing "with cache"
+            (let [counts (duration-counts)]
+              @(measure/evaluate-measure (assoc context ::expr/cache cache) measure params)
+
+              (given (duration-count-increments counts)
+                "resolve-library" := 1
+                "translate" := 1
+                "compile" := 1
+                "eval-unfiltered" := 1
+                "resolve-refs" := 1
+                "optimize" := 1
+                "attach-cache" := 1
+                "evaluate" := 1)))
+
+          (testing "without cache"
+            (let [counts (duration-counts)]
+              @(measure/evaluate-measure context measure params)
+
+              (given (duration-count-increments counts)
+                "optimize" := 1
+                "attach-cache" := 0
+                "evaluate" := 1)))
+
+          (testing "also if the library isn't found"
+            (let [measure (initial-population-measure "unknown-104512")
+                  counts (duration-counts)]
+              (given-failed-future (measure/evaluate-measure context measure params)
+                ::anom/category := ::anom/incorrect
+                ::anom/message := "The Library resource with canonical URI `unknown-104512` was not found.")
+
+              (given (duration-count-increments counts)
+                "resolve-library" := 1
+                "translate" := 0
+                "evaluate" := 0)))
+
+          (testing "also if the evaluation is cancelled"
+            (let [context (assoc context :blaze/cancelled? (constantly (ba/interrupted "msg-104738")))
+                  counts (duration-counts)]
+              (given-failed-future (measure/evaluate-measure context measure params)
+                ::anom/category := ::anom/interrupted
+                ::anom/message := "msg-104738")
+
+              (given (duration-count-increments counts)
+                "resolve-library" := 1
+                "optimize" := 1
+                "evaluate" := 1)))))))
+
+  (testing "the duration of a failing phase is observed but not that of the following phases"
+    (with-system-data
+      [{:blaze.db/keys [node] :blaze.test/keys [fixed-clock fixed-rng-fn executor]
+        ::ts/keys [local] :blaze/keys [value-set-expander]} config]
+      [[[:put {:fhir/type :fhir/Library :id "0" :url #fhir/uri "0"
+               :content [(library-content "library Test
+                                           define Error: (")]}]]]
+
+      (with-db [db node]
+        (let [context {:clock fixed-clock :rng-fn fixed-rng-fn :db db
+                       :executor executor :terminology-service local :value-set-expander value-set-expander
+                       :blaze/base-url "" ::reitit/router router}
+              measure (initial-population-measure "0")
+              params {:period [#system/date "2000" #system/date "2020"]
+                      :report-type "population"}
+              counts (duration-counts)]
+
+          (given-failed-future (measure/evaluate-measure context measure params)
+            ::anom/message := "Syntax error at <EOF>")
+
+          (given (duration-count-increments counts)
+            "resolve-library" := 1
+            "translate" := 1
+            "compile" := 0
+            "evaluate" := 0))))))
 
 (deftest evaluate-measure-cache-test
   (testing "Condition"

@@ -12,7 +12,7 @@
    [blaze.executors :as ex]
    [blaze.fhir.operation.evaluate-measure :as evaluate-measure]
    [blaze.fhir.operation.evaluate-measure.measure-spec]
-   [blaze.fhir.operation.evaluate-measure.test-util :refer [wrap-error]]
+   [blaze.fhir.operation.evaluate-measure.test-util :as em-tu :refer [wrap-error]]
    [blaze.fhir.spec.type :as type]
    [blaze.fhir.test-util]
    [blaze.fhir.util :as fu]
@@ -255,14 +255,9 @@
                   {::evaluate-measure/executor {:num-threads 4}}]
       (is (ex/executor? executor)))))
 
-(deftest compile-duration-seconds-collector-init-test
-  (with-system [{collector ::evaluate-measure/compile-duration-seconds}
-                {::evaluate-measure/compile-duration-seconds nil}]
-    (is (s/valid? :blaze.metrics/collector collector))))
-
-(deftest evaluate-duration-seconds-collector-init-test
-  (with-system [{collector ::evaluate-measure/evaluate-duration-seconds}
-                {::evaluate-measure/evaluate-duration-seconds nil}]
+(deftest duration-seconds-collector-init-test
+  (with-system [{collector ::evaluate-measure/duration-seconds}
+                {::evaluate-measure/duration-seconds nil}]
     (is (s/valid? :blaze.metrics/collector collector))))
 
 (defn- wrap-defaults [handler]
@@ -493,6 +488,40 @@
             [:issue 0 :code] := #fhir/code "incomplete"
             [:issue 0 :diagnostics] := #fhir/string "The resource content of `Measure/0` with hash `D0CCBAF739DAC930C5A0844A48CDE18F0004D4549CEF7E1FF0DEB9A0611D9451` was not found."))))))
 
+(deftest persist-duration-seconds-test
+  (with-handler [handler]
+    [[[:put {:fhir/type :fhir/Measure :id "0"
+             :url #fhir/uri "url-181501"
+             :library [#fhir/canonical "library-url-094115"]}]
+      [:put {:fhir/type :fhir/Library :id "0"
+             :url #fhir/uri "library-url-094115"
+             :content [cql-attachment]}]]]
+
+    (testing "the duration of persisting the report is observed"
+      (let [count (em-tu/duration-count "persist")
+            {:keys [status]}
+            @(handler
+              {:request-method :post
+               :path-params {:id "0"}
+               :body
+               (fu/parameters
+                "periodStart" #fhir/date #system/date "2014"
+                "periodEnd" #fhir/date #system/date "2015")})]
+
+        (is (= 201 status))
+        (is (= 1 (- (em-tu/duration-count "persist") count)))))
+
+    (testing "nothing is persisted for an inline population report"
+      (let [count (em-tu/duration-count "persist")
+            {:keys [status]}
+            @(handler
+              {:request-method :get
+               :path-params {:id "0"}
+               :params {"periodStart" "2014" "periodEnd" "2015"}})]
+
+        (is (= 200 status))
+        (is (= count (em-tu/duration-count "persist")))))))
+
 (defmacro with-no-persistence-handler [[handler-binding node-binding] & more]
   (let [[txs body] (api-stub/extract-txs-body more)]
     `(with-system-data [{~node-binding :blaze.db/node
@@ -590,7 +619,8 @@
                :url #fhir/uri "library-url-094115"
                :content [cql-attachment]}]]]
 
-      (let [{:keys [status headers body]}
+      (let [count (em-tu/duration-count "persist")
+            {:keys [status headers body]}
             @(handler
               {:request-method :post
                :path-params {:id "0"}
@@ -625,7 +655,10 @@
                 :fhir/type := :fhir/List
                 [:entry 0 :item :reference] := #fhir/string "Patient/0"
                 [:entry 1 :item :reference] := #fhir/string "Patient/1"
-                [:entry 2 :item :reference] := #fhir/string "Patient/2")))))))
+                [:entry 2 :item :reference] := #fhir/string "Patient/2"))))
+
+        (testing "the duration of persisting the List is observed"
+          (is (= 1 (- (em-tu/duration-count "persist") count)))))))
 
   (testing "GET request returns the report inline (unchanged)"
     (with-no-persistence-handler [handler node]

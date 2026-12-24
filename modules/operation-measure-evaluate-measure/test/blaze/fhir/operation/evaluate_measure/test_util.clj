@@ -4,7 +4,9 @@
    [blaze.db.api :as d]
    [blaze.elm.resource :as cr]
    [blaze.elm.resource-spec]
-   [blaze.handler.util :as handler-util]))
+   [blaze.fhir.operation.evaluate-measure.measure :as measure]
+   [blaze.handler.util :as handler-util]
+   [prometheus.alpha :as prom]))
 
 (defn wrap-error [handler]
   (fn [request]
@@ -19,3 +21,9 @@
 
 (defn resource [db type id]
   (cr/mk-resource db (d/resource-handle db type id)))
+
+(defn duration-count
+  "Returns the number of observed durations of the phase `op` of
+  $evaluate-measure."
+  [op]
+  (long (peek (:histogram/buckets (prom/get measure/duration-seconds op)))))

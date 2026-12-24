@@ -5,7 +5,7 @@
 
 (s/fdef u/duration-s
   :args (s/cat :start int?)
-  :ret double?)
+  :ret decimal?)
 
 (s/fdef u/to-seq
   :args (s/cat :x any?)

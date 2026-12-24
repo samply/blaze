@@ -90,7 +90,7 @@
                         (mapcat node-metric-selectors (:rows source))))))
 
   (testing "panel count"
-    (is (= 119 (count (source-panels source))))))
+    (is (= 117 (count (source-panels source))))))
 
 (deftest indexer-utilization-panel-test
   (testing "the indexer utilization is shown as two series"
@@ -171,13 +171,13 @@
         (is (every? #(= "row" (get % "type")) (get dashboard "panels"))))
 
       (testing "has all panels nested in the row panels"
-        (is (= 119 (count (panels dashboard)))))
+        (is (= 117 (count (panels dashboard)))))
 
       (testing "every panel is a timeseries panel"
         (is (every? #(= "timeseries" (get % "type")) (panels dashboard))))
 
       (testing "all ids are distinct"
-        (is (= 137 (count (distinct (map #(get % "id")
+        (is (= 135 (count (distinct (map #(get % "id")
                                          (concat (get dashboard "panels")
                                                  (panels dashboard))))))))
 

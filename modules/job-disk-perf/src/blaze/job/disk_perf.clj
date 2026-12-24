@@ -307,9 +307,6 @@
      "rating" (value "rating")
      "processing-duration" (value "processing-duration"))))
 
-(defn- job-duration [start]
-  (BigDecimal/valueOf (- (System/nanoTime) (long start)) 9))
-
 (defn- cancellation-requested? [job]
   (= "requested" (job-util/cancelled-sub-status job)))
 
@@ -340,7 +337,7 @@
       (ba/conflict (not-running-msg job)))))
 
 (defn- complete! [{:keys [admin-node]} id result start]
-  (let [duration (job-duration start)]
+  (let [duration (u/duration-s start)]
     (job-util/update-job-with-retry
      admin-node 5 id
      (update-if

@@ -417,21 +417,18 @@
 
   {:title "Evaluate Measure"
    :panels
-   [{:title "Evaluation Durations 0.5 Quantile"
+   [{:title "Phase Durations $quantile Quantile"
+     :description "Durations of the individual phases of $evaluate-measure: resolve-library, translate (CQL to ELM), compile, eval-unfiltered, resolve-refs, optimize and attach-cache prepare the evaluation on a single thread, evaluate evaluates the groups one after another, each over all subjects in parallel, and persist stores the MeasureReport. Expect evaluate to dominate on large datasets, the preparation phases to take milliseconds up to a few seconds and attach-cache to be absent without the CQL expression cache."
      :unit "s"
+     :width 24
+     :min nil
+     :fill-opacity 0
+     :show-points "auto"
+     :tooltip-mode "single"
+     :repeat "quantile"
      :queries
-     [{:expr "histogram_quantile(0.5, sum(rate(fhir_evaluate_measure_evaluate_duration_seconds_bucket{job=~\"$job\",instance=~\"$instance\"}[$__rate_interval])) by (subject_type, le))"
-       :legend "{{subject_type}}"}]}
-    {:title "Evaluation Durations 0.9 Quantile"
-     :unit "s"
-     :queries
-     [{:expr "histogram_quantile(0.9, sum(rate(fhir_evaluate_measure_evaluate_duration_seconds_bucket{job=~\"$job\",instance=~\"$instance\"}[$__rate_interval])) by (subject_type, le))"
-       :legend "{{subject_type}}"}]}
-    {:title "Evaluation Durations 0.99 Quantile"
-     :unit "s"
-     :queries
-     [{:expr "histogram_quantile(0.99, sum(rate(fhir_evaluate_measure_evaluate_duration_seconds_bucket{job=~\"$job\",instance=~\"$instance\"}[$__rate_interval])) by (subject_type, le))"
-       :legend "{{subject_type}}"}]}
+     [{:expr "histogram_quantile(${quantile:raw}, sum by (le, op) (rate(fhir_evaluate_measure_duration_seconds_bucket{job=~\"$job\",instance=~\"$instance\"}[$__rate_interval])))"
+       :legend "{{op}}"}]}
     {:title "Estimated Number of Bloom Filters"
      :description "Estimated number of CQL expressions covered by a Bloom filter."
      :unit "short"

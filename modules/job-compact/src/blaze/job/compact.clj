@@ -11,7 +11,7 @@
    [blaze.job.compact.spec]
    [blaze.job.util :as job-util]
    [blaze.module :as m]
-   [blaze.util :refer [str]]
+   [blaze.util :as u :refer [str]]
    [clojure.spec.alpha :as s]
    [integrant.core :as ig]
    [taoensso.timbre :as log]))
@@ -86,7 +86,7 @@
       (ba/incorrect "Missing `column-family` parameter.")))
 
 (defn- assoc-duration [start result]
-  (assoc result :duration (BigDecimal/valueOf (- (System/nanoTime) start) 9)))
+  (assoc result :duration (u/duration-s start)))
 
 (defn- time-future [future]
   (ac/then-apply future (partial assoc-duration (System/nanoTime))))

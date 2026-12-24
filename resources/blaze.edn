@@ -248,8 +248,7 @@
   ;; FHIR Operation Evaluate Measure
   ;;
   ;; Special operation which enables Blaze to evaluate Measure resources,
-  ;; producing MeasureReports. The metrics compile-duration-seconds and
-  ;; evaluate-duration-seconds are exported.
+  ;; producing MeasureReports. The metric duration-seconds is exported.
   ;;
   :blaze.fhir.operation.evaluate-measure/handler
   {:node #blaze/ref :blaze.db.main/node
@@ -268,8 +267,7 @@
   :blaze.fhir.operation.evaluate-measure/executor
   {:num-threads #blaze/cfg ["FHIR_OPERATION_EVALUATE_MEASURE_THREADS" nat-int? :available-processors]}
 
-  :blaze.fhir.operation.evaluate-measure/compile-duration-seconds {}
-  :blaze.fhir.operation.evaluate-measure/evaluate-duration-seconds {}
+  :blaze.fhir.operation.evaluate-measure/duration-seconds {}
 
   :blaze.terminology-service/not-available {}
 

@@ -6,7 +6,8 @@
    [blaze.fhir.canonical :as canonical]
    [blaze.fhir.spec.references :as fsr]
    [blaze.fhir.spec.type :as type]
-   [blaze.job.util :as job-util]))
+   [blaze.job.util :as job-util]
+   [blaze.util :as u]))
 
 (set! *warn-on-reflection* true)
 
@@ -20,7 +21,7 @@
 
 (defn processing-duration [start]
   (type/quantity
-   {:value (type/decimal (BigDecimal/valueOf (- (System/nanoTime) start) 9))
+   {:value (type/decimal (u/duration-s start))
     :unit #fhir/string "s"
     :system #fhir/uri-interned "http://unitsofmeasure.org"
     :code #fhir/code "s"}))

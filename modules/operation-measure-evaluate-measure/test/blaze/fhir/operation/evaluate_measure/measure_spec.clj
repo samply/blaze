@@ -42,6 +42,10 @@
    [::measure/subject-ref
     ::measure/parameters]))
 
+(s/fdef measure/observe-future
+  :args (s/cat :op string? :f ifn? :args (s/* any?))
+  :ret ac/completable-future?)
+
 (s/fdef measure/evaluate-measure
   :args (s/cat :context ::context :measure :fhir/Resource :params ::params)
   :ret ac/completable-future?)
