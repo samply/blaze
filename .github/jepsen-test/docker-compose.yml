@@ -1,0 +1,29 @@
+services:
+  # Jepsen accesses Blaze directly, without an ingress, so that as many requests
+  # as possible overlap inside Blaze.
+  blaze:
+    image: "blaze:latest"
+    read_only: true
+    tmpfs:
+    - "/tmp:exec"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx2g"
+      # needed to check the settings
+      ENABLE_ADMIN_API: "true"
+      ENABLE_INTERACTION_DELETE_HISTORY: "true"
+      # has no value, so that Blaze uses its default if the variable isn't set
+      DB_RESOURCE_HANDLE_CACHE_SIZE_RATIO:
+    ports:
+    - "8080:8080"
+    volumes:
+    - "blaze-data:/app/data"
+    healthcheck:
+      test: [ "CMD", "wget", "--spider", "http://localhost:8080/health" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+
+volumes:
+  blaze-data:

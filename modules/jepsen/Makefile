@@ -23,11 +23,12 @@ deps-tree:
 deps-list:
 	clojure -X:deps list
 
+# keeps nearly all threads waiting for a response
 register-test-fast: prep
-	clojure -M:register test --concurrency 16 --time-limit 60 -n localhost:8080 --delta-time 0.01
+	clojure -M:register test --concurrency 32 --time-limit 60 -n localhost:8080 --delta-time 0.0002
 
 register-test-slow: prep
-	clojure -M:register test --concurrency 16 --time-limit 60 -n localhost:8080 --delta-time 0.1
+	clojure -M:register test --concurrency 32 --time-limit 60 -n localhost:8080 --delta-time 0.01
 
 # needs a Blaze with a tiny resource handle cache of about 17 entries, started
 # with -Xmx2g and DB_RESOURCE_HANDLE_CACHE_SIZE_RATIO=0.000002, so that the cache
@@ -35,11 +36,12 @@ register-test-slow: prep
 independent-register-test: prep
 	clojure -M:independent-register test --concurrency 32 --threads-per-key 4 --time-limit 60 -n localhost:8080 --delta-time 0.002
 
+# keeps nearly all threads waiting for a response
 resource-history-test-fast: prep
-	clojure -J-Xmx8g -M:resource-history test --concurrency 16 --time-limit 60 -n localhost:8080 --delta-time 0.04
+	clojure -M:resource-history test --concurrency 32 --time-limit 60 -n localhost:8080 --delta-time 0.0002
 
 resource-history-test-slow: prep
-	clojure -J-Xmx8g -M:resource-history test --concurrency 16 --time-limit 60 -n localhost:8080 --delta-time 0.1
+	clojure -M:resource-history test --concurrency 32 --time-limit 60 -n localhost:8080 --delta-time 0.01
 
 cloc-prod:
 	cloc src

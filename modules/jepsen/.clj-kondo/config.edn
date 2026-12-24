@@ -1,2 +1,3 @@
 {:config-paths
- ["../../../.clj-kondo/root"]}
+ ["../../../.clj-kondo/root"
+  "../../async/resources/clj-kondo.exports/blaze/async"]}
