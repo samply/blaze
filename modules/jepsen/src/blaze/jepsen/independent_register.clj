@@ -9,16 +9,16 @@
   write the same patient, which tests that a reader never inserts an outdated
   resource handle."
   (:require
+   [blaze.jepsen.checker :as checker]
    [blaze.jepsen.register :as register]
    [blaze.jepsen.util :as u]
    [clojure.tools.logging :refer [info]]
-   [jepsen.checker :as checker]
+   [jepsen.checker :refer [compose]]
    [jepsen.cli :as cli]
    [jepsen.client :as client]
    [jepsen.generator :as gen]
    [jepsen.independent :as independent]
-   [jepsen.tests :as tests]
-   [knossos.model :as model]))
+   [jepsen.tests :as tests]))
 
 (defn- patient-id
   "Returns the id of the patient of `key` in the test with `id`."
@@ -38,8 +38,8 @@
     (let [[key value] (:value op)
           id (patient-id (:id test) key)]
       (case (:f op)
-        :read (let [{:keys [type value]} (register/read context id)]
-                (assoc op :type type :value (independent/tuple key value)))
+        :read (-> (merge op {:value nil} (register/read context id))
+                  (update :value (partial independent/tuple key)))
         :write (merge op (register/write! context id value)))))
 
   (teardown! [this _test]
@@ -57,15 +57,15 @@
     :name "independent-register"
     :remote (u/->Remote)
     :client (->Client {})
-    :checker (independent/checker
-              (checker/linearizable
-               {:model (model/register)
-                :algorithm :linear}))
+    :logging u/logging
+    :checker (compose
+              {:version-order (independent/checker (checker/version-order))
+               :operations (checker/operations #{:read :write})})
     :generator (->> (independent/concurrent-generator
                      (:threads-per-key opts)
                      (range)
                      (fn [_]
-                       (->> (gen/mix [register/r register/w])
+                       (->> (register/reads-and-writes 0)
                             (gen/stagger (:delta-time opts))
                             (gen/limit (:ops-per-key opts)))))
                     (gen/nemesis [])

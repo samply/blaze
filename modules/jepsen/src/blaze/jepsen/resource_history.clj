@@ -1,95 +1,48 @@
 (ns blaze.jepsen.resource-history
+  "Writes one patient, reads its history and resets it by deleting the old
+  versions."
+  (:refer-clojure :exclude [read reset!])
   (:require
    [blaze.anomaly :as ba]
-   [blaze.async.comp :as ac]
+   [blaze.async.comp :refer [do-sync]]
    [blaze.fhir-client :as fhir-client]
-   [blaze.fhir.spec.type :as type]
-   [blaze.fhir.structure-definition-repo]
+   [blaze.jepsen.checker :as checker]
+   [blaze.jepsen.register :as register]
    [blaze.jepsen.util :as u]
    [clojure.tools.logging :refer [info]]
-   [integrant.core :as ig]
-   [jepsen.checker :as checker]
    [jepsen.cli :as cli]
    [jepsen.client :as client]
    [jepsen.generator :as gen]
-   [jepsen.tests :as tests]
-   [knossos.model :as model])
-  (:import
-   [knossos.model Model]))
+   [jepsen.random :as rand]
+   [jepsen.tests :as tests]))
 
-(set! *warn-on-reflection* true)
+(defn read
+  "Reads the history of the patient with `id`.
 
-(ig/init-key :blaze.fhir/structure-definition-repo {})
+  Returns the completion of the operation with all :versions, newest first, and
+  their values as :value. Both are empty if there is no patient."
+  [{:keys [base-uri] :as context} id]
+  (u/await-completion
+   context
+   (do-sync [patients (fhir-client/history-instance base-uri "Patient" id context)]
+     {:type :ok :versions (mapv u/version patients)
+      :value (mapv (comp :value :multipleBirth) patients)})
+   (fn [e]
+     (if (ba/not-found? e)
+       {:type :ok :versions [] :value []}
+       ((u/error :fail) e)))))
 
-(defn read-history "Reads all history values." [_ _]
-  {:type :invoke :f :read :value nil})
+(defn reset!
+  "Deletes the old versions of the patient with `id`.
 
-(defn add-history "Adds a random value to the history." [_ _]
-  {:type :invoke :f :add :value (str (random-uuid))})
-
-(defn reset-history "Resets the history to only its first value." [_ _]
-  {:type :invoke :f :reset :value nil})
-
-(defrecord History [values]
-  Model
-  (step [r op]
-    (condp identical? (:f op)
-      :add (History. (cons (:value op) values))
-      :reset (History. (some-> (first values) list))
-      :read (if (or (nil? (:value op))                      ; We don't know what the read was
-                    (= values (:value op)))                 ; Read was a specific value
-              r
-              (model/inconsistent
-               (str (pr-str values) "≠" (pr-str (:value op)))))))
-
-  Object
-  (toString [_] (pr-str values)))
-
-(defn client-read-history [{:keys [base-uri] :as context} id]
-  @(-> (fhir-client/history-instance base-uri "Patient" id context)
-       (ac/then-apply
-        (fn [versions]
-          {:type :ok :value (map (comp :value :value first :identifier) versions)}))
-       (ac/exceptionally
-        (fn [e]
-          {:type (if (ba/not-found? e) :ok :fail) :value nil}))))
-
-(defn client-add-history [{:keys [base-uri] :as context} id value]
-  @(-> (fhir-client/update
-        base-uri
-        {:fhir/type :fhir/Patient :id id
-         :identifier [(type/identifier {:value (type/string value)})]}
-        context)
-       (ac/then-apply (constantly {:type :ok}))
-       (ac/exceptionally (constantly {:type :fail}))))
-
-(defn client-reset-history [{:keys [base-uri] :as context} id]
-  @(-> (fhir-client/delete-history base-uri "Patient" id context)
-       (ac/then-apply (constantly {:type :ok}))
-       (ac/exceptionally (fn [e] (prn e) {:type :fail}))))
-
-(def warm-up-num-ops
-  "Number of add and read operations used to warm up the server and the client."
-  1000)
-
-(def warm-up-reset-interval
-  "Number of add and read operations after which the history of the warm-up
-  patient is reset.
-
-  Bounds the cost of the reads which fetch the whole history and mirrors the
-  workload which resets the history after every cycle of 120 operations."
-  50)
-
-(defn warm-up!
-  "Warms up the server's history code paths and the client JVM by running add,
-  read and reset operations against a throwaway patient."
-  [context]
-  (let [id (str (random-uuid))]
-    (dotimes [i warm-up-num-ops]
-      (client-add-history context id (str (random-uuid)))
-      (client-read-history context id)
-      (when (zero? (mod (inc i) warm-up-reset-interval))
-        (client-reset-history context id)))))
+  Returns the completion of the operation with the `t` of the last change of the
+  history as :version, which is 0 if there is no patient."
+  [{:keys [base-uri] :as context} id]
+  (u/await-completion
+   context
+   (do-sync [etag (fhir-client/delete-history base-uri "Patient" id context)]
+     {:type :ok :version (if etag (u/etag-version etag) 0)})
+   (u/error :info)))
 
 (defrecord Client [context]
   client/Client
@@ -98,19 +51,48 @@
     (update this :context merge (u/client-context node)))
 
   (setup! [this _test]
-    (warm-up! context)
     this)
 
   (invoke! [_ test op]
     (case (:f op)
-      :read (merge op (client-read-history context (:id test)))
-      :add (merge op (client-add-history context (:id test) (:value op)))
-      :reset (merge op (client-reset-history context (:id test)))))
+      :read (merge op (read context (:id test)))
+      :write (merge op (register/write! context (:id test) (:value op)))
+      :reset (merge op (reset! context (:id test)))))
 
   (teardown! [this _test]
     this)
 
   (close! [_ _test]))
+
+(def ^:private reset-probability
+  "The probability that an operation is a reset.
+
+  High enough for resets to overlap with each other, but low enough for reads to
+  see many versions."
+  (/ 1.0 60))
+
+(def ^:private max-reset-interval
+  "The maximum number of reads and writes before the next reset.
+
+  Keeps the history small, because each read fetches all of it, but lets it
+  exceed one page of 50 versions."
+  240)
+
+(defn- reset-interval
+  "Returns a random number of reads and writes before the next reset."
+  []
+  (min max-reset-interval (rand/geometric reset-probability)))
+
+(defn- operations
+  "Returns a generator of reads and writes with resets at random in between,
+  without waiting for operations still running."
+  []
+  (mapcat
+   (fn [n]
+     [(gen/limit (reset-interval)
+                 (register/reads-and-writes (* n max-reset-interval)))
+      (gen/once {:type :invoke :f :reset :value nil})])
+   (range)))
 
 (defn blaze-test
   "Given an options map from the command line runner (e.g. :nodes, :ssh,
@@ -122,13 +104,9 @@
     :name "resource-history"
     :remote (u/->Remote)
     :client (->Client {})
-    :checker (checker/linearizable
-              {:model (->History nil)
-               :algorithm :linear})
-    :generator (->> (gen/mix [read-history add-history])
-                    (gen/limit 120)
-                    (gen/then (gen/once reset-history))
-                    (gen/cycle)
+    :logging u/logging
+    :checker (checker/checker #{:read :write :reset})
+    :generator (->> (operations)
                     (gen/stagger (:delta-time opts))
                     (gen/nemesis [])
                     (gen/time-limit (:time-limit opts)))}

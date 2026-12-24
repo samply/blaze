@@ -3398,10 +3398,42 @@ jobs:
     - name: Load Data
       run: blazectl --no-progress --server http://localhost:8080/fhir upload .github/test-data/bundle-with-references
 
+  jepsen-runner:
+    if: github.event_name != 'push' || github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      runner: ${{ steps.runner.outputs.runner }}
+
+    steps:
+    - name: Check out Git repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        # the first parent of the merge commit of a pull request is its base
+        fetch-depth: 2
+
+    - name: Fetch the Base of the Merge Group
+      if: github.event_name == 'merge_group'
+      continue-on-error: true
+      env:
+        BASE: ${{ github.event.merge_group.base_sha }}
+      run: git fetch --depth 1 origin "$BASE"
+
+    - name: Choose the Runner
+      id: runner
+      env:
+        BASE: ${{ github.event.merge_group.base_sha || 'HEAD^1' }}
+      run: |
+        runner="$(.github/scripts/jepsen-runner.sh "$GITHUB_EVENT_NAME" "$BASE")"
+        echo "runner=$runner" | tee -a "$GITHUB_OUTPUT"
+
   jepsen-test:
     if: github.event_name != 'push' || github.ref_type == 'tag'
-    needs: build
-    runs-on: ubuntu-24.04
+    needs:
+    - build
+    - jepsen-runner
+    runs-on: ${{ needs.jepsen-runner.outputs.runner }}
+    timeout-minutes: 15
 
     steps:
     - name: Setup Java
@@ -3418,15 +3450,17 @@ jobs:
     - name: Check out Git repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+    # Ubicloud runners have their own cache store, which the prep-deps job doesn't
+    # fill, because it runs on a GitHub runner. So this job has to save the caches.
     - name: Cache Local Maven Repo
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ~/.m2/repository
         key: maven-${{ env.CLOJURE_CLI_VERSION }}-${{ hashFiles('**/deps.edn', 'deps_prep.clj') }}
         restore-keys: maven
 
     - name: Cache Clojure GitLibs
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ~/.gitlibs
         key: gitlibs-${{ env.CLOJURE_CLI_VERSION }}-${{ hashFiles('**/deps.edn', 'deps_prep.clj') }}
@@ -3441,9 +3475,6 @@ jobs:
     - name: Copy FHIR 4.0.1 Definition ZIP
       run: cp fhir-definitions-4.0.1.zip modules/fhir-structure/fhir-definitions-4.0.1.zip
 
-    - name: Install xq
-      run: .github/scripts/install-xq.sh
-
     - name: Login to GHCR
       uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
       with:
@@ -3455,36 +3486,48 @@ jobs:
       run: docker pull ghcr.io/${{ github.repository_owner }}/blaze:${{ github.sha }} && docker tag ghcr.io/${{ github.repository_owner }}/blaze:${{ github.sha }} blaze:latest
 
     - name: Run Blaze
-      run: docker run --name blaze -d -e JAVA_TOOL_OPTIONS=-Xmx2g -e ENABLE_INTERACTION_DELETE_HISTORY=true -p 8080:8080 --read-only --tmpfs /tmp:exec -v blaze-data:/app/data blaze:latest
-
-    - name: Wait for Blaze
-      run: .github/scripts/wait-for-url.sh http://localhost:8080/health
+      run: docker compose -f .github/jepsen-test/docker-compose.yml up -d --wait
 
     - name: Docker Logs
-      run: docker logs blaze
-
-    - name: Check Capability Statement
-      run: .github/scripts/check-capability-statement-no-auth.sh
-
-    - name: Check $versions Operation
-      run: .github/scripts/check-versions.sh
+      run: docker compose -f .github/jepsen-test/docker-compose.yml logs -t
 
     - name: Jepsen Register Test
+      timeout-minutes: 4
       run: make -C modules/jepsen register-test-fast
 
     - name: Jepsen Resource History Test
+      timeout-minutes: 4
       run: make -C modules/jepsen resource-history-test-fast
 
-    - name: Run Blaze with a Tiny Resource Handle Cache
-      run: |
-        docker rm -f blaze
-        docker run --name blaze -d -e JAVA_TOOL_OPTIONS=-Xmx2g -e DB_RESOURCE_HANDLE_CACHE_SIZE_RATIO=0.000002 -p 8080:8080 --read-only --tmpfs /tmp:exec -v blaze-data-tiny-cache:/app/data blaze:latest
+    - name: Stop Blaze and Remove its Data
+      run: docker compose -f .github/jepsen-test/docker-compose.yml down -v
 
-    - name: Wait for Blaze with a Tiny Resource Handle Cache
-      run: .github/scripts/wait-for-url.sh http://localhost:8080/health
+    - name: Run Blaze with a Tiny Resource Handle Cache
+      env:
+        DB_RESOURCE_HANDLE_CACHE_SIZE_RATIO: '0.000002'
+      run: docker compose -f .github/jepsen-test/docker-compose.yml up -d --wait
+
+    - name: Check Resource Handle Cache Size Ratio
+      run: .github/scripts/check-numeric-setting.sh DB_RESOURCE_HANDLE_CACHE_SIZE_RATIO 0.000002
 
     - name: Jepsen Independent Register Test
+      timeout-minutes: 4
       run: make -C modules/jepsen independent-register-test
+
+    # The log contains only the first errors, the store the whole history. It has
+    # to be packed, because its directory names contain colons, which aren't
+    # allowed in artifacts. There is no store if no test was started.
+    - name: Pack Jepsen Store
+      if: failure()
+      run: "[ ! -d modules/jepsen/store ] || tar -czf jepsen-store.tar.gz -C modules/jepsen store"
+
+    - name: Upload Jepsen Store
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: jepsen-store
+        path: jepsen-store.tar.gz
+        if-no-files-found: ignore
 
   openid-auth-test:
     if: github.event_name != 'push' || github.ref_type == 'tag'
@@ -3987,6 +4030,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
 
     steps:
     - name: Setup Java
@@ -4026,9 +4070,6 @@ jobs:
     - name: Copy FHIR 4.0.1 Definition ZIP
       run: cp fhir-definitions-4.0.1.zip modules/fhir-structure/fhir-definitions-4.0.1.zip
 
-    - name: Install xq
-      run: .github/scripts/install-xq.sh
-
     - name: Login to GHCR
       uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
       with:
@@ -4040,6 +4081,8 @@ jobs:
       run: docker pull ghcr.io/${{ github.repository_owner }}/blaze:${{ github.sha }} && docker tag ghcr.io/${{ github.repository_owner }}/blaze:${{ github.sha }} blaze:latest
 
     - name: Run Kafka, Cassandra and Blaze
+      env:
+        ENABLE_INTERACTION_DELETE_HISTORY: true
       run: docker compose -f .github/distributed-test/docker-compose.yml up -d --wait
 
     - name: Docker Logs
@@ -4048,17 +4091,28 @@ jobs:
     - name: Docker Stats
       run: docker stats --no-stream
 
-    - name: Check Capability Statement
-      run: .github/scripts/check-capability-statement-no-auth.sh
-
-    - name: Check $versions Operation
-      run: .github/scripts/check-versions.sh
-
     - name: Jepsen Register Test
+      timeout-minutes: 4
       run: make -C modules/jepsen register-test-slow
 
     - name: Jepsen Resource History Test
+      timeout-minutes: 4
       run: make -C modules/jepsen resource-history-test-slow
+
+    # The log contains only the first errors, the store the whole history. It has
+    # to be packed, because its directory names contain colons, which aren't
+    # allowed in artifacts. There is no store if no test was started.
+    - name: Pack Jepsen Store
+      if: failure()
+      run: "[ ! -d modules/jepsen/store ] || tar -czf jepsen-store.tar.gz -C modules/jepsen store"
+
+    - name: Upload Jepsen Store
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: jepsen-distributed-store
+        path: jepsen-store.tar.gz
+        if-no-files-found: ignore
 
     - name: Docker Stats
       run: docker stats --no-stream
@@ -4095,6 +4149,7 @@ jobs:
     - include-without-referential-integrity-test
     - chaining-without-referential-integrity-test
     - bundle-with-references-test
+    - jepsen-runner
     - jepsen-test
     - jepsen-distributed-test
     - openid-auth-test

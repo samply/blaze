@@ -1,0 +1,21 @@
+(ns blaze.jepsen.checker-spec
+  (:require
+   [blaze.jepsen.checker :as checker]
+   [blaze.jepsen.checker.spec]
+   [clojure.spec.alpha :as s]))
+
+(s/fdef checker/version-order
+  :args (s/cat)
+  :ret ::checker/checker)
+
+(s/fdef checker/operations
+  :args (s/cat :kinds ::checker/kinds)
+  :ret ::checker/checker)
+
+(s/fdef checker/failing-writes
+  :args (s/cat)
+  :ret ::checker/checker)
+
+(s/fdef checker/checker
+  :args (s/cat :kinds ::checker/kinds)
+  :ret ::checker/checker)
