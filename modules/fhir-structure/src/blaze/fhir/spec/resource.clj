@@ -76,6 +76,7 @@
    [com.fasterxml.jackson.databind.util TokenBuffer]
    [com.fasterxml.jackson.dataformat.cbor CBORFactory]
    [java.io CharConversionException InputStream OutputStream Reader]
+   [java.time OffsetDateTime]
    [java.util ArrayList HashMap List]))
 
 (set! *warn-on-reflection* true)
@@ -964,6 +965,18 @@
 (def ^:private check-instant
   (pattern-check-string #"([0-9]([0-9]([0-9][1-9]|[1-9]0)|[1-9]00)|[1-9]000)-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])T([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\.[0-9]+)?(Z|(\+|-)((0[0-9]|1[0-3]):[0-5][0-9]|14:00))"))
 
+(defn- parse-instant
+  "Parses `s` into an OffsetDateTime.
+
+  Returns an anomaly if `s` isn't a valid System.DateTime or has no offset. The
+  latter can only happen in internal mode, because `check-instant` is skipped
+  there."
+  [s]
+  (when-ok [date-time (system/parse-date-time s)]
+    (if (instance? OffsetDateTime date-time)
+      date-time
+      (ba/incorrect "The date-time has no offset."))))
+
 (def ^:private check-oid
   (pattern-check-string #"urn:oid:[0-2](\.(0|[1-9][0-9]*))+"))
 
@@ -1100,7 +1113,7 @@
                                          "base64Binary" check-base64)
 
       :primitive/instant
-      (checking-primitive-string-handler def type/instant system/parse-date-time
+      (checking-primitive-string-handler def type/instant parse-instant
                                          "instant" check-instant)
 
       :primitive/date

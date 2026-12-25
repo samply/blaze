@@ -820,6 +820,32 @@
       (given-parse-error (parse-cbor "Quantity" (apply bytes-of (concat [0xbf 0x65 "value"] value [0xff])))
         msg "Quantity.value"))))
 
+(deftest parse-cbor-instant-test
+  (doseq [variant [:complete :summary]
+          :let [parse-patient
+                (fn [meta]
+                  (->> (j/write-value-as-bytes {:meta meta} cbor-object-mapper)
+                       (res/parse-cbor cbor-context "Patient" variant)))]]
+    (testing "date-time with offset"
+      (doseq [value ["2026-01-01T00:00:00Z" "2026-01-01T00:00Z"]]
+        (given (parse-patient {:lastUpdated value})
+          :fhir/type := :fhir/Patient
+          [:meta :lastUpdated] := #fhir/instant #system/date-time "2026-01-01T00:00:00Z")))
+
+    (testing "date-time without offset"
+      (doseq [value ["2026" "2026-01" "2026-01-01" "2026-01-01T00:00:00"]
+              meta [{:lastUpdated value}
+                    (array-map :_lastUpdated {:id "id-145832"}
+                               :lastUpdated value)]]
+        (given-parse-error (parse-patient meta)
+          (format "Error on value `%s`. Expected type is `instant`. The date-time has no offset." value)
+          "Patient.meta.lastUpdated")))
+
+    (testing "no date-time"
+      (given-parse-error (parse-patient {:lastUpdated "foo"})
+        "Error on value `foo`. Expected type is `instant`. Text cannot be parsed to a DateTime"
+        "Patient.meta.lastUpdated"))))
+
 (deftest parse-json-skip-unknown-property-test
   (testing "valid values are skipped"
     (doseq [value ["1" "\"a\"" "null" "[1,{\"a\":[2]}]" "{\"a\":[1,{}]}"]]
