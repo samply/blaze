@@ -18,6 +18,10 @@
     <option name="dirTypeMappings">
       <set>
         <FolderState>
+          <option name="dirUrl" value="file://$PROJECT_DIR$/build" />
+          <option name="type" value="TEST_SOURCE" />
+        </FolderState>
+        <FolderState>
           <option name="dirUrl" value="file://$PROJECT_DIR$/dev" />
           <option name="type" value="TEST_SOURCE" />
         </FolderState>
@@ -43,6 +47,10 @@
         </FolderState>
         <FolderState>
           <option name="dirUrl" value="file://$PROJECT_DIR$/modules/async/test" />
+          <option name="type" value="TEST_SOURCE" />
+        </FolderState>
+        <FolderState>
+          <option name="dirUrl" value="file://$PROJECT_DIR$/modules/auth/test" />
           <option name="type" value="TEST_SOURCE" />
         </FolderState>
         <FolderState>
@@ -146,6 +154,10 @@
           <option name="type" value="TEST_SOURCE" />
         </FolderState>
         <FolderState>
+          <option name="dirUrl" value="file://$PROJECT_DIR$/modules/http-util/test" />
+          <option name="type" value="TEST_SOURCE" />
+        </FolderState>
+        <FolderState>
           <option name="dirUrl" value="file://$PROJECT_DIR$/modules/interaction/test" />
           <option name="type" value="TEST_SOURCE" />
         </FolderState>
@@ -163,10 +175,6 @@
         </FolderState>
         <FolderState>
           <option name="dirUrl" value="file://$PROJECT_DIR$/modules/job-disk-perf/test" />
-          <option name="type" value="TEST_SOURCE" />
-        </FolderState>
-        <FolderState>
-          <option name="dirUrl" value="file://$PROJECT_DIR$/modules/job-prune/test" />
           <option name="type" value="TEST_SOURCE" />
         </FolderState>
         <FolderState>
@@ -208,6 +216,10 @@
         <FolderState>
           <option name="dirUrl" value="file://$PROJECT_DIR$/modules/module-test-util/resources" />
           <option name="type" value="RESOURCE" />
+        </FolderState>
+        <FolderState>
+          <option name="dirUrl" value="file://$PROJECT_DIR$/modules/monitoring/test" />
+          <option name="type" value="TEST_SOURCE" />
         </FolderState>
         <FolderState>
           <option name="dirUrl" value="file://$PROJECT_DIR$/modules/openid-auth/test" />
@@ -266,10 +278,6 @@
           <option name="type" value="TEST_SOURCE" />
         </FolderState>
         <FolderState>
-          <option name="dirUrl" value="file://$PROJECT_DIR$/modules/operation-validate/test" />
-          <option name="type" value="TEST_SOURCE" />
-        </FolderState>
-        <FolderState>
           <option name="dirUrl" value="file://$PROJECT_DIR$/modules/operation-value-set-expand/test" />
           <option name="type" value="TEST_SOURCE" />
         </FolderState>
@@ -279,10 +287,6 @@
         </FolderState>
         <FolderState>
           <option name="dirUrl" value="file://$PROJECT_DIR$/modules/operation-versions/test" />
-          <option name="type" value="TEST_SOURCE" />
-        </FolderState>
-        <FolderState>
-          <option name="dirUrl" value="file://$PROJECT_DIR$/modules/page-id-ciper/test" />
           <option name="type" value="TEST_SOURCE" />
         </FolderState>
         <FolderState>
@@ -330,10 +334,6 @@
           <option name="type" value="TEST_SOURCE" />
         </FolderState>
         <FolderState>
-          <option name="dirUrl" value="file://$PROJECT_DIR$/modules/terminology-service/test-resources" />
-          <option name="type" value="TEST_SOURCE" />
-        </FolderState>
-        <FolderState>
           <option name="dirUrl" value="file://$PROJECT_DIR$/modules/test-util/test" />
           <option name="type" value="TEST_SOURCE" />
         </FolderState>
@@ -354,6 +354,10 @@
           <option name="type" value="TEST_SOURCE" />
         </FolderState>
         <FolderState>
+          <option name="dirUrl" value="file://$PROJECT_DIR$/modules/value-set-expander/test" />
+          <option name="type" value="TEST_SOURCE" />
+        </FolderState>
+        <FolderState>
           <option name="dirUrl" value="file://$PROJECT_DIR$/resources" />
           <option name="type" value="RESOURCE" />
         </FolderState>
@@ -369,6 +373,7 @@
         <option value="file://$PROJECT_DIR$/modules/admin-api/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/anomaly/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/async/deps.edn" />
+        <option value="file://$PROJECT_DIR$/modules/auth/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/byte-buffer/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/byte-string/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/cache-collector/deps.edn" />
@@ -391,6 +396,7 @@
         <option value="file://$PROJECT_DIR$/modules/fhir-test-util/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/graph-definition/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/http-client/deps.edn" />
+        <option value="file://$PROJECT_DIR$/modules/http-util/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/interaction/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/jepsen/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/job-async-interaction/deps.edn" />
@@ -406,6 +412,7 @@
         <option value="file://$PROJECT_DIR$/modules/metrics/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/module-base/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/module-test-util/deps.edn" />
+        <option value="file://$PROJECT_DIR$/modules/monitoring/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/openid-auth/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/openid-client/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/operation-code-system-lookup/deps.edn" />
@@ -422,13 +429,14 @@
         <option value="file://$PROJECT_DIR$/modules/operation-value-set-expand/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/operation-value-set-validate-code/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/operation-versions/deps.edn" />
-        <option value="file://$PROJECT_DIR$/modules/page-id-ciper/deps.edn" />
+        <option value="file://$PROJECT_DIR$/modules/page-id-cipher-test-util/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/page-id-cipher/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/page-store-cassandra/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/page-store/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/rest-api/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/rest-util/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/rocksdb/deps.edn" />
+        <option value="file://$PROJECT_DIR$/modules/scheduler-test-util/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/scheduler/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/server/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/spec/deps.edn" />
@@ -438,6 +446,7 @@
         <option value="file://$PROJECT_DIR$/modules/thread-pool-executor-collector/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/util/deps.edn" />
         <option value="file://$PROJECT_DIR$/modules/validator/deps.edn" />
+        <option value="file://$PROJECT_DIR$/modules/value-set-expander/deps.edn" />
       </set>
     </option>
   </component>

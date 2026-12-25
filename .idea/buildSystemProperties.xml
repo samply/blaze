@@ -347,6 +347,14 @@
             </ModuleState>
           </value>
         </entry>
+        <entry key="monitoring">
+          <value>
+            <ModuleState>
+              <option name="buildSystemId" value="CLOJURE_DEPS" />
+              <option name="displayName" value="monitoring" />
+            </ModuleState>
+          </value>
+        </entry>
         <entry key="openid-auth">
           <value>
             <ModuleState>
