@@ -4,7 +4,7 @@ set -euo pipefail
 #
 # This script tests that an update without changes of the resource content
 # doesn't create a new history entry. The update lists the applied preference
-# `return=representation`.
+# `return=representation`. Empty arrays don't count as changes.
 #
 
 script_dir="$(dirname "$(readlink -f "$0")")"
@@ -50,6 +50,14 @@ result=$(curl -sSfH 'Accept: application/fhir+json' -H "Content-Type: applicatio
 result_version_id="$(echo "$result" | jq -r '.entry[0].resource.meta.versionId')"
 
 test "transaction versionId" "$result_version_id" "$version_id"
+
+# Update Interaction with an additional empty array, which is the same as an
+# absent property
+patient_empty_array="$(echo "$patient" | jq -cM '. + {photo: []}')"
+result=$(curl -sSf -XPUT -H 'Accept: application/fhir+json' -H "Content-Type: application/fhir+json" -H "Prefer: return=representation" -d "$patient_empty_array" "$base/Patient/$id")
+result_version_id="$(echo "$result" | jq -r .meta.versionId)"
+
+test "update with empty array versionId" "$result_version_id" "$version_id"
 
 history_total=$(fetch_instance_history "$base" Patient "$id" | jq -r '.total')
 

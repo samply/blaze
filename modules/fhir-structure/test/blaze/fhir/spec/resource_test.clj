@@ -2007,6 +2007,66 @@
           :fhir/type := :fhir/Questionnaire
           identity :? #(not (contains? % :subjectType)))))))
 
+(deftest parse-json-empty-array-test
+  (testing "resource"
+    (testing "complex elements"
+      (doseq [key [:name :extension :contained]]
+        (given-parse-json "Patient"
+          {key []}
+          identity := {:fhir/type :fhir/Patient})))
+
+    (testing "primitive elements"
+      (doseq [data [{:subjectType []}
+                    {:_subjectType []}
+                    {:_subjectType [nil]}
+                    {:_subjectType [{}]}
+                    {:subjectType [] :_subjectType []}
+                    {:_subjectType [nil] :subjectType []}]]
+        (given-parse-json "Questionnaire"
+          data
+          identity := {:fhir/type :fhir/Questionnaire})))
+
+    (testing "primitive elements with extended properties are kept"
+      (doseq [data [{:subjectType [] :_subjectType [{:id "id-203412"}]}
+                    {:_subjectType [{:id "id-203412"}] :subjectType []}]]
+        (given-parse-json "Questionnaire"
+          data
+          identity := {:fhir/type :fhir/Questionnaire
+                       :subjectType [#fhir/code{:id "id-203412"}]})))
+
+    (testing "nulls after null extended properties are still invalid"
+      (given-parse-json "Questionnaire"
+        {:_subjectType [nil] :subjectType [nil]}
+        ::anom/category := ::anom/incorrect
+        ::anom/message := (null-in-primitive-array-msg "code")
+        [:fhir/issues 0 :fhir.issues/expression] := "Questionnaire.subjectType[0]")))
+
+  (testing "backbone element"
+    (given-parse-json "Patient"
+      {:contact [{:telecom []}]}
+      identity := {:fhir/type :fhir/Patient
+                   :contact [{:fhir/type :fhir.Patient/contact}]})
+
+    (given-parse-json "MolecularSequence"
+      {:quality [{:roc {:precision [] :score []}}]}
+      [:quality 0 :roc] := {:fhir/type :fhir.MolecularSequence.quality/roc}))
+
+  (testing "complex type"
+    (given-parse-json "HumanName"
+      {:extension [] :given []}
+      identity := #fhir/HumanName{}))
+
+  (testing "internal mode"
+    (doseq [data [{:name []} {:extension []} {:contained []}]]
+      (given-parse-cbor "Patient"
+        data
+        identity := {:fhir/type :fhir/Patient}))
+
+    (doseq [data [{:subjectType []} {:_subjectType []} {:_subjectType [nil]}]]
+      (given-parse-cbor "Questionnaire"
+        data
+        identity := {:fhir/type :fhir/Questionnaire}))))
+
 (deftest parse-json-reference-test
   (testing "id"
     (given-parse-json "Reference"
