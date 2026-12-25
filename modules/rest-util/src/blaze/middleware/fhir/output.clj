@@ -192,6 +192,20 @@
         (encode-response-binary writing-context (vary-by-prefer response)))
       (vary-by-accept source)))
 
+(defn- binary-request-format
+  "Returns a map like `request-format`, but every non-empty `_format` query
+  param of `request` selects the format. Besides the short forms `json` and
+  `xml`, the `_format` query param is parsed like the Accept header. Without
+  a supported media type or if the `_format` query param is repeated, the
+  format is nil. Then the middleware returns the raw content of the binary
+  resource."
+  [{{format "_format"} :query-params :as request}]
+  (cond
+    (empty? format) (request-format request)
+    (string? format) {:format (or (format-key format) (accept-format format))
+                      :source :format-param}
+    :else {:format nil :source :format-param}))
+
 (defn- fhir-format? [{:keys [format]}]
   (#{:fhir+json :fhir+xml} format))
 
@@ -210,7 +224,7 @@
   the handler returns the complete resource."
   [handler writing-context]
   (fn [request respond raise]
-    (let [request-format (request-format request)
+    (let [request-format (binary-request-format request)
           max-size (handler-util/max-binary-size (:headers request))]
       (handler (cond-> request (not (fhir-format? request-format)) remove-summary)
                #(respond (handle-binary-response writing-context max-size request-format %))

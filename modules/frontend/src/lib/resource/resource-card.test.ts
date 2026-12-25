@@ -1,6 +1,9 @@
 import type {
+  Attachment,
+  Binary,
   ClaimResponse,
   FhirResource,
+  Library,
   Measure,
   Observation,
   Patient,
@@ -21,6 +24,20 @@ function renderTab(resource: FhirResource, tab: 'default' | 'json'): string {
 }
 
 const extension = [{ url: 'http://example.com/ext', valueString: 'ext-value' }];
+
+const omittedData = {
+  extension: [
+    {
+      url: 'https://blaze-server.org/fhir/StructureDefinition/omitted-binary-size',
+      valueUnsignedInt: 12486347
+    }
+  ]
+};
+
+/** Matches the badge with `text`. */
+function badge(text: string): RegExp {
+  return new RegExp(`role="note"[^>]*>\\s*${text}\\s*<`);
+}
 
 describe('resource card test', () => {
   describe('normal view', () => {
@@ -105,6 +122,135 @@ describe('resource card test', () => {
 
       expect(body).toMatch(/title="Data absent reason"[^>]*>\s*absent: masked\s*</);
       expect(body).toContain('(has extensions)');
+    });
+
+    describe('Binary data', () => {
+      const binary: Binary = {
+        resourceType: 'Binary',
+        id: '0',
+        meta: { versionId: '2' },
+        contentType: 'text/plain',
+        data: 'SGVsbG8='
+      };
+
+      it('links the size to the content of the version', () => {
+        const body = renderTab(binary, 'default');
+
+        expect(body).toMatch(/>\s*Data\s*</);
+        expect(body).toMatch(
+          /<a href="\/fhir\/Binary\/0\/_history\/2\?_format=application%2Foctet-stream" data-sveltekit-reload[^>]*>5 B<\/a> \(download\)/
+        );
+        expect(body).not.toMatch(/\sdownload[\s>=]/);
+        expect(body).not.toMatch(badge('omitted'));
+      });
+
+      it.each([
+        ['id', { id: undefined }],
+        ['version id', { meta: {} }]
+      ])('shows the size without link without %s', (_, change) => {
+        const body = renderTab({ ...binary, ...change }, 'default');
+
+        expect(body).toContain('5 B');
+        expect(body).not.toContain('_format');
+      });
+
+      // Blaze returns the resource itself for a FHIR format and the frontend
+      // renders the page for HTML, so the content type can't be the format.
+      it.each(['application/fhir+json', 'application/fhir+xml', 'text/html'])(
+        'links the raw content of content type %s',
+        (contentType) => {
+          const body = renderTab({ ...binary, contentType }, 'default');
+
+          expect(body).toMatch(
+            /<a href="\/fhir\/Binary\/0\/_history\/2\?_format=application%2Foctet-stream"/
+          );
+        }
+      );
+
+      it('marks omitted content without link', () => {
+        const body = renderTab(
+          {
+            resourceType: 'Binary',
+            id: '0',
+            contentType: 'text/plain',
+            _data: omittedData
+          } as Binary,
+          'default'
+        );
+
+        expect(body).toContain('11.9 MiB');
+        expect(body).toMatch(badge('omitted'));
+      });
+
+      it('links the size of omitted content without marking it', () => {
+        const omitted: Binary = {
+          resourceType: 'Binary',
+          id: '0',
+          meta: { versionId: '2' },
+          contentType: 'text/plain',
+          _data: omittedData
+        };
+
+        const body = renderTab(omitted, 'default');
+
+        expect(body).toMatch(/>11.9 MiB<\/a> \(download\)/);
+        expect(body).not.toMatch(badge('omitted'));
+        expect(body).not.toContain('(has extensions)');
+      });
+    });
+
+    describe('Attachment', () => {
+      function library(attachment: Attachment): Library {
+        return { resourceType: 'Library', status: 'active', type: {}, content: [attachment] };
+      }
+
+      it('links the size to the inline data', () => {
+        const body = renderTab(
+          library({ contentType: 'application/pdf', data: 'SGVsbG8=' }),
+          'default'
+        );
+
+        expect(body).toMatch(
+          /href="data:application\/pdf;base64,SGVsbG8="[^>]*\sdownload[^>]*>5 B<\/a> \(download\)/
+        );
+        expect(body).not.toMatch(/\sdownload="[^"]/);
+        expect(body).not.toMatch(badge('omitted'));
+      });
+
+      it('marks omitted data without link', () => {
+        const attachment = { contentType: 'application/pdf', _data: omittedData } as Attachment;
+
+        const body = renderTab(library(attachment), 'default');
+
+        expect(body).toContain('11.9 MiB');
+        expect(body).toMatch(badge('omitted'));
+        expect(body).not.toContain('MiB</a>');
+      });
+
+      it('shows CQL', () => {
+        const body = renderTab(
+          library({ contentType: 'text/cql', data: 'bGlicmFyeSBGb28=' }),
+          'default'
+        );
+
+        expect(body).toContain('<code>library Foo</code>');
+      });
+
+      it('shows omitted CQL as table', () => {
+        const attachment = { contentType: 'text/cql', _data: omittedData } as Attachment;
+
+        const body = renderTab(library(attachment), 'default');
+
+        expect(body).not.toContain('<code>');
+        expect(body).toContain('text/cql');
+        expect(body).toMatch(badge('omitted'));
+      });
+
+      it('shows no size without data', () => {
+        const body = renderTab(library({ contentType: 'application/pdf' }), 'default');
+
+        expect(body).not.toMatch(/\d B\b/);
+      });
     });
 
     it('renders complex values', () => {

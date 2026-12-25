@@ -200,7 +200,7 @@ Because the size of the header is limited to 2048 bytes, links are dropped from 
 
 Blaze returns FHIR resources as JSON or XML. The format is chosen as follows:
 
-* The `_format` query parameter takes precedence over the `Accept` header. Supported values are `json`, `xml`, `application/fhir+json`, `application/fhir+xml`, `application/json`, `application/xml`, `text/json` and `text/xml`.
+* The `_format` query parameter takes precedence over the `Accept` header. Supported values are `json`, `xml`, `application/fhir+json`, `application/fhir+xml`, `application/json`, `application/xml`, `text/json` and `text/xml`. For a `Binary` resource, Blaze reads the `_format` value like the `Accept` header and also accepts the short forms `json` and `xml`. FHIR media types return the resource, and every other media type returns its raw content, see [Binary Resources](api/interaction/read.md#binary-resources). <Badge type="warning" text="Since 1.15.0"/>
 * Otherwise the first supported media type of the `Accept` header is used, after sorting its media types by descending q-value. Media types with the same q-value keep their order, except `*/*`, which comes last. Media types with a q-value of 0 are not acceptable and are ignored. `*/*` and `application/*` select `application/fhir+json` and `text/*` selects `text/json`.
 * Without an `Accept` header, Blaze returns `application/fhir+json`.
 * If the `Accept` header contains no supported media type, Blaze answers with `406 Not Acceptable`.
@@ -211,7 +211,7 @@ The `Accept` header is parsed according to [RFC 9110][10]: media types and param
 
 If Blaze chooses the format of a response by the `Accept` header, the response carries the header `Vary: Accept`, according to [RFC 9110][12]. Thus a cache between client and Blaze stores a separate response for each `Accept` header. This also applies if the request has no `Accept` header, to responses without body, like a `304 Not Modified`, to a `406 Not Acceptable` and to the raw content of a `Binary` resource.
 
-If a supported `_format` query parameter selects the format, the response doesn't depend on the `Accept` header. Then the response doesn't carry `Vary: Accept`.
+If the `_format` query parameter selects the format, the response doesn't depend on the `Accept` header. Then the response doesn't carry `Vary: Accept`.
 
 Responses also vary by the `Prefer` header. See [Preferences](api/prefer.md#vary).
 

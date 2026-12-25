@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Attachment } from 'fhir/r4';
 
+  import Base64BinaryValue from '#lib/values/base64-binary.svelte';
+
   interface Props {
     values: Attachment[];
   }
@@ -20,14 +22,14 @@
               >{value.contentType ?? '<not-available>'}</td
             >
             <td class="table-cell px-5 py-3 text-sm text-gray-500 dark:text-gray-400">
-              {#if value.data !== undefined}
-                <a
-                  href="data:{value.contentType};base64,{value.data}"
-                  download
-                  class="font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-300 hover:dark:text-indigo-400"
-                  >{atob(value.data).length} bytes</a
-                > (download)
-              {/if}
+              <Base64BinaryValue
+                value={value.data}
+                element={value._data}
+                href={value.data === undefined
+                  ? undefined
+                  : `data:${value.contentType};base64,${value.data}`}
+                download
+              />
             </td>
           </tr>
         {/each}
