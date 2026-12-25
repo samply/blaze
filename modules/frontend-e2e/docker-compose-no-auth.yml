@@ -5,7 +5,10 @@ services:
     environment:
       BLAZE_HOST: "blaze.localhost"
     ports:
-    - "443:443"
+    # Some GitHub-hosted runners already listen on 127.0.0.2:443, which makes
+    # publishing on all addresses fail.
+    # https://github.com/actions/runner-images/issues/15496
+    - "127.0.0.1:443:443"
     volumes:
     - "../ingress/no-auth.conf.template:/etc/nginx/templates/default.conf.template:ro"
     - "../ingress/blaze-cert.pem:/etc/nginx/conf.d/blaze-cert.pem:ro"
