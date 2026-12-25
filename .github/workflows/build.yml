@@ -1673,6 +1673,10 @@ jobs:
       if: ${{ matrix.feature == 'full' || matrix.feature == 'cql' }}
       run: .github/scripts/operation-cql-patient-age.sh
 
+    - name: Operation CQL Extreme Decimals
+      if: ${{ matrix.feature == 'full' || matrix.feature == 'cql' }}
+      run: .github/scripts/operation-cql-extreme-decimals.sh
+
     - name: Check Observation Date Search
       run: .github/scripts/check-date-search.sh "Observation"
 
@@ -1909,6 +1913,12 @@ jobs:
 
     - name: Evaluate CQL Query 68 - Parameter other
       run: .github/scripts/evaluate-measure-param.sh q68-gender-parameter Gender other 0
+
+    - name: Evaluate Measure - Extremely Large Decimal Parameter
+      run: .github/scripts/evaluate-measure-param.sh decimal-parameter Value 1e30000000 0 Decimal
+
+    - name: Evaluate Measure - Decimal Parameter Extremely Close to Zero
+      run: .github/scripts/evaluate-measure-param.sh decimal-parameter Value 1e-30000000 120 Decimal
 
     - name: Forwarded Header HTTPS
       run: .github/scripts/forwarded-header.sh https

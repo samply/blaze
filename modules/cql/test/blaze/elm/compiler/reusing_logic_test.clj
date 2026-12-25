@@ -19,7 +19,9 @@
    [blaze.elm.interval :as interval]
    [blaze.elm.literal :as elm]
    [blaze.elm.literal-spec]
+   [blaze.elm.protocols :as p]
    [blaze.elm.quantity :refer [quantity]]
+   [blaze.fhir.spec.type :as type]
    [blaze.fhir.spec.type.system :as system]
    [blaze.module.test-util :refer [with-system]]
    [clojure.spec.test.alpha :as st]
@@ -488,6 +490,10 @@
           #fhir/Quantity{:value #fhir/decimal 42M} (quantity 42M "1")
           #fhir/Quantity{} nil))
 
+      (testing "eval keeps more than 8 decimal places"
+        (is (p/greater (core/-eval expr {:parameters {"x" #fhir/Quantity{:value #fhir/decimal 5E-11M :code #fhir/code "mol/L"}}} nil nil)
+                       (quantity 1M "pmol/L"))))
+
       (testing "expression is dynamic"
         (is (false? (core/-static expr))))
 
@@ -639,7 +645,12 @@
       (testing "eval"
         (are [x res] (= res (core/-eval expr {:parameters {"x" x}} nil nil))
           nil nil
-          #fhir/decimal 123M 123M))
+          #fhir/decimal{:id "foo"} nil
+          #fhir/decimal 123M 123M
+          #fhir/decimal 5E-11M 5E-11M))
+
+      (testing "eval of a user-defined function with the same name"
+        (is (= 5 (core/-eval expr {:parameters {"x" #fhir/integer 5}} nil nil))))
 
       (testing "expression is dynamic"
         (is (false? (core/-static expr))))
@@ -759,6 +770,108 @@
 
       (testing "form"
         (has-form expr '(call "ToConcept" (param-ref "x")))))))
+
+;; The value of a FHIR decimal can have an exponent of up to +/-2147483647.
+;; Calculating with such values would expand the exponent into digits.
+(def ^:private extreme-decimals
+  (mapv bigdec ["1E+30000000" "-1E+30000000" "1E-30000000" "-1E-30000000"
+                "1E+2147483648" "1E-2147483647"
+                "0E+2147483648" "0E-2147483647"]))
+
+(defn- eval-param
+  "Evaluates `elm` with the parameter `x` set to `value`.
+
+  Returns ::timeout if that takes more than a second."
+  [elm value]
+  (let [context {:library {:parameters {:def [{:name "x"}]}}}
+        expr (c/compile context elm)]
+    (deref (future (core/-eval expr {:parameters {"x" value}} nil nil))
+           1000 ::timeout)))
+
+(deftest extreme-decimal-test
+  (let [x #elm/function-ref ["ToDecimal" #elm/parameter-ref "x"]
+        eval #(eval-param %1 (type/decimal %2))]
+
+    (testing "extremely large decimals are null"
+      (are [elm] (nil? (eval elm (bigdec "1E+30000000")))
+        x
+        (elm/add [x #elm/decimal "1"])
+        (elm/add [#elm/decimal "1" x])
+        (elm/ceiling x)
+        (elm/round [x])
+        (elm/to-string x)))
+
+    (testing "decimals extremely close to zero are zero"
+      (are [elm res] (= res (eval elm (bigdec "1E-30000000")))
+        x 0M
+        (elm/add [x #elm/decimal "1"]) 1M
+        (elm/add [#elm/decimal "1" x]) 1M
+        (elm/ceiling x) 0
+        (elm/round [x]) 0M
+        (elm/to-string x) "0"))
+
+    (testing "all operations return quickly"
+      (doseq [value extreme-decimals
+              [name elm] {"abs" (elm/abs x)
+                          "add" (elm/add [x #elm/decimal "1"])
+                          "add to" (elm/add [#elm/decimal "1" x])
+                          "ceiling" (elm/ceiling x)
+                          "divide" (elm/divide [x #elm/decimal "3"])
+                          "divide by" (elm/divide [#elm/decimal "3" x])
+                          "exp" (elm/exp x)
+                          "floor" (elm/floor x)
+                          "ln" (elm/ln x)
+                          "log" (elm/log [x #elm/decimal "10"])
+                          "modulo" (elm/modulo [x #elm/decimal "3"])
+                          "multiply" (elm/multiply [x #elm/decimal "3"])
+                          "negate" (elm/negate x)
+                          "power" (elm/power [x #elm/decimal "2"])
+                          "predecessor" (elm/predecessor x)
+                          "round" (elm/round [x])
+                          "subtract" (elm/subtract [x #elm/decimal "1"])
+                          "subtract from" (elm/subtract [#elm/decimal "1" x])
+                          "successor" (elm/successor x)
+                          "truncate" (elm/truncate x)
+                          "truncated-divide" (elm/truncated-divide
+                                              [x #elm/decimal "3"])
+                          "to-string" (elm/to-string x)}]
+        (testing (str name " " value)
+          (is (not= ::timeout (eval elm value))))))))
+
+(deftest extreme-quantity-test
+  (let [x #elm/function-ref ["ToQuantity" #elm/parameter-ref "x"]
+        eval #(eval-param %1 (type/quantity {:value (type/decimal %2)
+                                             :code #fhir/code "g"}))]
+
+    (testing "quantities with extremely large values are null"
+      (are [elm] (nil? (eval elm (bigdec "1E+30000000")))
+        x
+        (elm/add [x #elm/quantity [1 "mg"]])
+        (elm/to-string x)))
+
+    (testing "quantities with values extremely close to zero are zero"
+      (are [elm res] (p/equal res (eval elm (bigdec "1E-2147483647")))
+        x (quantity 0M "g")
+        (elm/add [x #elm/quantity [1 "g"]]) (quantity 1M "g"))
+
+      (is (= "0 'g'" (eval (elm/to-string x) (bigdec "1E-2147483647")))))
+
+    (testing "all operations return quickly"
+      (doseq [value extreme-decimals
+              [name elm] {"abs" (elm/abs x)
+                          "add" (elm/add [x #elm/quantity [1 "mg"]])
+                          "add to" (elm/add [#elm/quantity [1 "mg"] x])
+                          "divide" (elm/divide [x #elm/quantity [3 "mg"]])
+                          "greater" (elm/greater [x #elm/quantity [1 "mg"]])
+                          "multiply" (elm/multiply [x #elm/decimal "3"])
+                          "negate" (elm/negate x)
+                          "predecessor" (elm/predecessor x)
+                          "subtract" (elm/subtract [x #elm/quantity [1 "mg"]])
+                          "successor" (elm/successor x)
+                          "sum" (elm/sum (elm/list [x #elm/quantity [1 "mg"]]))
+                          "to-string" (elm/to-string x)}]
+        (testing (str name " " value)
+          (is (not= ::timeout (eval elm value))))))))
 
 ;; 9.5 OperandRef
 ;;

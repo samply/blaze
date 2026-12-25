@@ -11,6 +11,7 @@
    [blaze.elm.compiler.macros :refer [reify-expr]]
    [blaze.elm.concept :refer [concept]]
    [blaze.elm.date-time :as date-time]
+   [blaze.elm.decimal :as decimal]
    [blaze.elm.interval :as interval]
    [blaze.elm.protocols :as p]
    [blaze.elm.quantity :as quantity]
@@ -89,7 +90,8 @@
 (extend-protocol ToQuantity
   Quantity
   (-to-quantity [fhir-quantity]
-    (when-let [decimal (-> fhir-quantity :value :value)]
+    (when-let [decimal (decimal/constrain-magnitude
+                        (-> fhir-quantity :value :value))]
       (quantity/quantity decimal (or (-> fhir-quantity :code :value) "1"))))
 
   Object
@@ -143,7 +145,8 @@
     (-optimize [_ db]
       (core/optimize-helper to-decimal-function-expr db operand))
     (-eval [_ context resource scope]
-      (:value (core/-eval operand context resource scope)))
+      (decimal/constrain-magnitude
+       (:value (core/-eval operand context resource scope))))
     (-form [_]
       `(~'call "ToDecimal" ~(core/-form operand)))))
 

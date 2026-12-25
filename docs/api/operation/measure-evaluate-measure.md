@@ -165,6 +165,7 @@ The following rules apply:
 * a parameter with `parameter.part` becomes a CQL `Tuple`
 * supplying a value for a name the library doesn't declare returns an error
 * the measurement period is derived from `periodStart`/`periodEnd` independently of CQL parameters; a supplied `Measurement Period` parameter only affects the CQL evaluation and does not change the period of the resulting `MeasureReport`
+* a `decimal` with an extreme exponent becomes `null` or `0`, as described in [CQL Conformance](../../conformance/cql.md#_22-type-operators)
 
 Currently the common primitive types (`boolean`, `integer`, `decimal`, `string`, `code`, `date` and `dateTime`) together with the `List`/`Tuple` rules are supported. Unsupported types return an error.
 

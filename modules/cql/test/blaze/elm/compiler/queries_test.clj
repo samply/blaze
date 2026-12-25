@@ -17,6 +17,7 @@
    [blaze.elm.protocols :as p]
    [blaze.elm.util-spec]
    [blaze.fhir.spec.generators :as fg]
+   [blaze.fhir.spec.type :as type]
    [blaze.fhir.spec.type.system.spec]
    [blaze.test-util :refer [satisfies-prop]]
    [blaze.util-spec]
@@ -811,7 +812,14 @@
   (let [expr (c/compile {} {:type "IdentifierRef" :name "foo"})]
 
     (testing "form"
-      (has-form expr '(:foo default)))))
+      (has-form expr '(:foo default))))
+
+  (testing "the value of a FHIR decimal with an extreme exponent"
+    (let [expr (c/compile {} {:type "IdentifierRef" :name "value"})]
+      (are [value res] (= res (core/-eval expr nil nil (type/decimal value)))
+        5E-11M 5E-11M
+        (bigdec "1E-2147483647") 0M
+        (bigdec "1E+2147483648") nil))))
 
 ;; TODO 10.9. QueryLetRef
 ;;

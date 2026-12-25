@@ -22,3 +22,7 @@ POST [base]/$cql
 ## Preferences
 
 The operation honors the preference `respond-async`, see [Asynchronous Requests](../../api.md#asynchronous-requests). See [Preferences](../prefer.md).
+
+## Decimals with Extreme Exponents
+
+Stored decimals with extreme exponents become `null` or `0` in CQL, as described in [CQL Conformance](../../conformance/cql.md#_22-type-operators).

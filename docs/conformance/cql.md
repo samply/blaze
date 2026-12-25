@@ -362,6 +362,8 @@ The section numbers refer to the documentation of the [ELM Specification](https:
 | 22.30. | ToString           | ✓          |               |       |
 | 22.31. | ToTime             | ✓          |               |       |
 
+Decimals from FHIR data with extreme exponents are limited when they are converted to CQL. Values with more than 308 integral digits, like `1e400`, become `null`. Values with more than 308 zeros directly after the decimal point, like `1e-400`, become `0`. All other values keep their exact value.
+
 ### 23. Clinical Operators
 
 | Num    | Group           | Expression | State | Notes |

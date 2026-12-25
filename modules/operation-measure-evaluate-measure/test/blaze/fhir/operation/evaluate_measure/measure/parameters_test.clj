@@ -2,6 +2,7 @@
   (:require
    [blaze.fhir.operation.evaluate-measure.measure.parameters :as parameters]
    [blaze.fhir.operation.evaluate-measure.measure.parameters-spec]
+   [blaze.fhir.spec.type :as type]
    [blaze.fhir.test-util]
    [blaze.fhir.util :as fu]
    [blaze.test-util :as tu]
@@ -51,7 +52,16 @@
     (testing "decimal"
       (given (parameters/effective-parameters
               {"P" nil} (fu/parameters "P" #fhir/decimal 3.14M))
-        "P" := 3.14M))
+        "P" := 3.14M)
+
+      (testing "with extreme exponent"
+        (given (parameters/effective-parameters
+                {"P" nil "Q" nil}
+                (fu/parameters
+                 "P" (type/decimal (bigdec "1E+2147483648"))
+                 "Q" (type/decimal (bigdec "1E-2147483647"))))
+          "P" := nil
+          "Q" := 0M)))
 
     (testing "string"
       (given (parameters/effective-parameters

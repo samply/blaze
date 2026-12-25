@@ -13,7 +13,8 @@
   Unsupported types and parameter names that aren't declared in the library
   result in an anomaly."
   (:require
-   [blaze.anomaly :as ba :refer [if-ok when-ok]]))
+   [blaze.anomaly :as ba :refer [if-ok when-ok]]
+   [blaze.elm.decimal :as decimal]))
 
 (defn- unsupported-type-msg [name type]
   (if type
@@ -39,7 +40,8 @@
   Returns an anomaly for unsupported types."
   [name value]
   (case (:fhir/type value)
-    (:fhir/boolean :fhir/decimal :fhir/string :fhir/code :fhir/date :fhir/dateTime) (:value value)
+    (:fhir/boolean :fhir/string :fhir/code :fhir/date :fhir/dateTime) (:value value)
+    :fhir/decimal (decimal/constrain-magnitude (:value value))
     :fhir/integer (long (:value value))
     (unsupported-type-anom name (:fhir/type value))))
 
