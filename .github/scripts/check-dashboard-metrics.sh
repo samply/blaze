@@ -30,10 +30,10 @@ allowlist=(
   "blaze_cql_expr_cache_bloom_filter_not_useful_total"
   "blaze_cql_expr_cache_bloom_filter_useful_total"
 
-  # Labelled with subject_type, so it only appears after the first
-  # $evaluate-measure call. The integration test doesn't evaluate measures;
-  # the cql-test job does.
-  "fhir_evaluate_measure_evaluate_duration_seconds_bucket"
+  # Labelled with op, so it only appears after the first $evaluate-measure
+  # call. The integration test doesn't evaluate measures; the cql-test job
+  # does.
+  "fhir_evaluate_measure_duration_seconds_bucket"
 
   # Blaze doesn't export this metric at all. The "Write Timeouts" panel charts
   # the RocksDB WRITE_TIMEDOUT ticker, which the RocksDB stats collector in

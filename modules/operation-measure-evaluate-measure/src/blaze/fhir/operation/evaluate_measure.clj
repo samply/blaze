@@ -54,7 +54,8 @@
   "Persists the `MeasureReport` (together with any other `:tx-ops`) and returns
   a `201 Created` response referencing the persisted resource."
   [{:keys [node]} id request result]
-  (d/transact-then node (tx-ops result id) #(build-response request % id)))
+  (measure/observe-future "persist" d/transact-then node (tx-ops result id)
+                          #(build-response request % id)))
 
 (defn- inline-response
   "Returns the `MeasureReport` inline with a `200 OK` response without
@@ -65,7 +66,7 @@
   inline report resolve."
   [{:keys [node]} {:keys [resource tx-ops]}]
   (if (seq tx-ops)
-    (do-sync [_ (d/transact node tx-ops)]
+    (do-sync [_ (measure/observe-future "persist" d/transact node tx-ops)]
       (ring/response resource))
     (ac/completed-future (ring/response resource))))
 
@@ -195,8 +196,5 @@
 
 (derive ::executor :blaze.metrics/thread-pool-executor)
 
-(reg-collector ::compile-duration-seconds
-  measure/compile-duration-seconds)
-
-(reg-collector ::evaluate-duration-seconds
-  measure/evaluate-duration-seconds)
+(reg-collector ::duration-seconds
+  measure/duration-seconds)

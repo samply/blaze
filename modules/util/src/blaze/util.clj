@@ -14,9 +14,10 @@
 (def conj-vec (fnil conj []))
 
 (defn duration-s
-  "Returns the duration in seconds from a System/nanoTime `start`."
+  "Returns the duration in seconds from a System/nanoTime `start` as BigDecimal
+  with nanosecond precision."
   [start]
-  (/ (double (- (System/nanoTime) start)) 1e9))
+  (BigDecimal/valueOf (- (System/nanoTime) start) 9))
 
 (defn to-seq
   "Coerces `x` to a sequence."

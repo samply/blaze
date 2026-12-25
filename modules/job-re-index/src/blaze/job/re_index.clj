@@ -10,6 +10,7 @@
    [blaze.job.util :as job-util]
    [blaze.module :as m]
    [blaze.time :as bt]
+   [blaze.util :as u]
    [clojure.spec.alpha :as s]
    [clojure.string :as str]
    [integrant.core :as ig]
@@ -97,7 +98,7 @@
     (job-util/update-job admin-node job complete-job result)))
 
 (defn- assoc-duration [start result]
-  (assoc result :duration (BigDecimal/valueOf (- (System/nanoTime) start) 9)))
+  (assoc result :duration (u/duration-s start)))
 
 (defn- time-future [future]
   (ac/then-apply future (partial assoc-duration (System/nanoTime))))

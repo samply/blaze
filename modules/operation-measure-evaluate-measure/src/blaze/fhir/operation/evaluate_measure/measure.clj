@@ -16,7 +16,7 @@
    [blaze.fhir.operation.evaluate-measure.measure.parameters :as cql-params]
    [blaze.fhir.operation.evaluate-measure.measure.population :as pop]
    [blaze.fhir.operation.evaluate-measure.measure.stratifier :as strat]
-   [blaze.fhir.operation.evaluate-measure.measure.util :as u]
+   [blaze.fhir.operation.evaluate-measure.measure.util :as measure-util]
    [blaze.fhir.spec.type :as type]
    [blaze.fhir.spec.type.system :as system]
    [blaze.fhir.util :as fu]
@@ -24,7 +24,7 @@
    [blaze.luid :as luid]
    [blaze.module :as m]
    [blaze.time :as bt]
-   [blaze.util :refer [str]]
+   [blaze.util :as u :refer [str]]
    [clojure.spec.alpha :as s]
    [clojure.string :as str]
    [java-time.api :as time]
@@ -37,23 +37,53 @@
 
 (set! *warn-on-reflection* true)
 
-(prom/defhistogram compile-duration-seconds
-  "$evaluate-measure compiling latencies in seconds."
-  {:namespace "fhir"
-   :subsystem "evaluate_measure"}
-  (take 12 (iterate #(* 2 %) 0.001)))
+(prom/defhistogram duration-seconds
+  "Latencies in seconds of the individual phases of $evaluate-measure.
 
-(prom/defhistogram evaluate-duration-seconds
-  "$evaluate-measure evaluating latencies in seconds."
+  The `op` label distinguishes the phases:
+
+   * `resolve-library` - finds the primary Library resource
+   * `translate` - translates its CQL code into ELM
+   * `compile` - compiles the ELM
+   * `eval-unfiltered` - evaluates the expressions in the Unfiltered context
+   * `resolve-refs` - resolves expression references and parameters and
+     removes unused expressions
+   * `optimize` - optimizes the expressions against the database
+   * `attach-cache` - attaches the CQL expression cache, if enabled
+   * `evaluate` - evaluates all groups over all subjects
+   * `persist` - persists the MeasureReport and the List resources it
+     references
+
+  Every phase is observed when it ends, also if it fails."
   {:namespace "fhir"
    :subsystem "evaluate_measure"}
-  (take 16 (iterate #(* 2 %) 0.1))
-  "subject_type")
+  (take 23 (iterate #(* 2 %) 0.001))
+  "op")
+
+(defn- observe
+  "Calls `f` with `args`, observing the duration of the phase `op`."
+  [op f & args]
+  (with-open [_ (prom/timer duration-seconds op)]
+    (apply f args)))
+
+(defn observe-future
+  "Calls `f` with `args`, observing the duration of the phase `op` until the
+  future `f` returns completes.
+
+  Returns a CompletableFuture with the same result as the future `f` returns."
+  [op f & args]
+  (let [timer (prom/timer duration-seconds op)]
+    (-> (apply f args)
+        (ac/when-complete (fn [_ _] (prom/observe-duration! timer))))))
 
 ;; ---- Compilation -----------------------------------------------------------
 
 (def ^:private text-cql-content
   #(when (-> % :contentType :value #{"text/cql"}) %))
+
+(defn- b64-decode [s]
+  (String. ^bytes (.decode (Base64/getDecoder) ^String s)
+           StandardCharsets/UTF_8))
 
 (defn- extract-cql-code
   "Extracts the CQL code from the first attachment of `library`.
@@ -63,8 +93,7 @@
   [{:keys [id content]}]
   (if-let [{{data :value} :data} (some text-cql-content content)]
     (if data
-      (String. ^bytes (.decode (Base64/getDecoder) ^String data)
-               StandardCharsets/UTF_8)
+      (b64-decode data)
       (ba/incorrect
        (format "Missing embedded data of first attachment in library with id `%s`." id)
        :fhir/issue "value"
@@ -74,39 +103,27 @@
      :fhir/issue "value"
      :fhir.issue/expression "Library.content")))
 
-(defn- translate [cql-code]
-  (-> (cql-translator/translate cql-code)
-      (ba/exceptionally
-       #(assoc %
-               :fhir/issue "value"
-               :fhir.issue/expression "Measure.library"))))
-
-(defn- compile-library*
-  "Compiles the CQL code from the first attachment in the `library` resource
-  using `context`.
+(defn- translate
+  "Translates the CQL code from the first attachment in the `library` resource
+  into ELM.
 
   Returns an anomaly on errors."
-  [context library opts]
-  (when-ok [cql-code (extract-cql-code library)
-            library (translate cql-code)]
-    (library/compile-library context library opts)))
+  [library]
+  (when-ok [cql-code (extract-cql-code library)]
+    (-> (cql-translator/translate cql-code)
+        (ba/exceptionally
+         #(assoc %
+                 :fhir/issue "value"
+                 :fhir.issue/expression "Measure.library")))))
 
 (defn- compile-library
   "Compiles the CQL code from the first attachment in the `library` resource
   using `context`.
 
   Returns an anomaly on errors."
-  {:arglists '([context library opts])}
-  [context {:keys [id] :as library} opts]
-  (log/debug (format "Start compiling Library with ID `%s`..." id))
-  (let [timer (prom/timer compile-duration-seconds)]
-    (try
-      (compile-library* context library opts)
-      (finally
-        (let [duration (prom/observe-duration! timer)]
-          (log/debug
-           (format "Compiled Library with ID `%s` in %.0f ms."
-                   id (* duration 1e3))))))))
+  [context library opts]
+  (when-ok [library (observe "translate" translate library)]
+    (observe "compile" library/compile-library context library opts)))
 
 (defn- canonical-clauses
   "Splits `library-ref` into a `url` search clause and, when present, a
@@ -188,13 +205,16 @@
   (when (str/starts-with? library-ref "#")
     (subs library-ref 1)))
 
-(defn- resolve-library
+(defn- resolve-library*
   "Resolves `library-ref` of `measure` either to a Library contained in
   `measure` (local reference `#<id>`) or to a Library stored in `db`."
   [db measure library-ref]
   (if-let [id (local-library-ref library-ref)]
     (ac/completed-future (find-contained-library measure id))
     (find-library db library-ref)))
+
+(defn- resolve-library [db measure library-ref]
+  (observe-future "resolve-library" resolve-library* db measure library-ref))
 
 (defn- remove-unused-defs
   "Removes all expression definitions from `expression-defs` that are not
@@ -203,7 +223,7 @@
   This function should be only called after `library/resolve-all-refs` was
   called in order to ensure that no open references exist."
   [expression-defs measure]
-  (into {} (filter (comp (u/expression-names measure) key)) expression-defs))
+  (into {} (filter (comp (measure-util/expression-names measure) key)) expression-defs))
 
 (defn- compile-primary-library
   "Compiles the CQL code from the first library resource which is referenced
@@ -359,7 +379,7 @@
        ret
        (fn [{::luid/keys [generator] :as ret}]
          (-> (evaluate-group (assoc context ::luid/generator generator :group-idx idx) group)
-             (ac/then-apply (partial u/merge-result ret)))))))
+             (ac/then-apply (partial measure-util/merge-result ret)))))))
    (ac/completed-future {:result [] ::luid/generator generator :tx-ops []})
    groups))
 
@@ -372,19 +392,23 @@
           id subject-type (* duration 1e3)))
 
 (defn- evaluate-groups
-  [{:keys [subject-type] :as context} {:keys [id] groups :group}]
-  (log/debug (format "Start evaluating Measure with ID `%s`..." id))
-  (let [timer (prom/timer evaluate-duration-seconds subject-type)]
-    (-> (evaluate-groups* context groups)
-        (ac/handle
-         (fn [groups anom]
-           (let [duration (prom/observe-duration! timer)]
-             (if anom
-               (do (when (ba/interrupted? anom)
-                     (log/debug (cancelled-groups-msg id subject-type duration)))
-                   anom)
-               (do (log/debug (evaluate-groups-msg id subject-type duration))
-                   [groups duration]))))))))
+  "Evaluates the groups of `measure`.
+
+  Returns a CompletableFuture that will complete with the result together with
+  the duration in seconds of the whole evaluation, which began at `start`, a
+  value of `System/nanoTime`."
+  {:arglists '([start context measure])}
+  [start {:keys [subject-type] :as context} {:keys [id] groups :group}]
+  (-> (observe-future "evaluate" evaluate-groups* context groups)
+      (ac/handle
+       (fn [groups anom]
+         (let [duration (u/duration-s start)]
+           (if anom
+             (do (when (ba/interrupted? anom)
+                   (log/debug (cancelled-groups-msg id subject-type duration)))
+                 anom)
+             (do (log/debug (evaluate-groups-msg id subject-type duration))
+                 [groups duration])))))))
 
 (defn- canonical [context {:keys [id] {url :value} :url {version :value} :version}]
   (if url
@@ -406,7 +430,7 @@
     {:code #fhir/code "s"
      :system #fhir/uri-interned "http://unitsofmeasure.org"
      :unit #fhir/string "s"
-     :value (type/decimal (bigdec duration))})))
+     :value (type/decimal duration)})))
 
 (defn- bloom-filter-ratio
   "Returns both the current and legacy extensions with a number of available
@@ -477,16 +501,36 @@
   (format "Timeout of %d millis eclipsed while evaluating."
           (bt/as-millis timeout)))
 
-(defn- attach-cache* [cache context [name {:keys [expression] :as expr}]]
+(defn- eval-unfiltered [context expression-defs]
+  (observe "eval-unfiltered" library/eval-unfiltered context expression-defs))
+
+(defn- attach-cache-expr
+  [cache context [name {:keys [expression] :as expr}]]
   (let [[expression bloom-filters] (c/attach-cache expression cache)]
     (-> (assoc-in context [:expression-defs name] (assoc expr :expression expression))
         (update :bloom-filters into bloom-filters))))
 
-(defn- attach-cache [{:keys [expression-defs] :as context} cache]
+(defn- attach-cache* [{:keys [expression-defs] :as context} cache]
   (reduce
-   (partial attach-cache* cache)
+   (partial attach-cache-expr cache)
    (assoc context :bloom-filters [])
    expression-defs))
+
+(defn- attach-cache [context cache]
+  (observe "attach-cache" attach-cache* context cache))
+
+(defn- resolve-refs*
+  "Resolves all references and the `parameters` in `expression-defs` and
+  removes the expression definitions not referenced by `measure`.
+
+  Returns an anomaly on errors."
+  [expression-defs measure parameters]
+  (when-ok [expression-defs (library/resolve-all-refs expression-defs)]
+    (-> (remove-unused-defs expression-defs measure)
+        (library/resolve-params parameters))))
+
+(defn- resolve-refs [expression-defs measure parameters]
+  (observe "resolve-refs" resolve-refs* expression-defs measure parameters))
 
 (defn timeout-eclipsed-fn [clock now timeout]
   (let [timeout-instant (bt/to-instant (bt/plus now timeout))]
@@ -510,8 +554,7 @@
       (when-ok [subject-handle (some->> subject-ref (subject-handle db subject-type))
                 parameters (cql-params/effective-parameters
                             parameter-default-values in-parameters)]
-        (let [optimize (partial library/optimize db)
-              context
+        (let [context
               (cond->
                (assoc
                 context
@@ -526,14 +569,12 @@
                 ::luid/generator (m/luid-generator context))
                 function-defs
                 (assoc :function-defs function-defs))]
-          (when-ok [expression-defs (library/eval-unfiltered context expression-defs)
-                    expression-defs (library/resolve-all-refs expression-defs)]
+          (when-ok [expression-defs (eval-unfiltered context expression-defs)
+                    expression-defs (resolve-refs expression-defs measure parameters)]
             (cond-> (assoc
                      context
                      :expression-defs
-                     (-> (remove-unused-defs expression-defs measure)
-                         (library/resolve-params parameters)
-                         (optimize)))
+                     (observe "optimize" library/optimize db expression-defs))
               cache (attach-cache (ec/with-max-t cache (d/t db)))
               subject-handle
               (assoc :subject-handle (cr/mk-resource db subject-handle)))))))))
@@ -546,12 +587,14 @@
   will complete exceptionally with an anomaly in case of errors."
   {:arglists '([context measure params])}
   [context {:keys [id] :as measure} params]
-  (-> (enhance-context context measure params)
-      (ac/then-compose
-       (fn [context]
-         (do-sync [[{:keys [tx-ops]} :as result] (evaluate-groups context measure)]
-           (cond->
-            {:resource (measure-report context measure params result)}
-             (seq tx-ops)
-             (assoc :tx-ops tx-ops)))))
-      (ac/exceptionally #(assoc % :measure-id id))))
+  (log/debug (format "Start evaluating Measure with ID `%s`..." id))
+  (let [start (System/nanoTime)]
+    (-> (enhance-context context measure params)
+        (ac/then-compose
+         (fn [context]
+           (do-sync [[{:keys [tx-ops]} :as result] (evaluate-groups start context measure)]
+             (cond->
+              {:resource (measure-report context measure params result)}
+               (seq tx-ops)
+               (assoc :tx-ops tx-ops)))))
+        (ac/exceptionally #(assoc % :measure-id id)))))
