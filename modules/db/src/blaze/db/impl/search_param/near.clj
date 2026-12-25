@@ -12,13 +12,48 @@
    [blaze.fhir.spec.type :as type]
    [blaze.fhir.spec.type.system :as system]
    [clojure.string :as str]
-   [cognitect.anomalies :as anom]))
+   [cognitect.anomalies :as anom])
+  (:import
+   [java.math RoundingMode]))
 
 (set! *warn-on-reflection* true)
 
+(def ^:private ^:const ^long max-coordinate-scale
+  "The number of decimal places of coordinates, which is about one millimeter."
+  8)
+
+(def ^:private ^:const ^long max-coordinate-integral-digits
+  3)
+
+(defn- constrain-coordinate
+  "Rounds `coordinate` to `max-coordinate-scale` decimal places.
+
+  Returns nil if `coordinate` has more than `max-coordinate-integral-digits`
+  integral digits, because it can't be a geographic coordinate.
+
+  Constrained coordinates have only a few digits, while the exact difference of
+  decimals has as many digits as their exponents are apart, which can be
+  billions. Rounding has the same problem, so coordinates that round to zero
+  because of their exponent are replaced instead of rounded."
+  [^BigDecimal coordinate]
+  (let [integral-digits (- (.precision coordinate) (.scale coordinate))]
+    (cond
+      (or (zero? (.signum coordinate))
+          (< integral-digits (- max-coordinate-scale)))
+      0M
+
+      (< max-coordinate-integral-digits integral-digits)
+      nil
+
+      (< max-coordinate-scale (.scale coordinate))
+      (.setScale coordinate max-coordinate-scale RoundingMode/HALF_UP)
+
+      :else
+      coordinate)))
+
 (defn- position->coords [{:keys [longitude latitude]}]
-  (let [lat-val (:value latitude)
-        lon-val (:value longitude)]
+  (let [lat-val (some-> (:value latitude) constrain-coordinate)
+        lon-val (some-> (:value longitude) constrain-coordinate)]
     (when (and lat-val lon-val)
       {:latitude lat-val
        :longitude lon-val})))
@@ -78,7 +113,7 @@
 (defn- parse-latitude [val]
   (when-ok [latitude (parse-decimal-arg val "latitude")]
     (if (<= min-latitude latitude max-latitude)
-      latitude
+      (constrain-coordinate latitude)
       (ba/incorrect (invalid-latitude-msg val)))))
 
 (def ^:private ^:const min-longitude -180.0M)
@@ -93,7 +128,7 @@
 (defn- parse-longitude [val]
   (when-ok [longitude (parse-decimal-arg val "longitude")]
     (if (<= min-longitude longitude max-longitude)
-      longitude
+      (constrain-coordinate longitude)
       (ba/incorrect (invalid-longitude-msg val)))))
 
 (defn- min-distance [{:keys [position]} compiled-values]

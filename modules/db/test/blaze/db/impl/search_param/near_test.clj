@@ -12,7 +12,7 @@
    [blaze.db.test-util :as dtu]
    [blaze.fhir.hash :as hash]
    [blaze.fhir.hash-spec]
-   [blaze.fhir.spec.type]
+   [blaze.fhir.spec.type :as type]
    [blaze.module.test-util :refer [with-system]]
    [blaze.test-util :as tu :refer [satisfies-prop]]
    [clojure.alpha.spec :as s]
@@ -92,6 +92,23 @@
         :longitude := 0M
         :distance := 1000M))
 
+    (testing "coordinates are rounded to 8 decimal places"
+      (given (compile-near-value search-param-registry "51.507220005|-0.127499994999")
+        :latitude := 51.50722001M
+        :longitude := -0.12749999M)
+      (given (compile-near-value search-param-registry "5E-9|4E-9")
+        :latitude := 1E-8M
+        [:longitude zero?] := true))
+
+    (testing "coordinates with extreme exponents are zero"
+      (doseq [value ["1E-10" "1E-100000000" "-1E-2147483647" "0E2147483648"]]
+        (testing value
+          (given (deref (future (compile-near-value search-param-registry
+                                                    (str value "|" value)))
+                        5000 ::timeout)
+            :latitude := 0M
+            :longitude := 0M))))
+
     (testing "With invalid latitude"
       (given (compile-near-value search-param-registry "")
         ::anom/category := ::anom/incorrect
@@ -162,6 +179,35 @@
                     :position
                     {:fhir/type :fhir.Location/position
                      :latitude #fhir/decimal 51.3398M}})))))))
+
+(deftest match-extension-extreme-position-test
+  (with-system [{search-param-registry ::dtu/search-param-registry} dtu/search-param-registry-config]
+    (let [search-param (near-param search-param-registry)
+          match-extension (p/-match-extension-fn
+                           search-param nil
+                           (search-param/compile-values search-param nil ["1|1"]))
+          extension (fn [latitude longitude]
+                      (deref (future
+                               (match-extension
+                                {:fhir/type :fhir/Location :id "0"
+                                 :position
+                                 {:fhir/type :fhir.Location/position
+                                  :latitude (type/decimal (bigdec latitude))
+                                  :longitude (type/decimal (bigdec longitude))}}))
+                             5000 ::timeout))]
+
+      (testing "coordinates very close to zero are handled like zero"
+        (doseq [value ["1E-10" "1E-100000000" "-1E-2147483647" "0E+2147483648"]]
+          (testing value
+            (is (= (extension "0" "0")
+                   (extension value "0")
+                   (extension "0" value))))))
+
+      (testing "a location with a coordinate of 1000 degrees or more has no match extension"
+        (doseq [value ["1000" "-1000" "1E+400" "1E+100000000" "1E+2147483648"]]
+          (testing value
+            (is (nil? (extension value "0")))
+            (is (nil? (extension "0" value)))))))))
 
 (deftest ordered-compartment-index-handles-test
   (with-system [{search-param-registry ::dtu/search-param-registry} dtu/search-param-registry-config]
