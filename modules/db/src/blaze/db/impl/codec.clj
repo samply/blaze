@@ -164,13 +164,26 @@
   [number]
   (-number number))
 
+(defn- hundredths
+  "Returns the number of hundredths of `val`, truncating it at two digits after
+  the decimal point.
+
+  Returns only the low-order 64 bits of a number of hundredths exceeding the
+  range of a long. That number is encoded in existing indices, so it can't be
+  changed without re-indexing.
+
+  Multiplies instead of using `.scaleByPowerOfTen`, because that changes the
+  scale and so throws an ArithmeticException if the exponent of `val` is close
+  to the maximum exponent of a BigDecimal."
+  [^BigDecimal val]
+  (.longValue (.multiply val 100M)))
+
 ;; See https://github.com/danburkert/bytekey/blob/6980b9e33281d875f03f4c9a953b93a384eac085/src/encoder.rs#L258
 ;; And https://cornerwings.github.io/2019/10/lexical-sorting/
 (extend-protocol NumberBytes
   BigDecimal
   (-number [val]
-   ;; Truncate at two digits after the decimal point
-    (-number (.longValue (.scaleByPowerOfTen val 2))))
+    (-number (hundredths val)))
 
   Integer
   (-number [val]

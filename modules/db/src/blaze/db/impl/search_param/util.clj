@@ -131,8 +131,18 @@
 (defn unsupported-prefix-msg [op]
   (format "Unsupported prefix `%s`." (name op)))
 
+(defn- half-unit-in-last-place
+  "Returns half of the unit in the last place of `decimal-value`.
+
+  Never expands the exponent into digits, because that would take minutes or
+  fail for large exponents. Uses the next larger unit for values with the
+  maximum scale, because half of their unit isn't representable."
+  [^BigDecimal decimal-value]
+  (let [scale (min (.scale decimal-value) (dec Integer/MAX_VALUE))]
+    (BigDecimal/valueOf 5 (int (inc scale)))))
+
 (defn eq-value [f ^BigDecimal decimal-value]
-  (let [delta (.movePointLeft 0.5M (.scale decimal-value))]
+  (let [^BigDecimal delta (half-unit-in-last-place decimal-value)]
     {:op :eq
      :lower-bound (f (.subtract decimal-value delta))
      :exact-value (f decimal-value)

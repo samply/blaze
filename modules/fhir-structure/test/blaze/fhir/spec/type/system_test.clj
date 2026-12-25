@@ -125,12 +125,21 @@
   (testing "valid"
     (are [s d] (= d (system/parse-decimal s))
       "1" 1M
-      "1.1" 1.1M))
+      "1.1" 1.1M
+      "1e2147483648" (BigDecimal. BigInteger/ONE Integer/MIN_VALUE)
+      "1e-2147483647" (BigDecimal. BigInteger/ONE Integer/MAX_VALUE)))
 
   (testing "invalid"
     (are [s] (ba/incorrect? (system/parse-decimal s))
       "a"
-      "")))
+      ""))
+
+  (testing "exponent out of range"
+    (are [s] (= (ba/incorrect (format "Invalid decimal value `%s`." s))
+                (system/parse-decimal s))
+      "1e2147483649"
+      "1e-2147483648"
+      "1e99999999999")))
 
 (deftest date-test
   (testing "date?"
