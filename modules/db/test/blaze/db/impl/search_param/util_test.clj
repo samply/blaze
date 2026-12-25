@@ -70,6 +70,36 @@
   (is (= (u/format-skip-indexing-msg #fhir/string "value-132537" "url-132522" "type-132528")
          "Skip indexing value `String{id=null, extension=[], value='value-132537'}` of type `:fhir/string` for search parameter `url-132522` with type `type-132528` because the rule is missing.")))
 
+(deftest eq-value-test
+  (testing "the bounds are half a unit of the last digit apart"
+    (are [value lower-bound upper-bound]
+         (= {:op :eq
+             :lower-bound lower-bound
+             :exact-value value
+             :upper-bound upper-bound}
+            (u/eq-value identity value))
+      23.4M 23.35M 23.45M
+      0M -0.5M 0.5M
+      0.0M -0.05M 0.05M
+      -1M -1.5M -0.5M))
+
+  (testing "with positive exponents"
+    (given (u/eq-value identity 1E+2M)
+      [:lower-bound #(== 50M %)] := true
+      [:upper-bound #(== 150M %)] := true))
+
+  (testing "with extreme exponents"
+    (doseq [value (map bigdec ["1E+100000000" "1E+2147483646" "1E+2147483647"
+                               "-1E+2147483647" "1.5E+2147483647"
+                               "1E+2147483648" "0E+2147483648"
+                               "1E-2147483646" "1E-2147483647"])]
+      (testing (str value)
+        (given (deref (future (u/eq-value identity value)) 5000 ::timeout)
+          :op := :eq
+          :exact-value := value
+          [:lower-bound (partial > value)] := true
+          [:upper-bound (partial < value)] := true)))))
+
 (deftest soundex-test
   (testing "question mark from issue #903"
     (is (empty? (u/soundex "?"))))
