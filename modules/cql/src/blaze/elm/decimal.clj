@@ -42,10 +42,25 @@
   "Maximum decimal (10^28 - 1) / 10^8"
   (* (dec (.scaleByPowerOfTen 1M max-precision)) min-step-size))
 
+(def ^:private ^:const ^long max-magnitude
+  "The maximum allowed absolute magnitude of a decimal coming from FHIR data.
+
+  Well beyond the bounds of a CQL decimal, so that comparisons and unit
+  conversions still see the exact values. Not larger than the magnitude of the
+  largest double, so that conversions to double are always finite."
+  308)
+
+(defn- magnitude
+  "Returns the number of integral digits of `x`.
+
+  Is negative if there are zeros directly after the decimal point."
+  ^long [^BigDecimal x]
+  (- (.precision x) (.scale x)))
+
 (defn within-bounds?
   "Returns true if `x` is withing the bounds of `min` and `max`."
-  [^BigDecimal x]
-  (<= (- (.precision x) (.scale x)) max-integral-digits))
+  [x]
+  (<= (magnitude x) max-integral-digits))
 
 (defn- check-overflow
   "Checks that `x` is withing the bounds of `min` and `max`. Returns nil if not."
@@ -54,10 +69,35 @@
     x))
 
 (defn- constrain-scale
-  "Rounds `x` if it's scale exceeds 8."
+  "Rounds `x` if it's scale exceeds 8.
+
+  Values that round to zero because of their magnitude are replaced instead of
+  rounded, because rounding expands the exponent into digits, which takes
+  seconds or fails for extreme exponents."
   [^BigDecimal x]
-  (if (> (.scale x) max-scale)
-    (.setScale x max-scale RoundingMode/HALF_UP)
+  (cond
+    (<= (.scale x) max-scale) x
+    (< (magnitude x) (- max-scale)) 0E-8M
+    :else (.setScale x max-scale RoundingMode/HALF_UP)))
+
+(defn- extreme-decimal
+  "Returns zero if `x` is zero or close to zero and nil if `x` is large."
+  [^BigDecimal x]
+  (when (or (zero? (.signum x)) (neg? (magnitude x)))
+    0M))
+
+(defn constrain-magnitude
+  "Returns `x` unchanged unless it is a decimal with an extreme exponent.
+
+  Returns zero for decimals extremely close to zero and nil for extremely large
+  decimals.
+
+  Has to be applied to all values coming from FHIR data, because the exponents
+  of FHIR decimals are only limited by the range of an integer. Calculating with
+  such decimals expands the exponent into up to billions of digits."
+  [x]
+  (if (and (decimal? x) (< max-magnitude (abs (magnitude x))))
+    (extreme-decimal x)
     x))
 
 ;; 12.1. Equal
@@ -86,11 +126,11 @@
 (extend-protocol p/Add
   BigDecimal
   (add [x y]
-    (when y
+    (when-let [y (p/to-decimal y)]
       ;; the scale isn't increased here, so it's sufficient to check for
       ;; overflow. using a MathContext doesn't help here, because we need to
       ;; implement fixed-point arithmetic.
-      (check-overflow (.add x (p/to-decimal y))))))
+      (check-overflow (.add x y)))))
 
 ;; 16.3. Ceiling
 (extend-protocol p/Ceiling
@@ -168,8 +208,8 @@
 (extend-protocol p/Multiply
   BigDecimal
   (multiply [x y]
-    (when y
-      (-> (.multiply x (p/to-decimal y)) constrain-scale check-overflow))))
+    (when-let [y (p/to-decimal y)]
+      (-> (.multiply x y) constrain-scale check-overflow))))
 
 ;; 16.15. Negate
 (extend-protocol p/Negate
@@ -206,11 +246,11 @@
 (extend-protocol p/Subtract
   BigDecimal
   (subtract [x y]
-    (when y
+    (when-let [y (p/to-decimal y)]
       ;; the scale isn't increased here, so it's sufficient to check for
       ;; overflow. using a MathContext doesn't help here, because we need to
       ;; implement fixed-point arithmetic.
-      (check-overflow (.subtract x (p/to-decimal y))))))
+      (check-overflow (.subtract x y)))))
 
 ;; 16.21. Successor
 (extend-protocol p/Successor

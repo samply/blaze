@@ -9,6 +9,7 @@
    [blaze.elm.code :as code]
    [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.macros :refer [reify-expr]]
+   [blaze.elm.decimal :as decimal]
    [blaze.elm.protocols :as p]
    [blaze.elm.util :as elm-util]
    [clojure.string :as str])
@@ -33,7 +34,7 @@
     (throw-anom (invalid-structured-type-access-anom coll key)))
   ILookup
   (get [m key]
-    (.valAt m key)))
+    (decimal/constrain-magnitude (.valAt m key))))
 
 (defn- compile-elements [context elements]
   (reduce
@@ -189,7 +190,8 @@
     (-resolve-params [_ parameters]
       (source-property-value-expr (core/-resolve-params source parameters) key))
     (-eval [_ context resource scope]
-      (:value (key (core/-eval source context resource scope))))
+      (decimal/constrain-magnitude
+       (:value (key (core/-eval source context resource scope)))))
     (-form [_]
       `(:value (~key ~(core/-form source))))))
 
@@ -203,7 +205,7 @@
 (defn- scope-property-value-expr [scope-key key]
   (reify-expr core/Expression
     (-eval [_ _ _ scope]
-      (:value (key (get scope scope-key))))
+      (decimal/constrain-magnitude (:value (key (get scope scope-key)))))
     (-form [_]
       `(:value (~key ~(symbol (name scope-key)))))))
 

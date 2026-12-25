@@ -256,6 +256,9 @@
 ;; Property expressions can also be used to access the individual points and
 ;; closed indicators for interval types using the property names low, high,
 ;; lowClosed, and highClosed.
+(defn- quantity-with-value [value]
+  (type/quantity {:value value}))
+
 (deftest compile-property-test
   (testing "with scope"
     (testing "with entity supplied over query context"
@@ -410,7 +413,16 @@
           (ctu/testing-equals-hash-code elm)
 
           (testing "form"
-            (has-form expr '(:value R)))))))
+            (has-form expr '(:value R)))))
+
+      (testing "the value of a FHIR decimal with an extreme exponent"
+        (are [elm x value res] (= res (core/-eval (c/compile {:eval-context "Patient"} elm) nil nil {"R" (x (type/decimal value))}))
+          #elm/scope-property ["R" "value.value"] quantity-with-value 5E-11M 5E-11M
+          #elm/scope-property ["R" "value.value"] quantity-with-value (bigdec "1E-2147483647") 0M
+          #elm/scope-property ["R" "value.value"] quantity-with-value (bigdec "1E+2147483648") nil
+          #elm/scope-property ["R" "value"] identity 5E-11M 5E-11M
+          #elm/scope-property ["R" "value"] identity (bigdec "1E-2147483647") 0M
+          #elm/scope-property ["R" "value"] identity (bigdec "1E+2147483648") nil))))
 
   (testing "with source"
     (testing "Patient.identifier"
@@ -596,6 +608,21 @@
 
         (testing "form"
           (has-form expr '(:value (expr-ref "Observation"))))))
+
+    (testing "the value of a FHIR decimal with an extreme exponent"
+      (let [expression-defs
+            (fn [value]
+              {"Quantity"
+               {:expression (type/quantity {:value (type/decimal value)})}})]
+        (doseq [elm [#elm/source-property [#elm/expression-ref "Quantity" "value.value"]
+                     #elm/source-property [#elm/source-property [#elm/expression-ref "Quantity" "value"] "value"]]
+                :let [library {:statements {:def [{:type "ExpressionDef"
+                                                   :name "Quantity"}]}}
+                      expr (c/compile {:library library :eval-context "Patient"} elm)]]
+          (are [value res] (= res (core/-eval expr {:expression-defs (expression-defs value)} nil nil))
+            5E-11M 5E-11M
+            (bigdec "1E-2147483647") 0M
+            (bigdec "1E+2147483648") nil))))
 
     (testing "Tuple"
       (are [elm result] (= result (c/compile {} elm))
