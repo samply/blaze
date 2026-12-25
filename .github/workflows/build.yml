@@ -1955,6 +1955,9 @@ jobs:
     - name: Create and Transaction with Null Elements in Primitive Arrays
       run: .github/scripts/null-in-primitive-array.sh
 
+    - name: Create and Transaction with Malformed JSON
+      run: .github/scripts/malformed-json.sh
+
     - name: Conditional Create
       run: .github/scripts/conditional-create.sh
 

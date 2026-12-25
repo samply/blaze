@@ -66,13 +66,16 @@
     Reference RelatedArtifact SampledData Signature Timing
     Timing$Repeat TriggerDefinition UsageContext]
    [clojure.lang PersistentVector RT]
-   [com.fasterxml.jackson.core JsonFactory JsonParseException JsonParser JsonToken StreamReadConstraints]
-   [com.fasterxml.jackson.core.exc InputCoercionException]
+   [com.fasterxml.jackson.core
+    JsonFactory JsonParser JsonProcessingException JsonToken
+    StreamReadConstraints]
+   [com.fasterxml.jackson.core.exc
+    InputCoercionException StreamConstraintsException]
    [com.fasterxml.jackson.core.io JsonEOFException]
    [com.fasterxml.jackson.core.util JsonParserSequence]
    [com.fasterxml.jackson.databind.util TokenBuffer]
    [com.fasterxml.jackson.dataformat.cbor CBORFactory]
-   [java.io InputStream OutputStream Reader]
+   [java.io CharConversionException InputStream OutputStream Reader]
    [java.util ArrayList HashMap List]))
 
 (set! *warn-on-reflection* true)
@@ -439,52 +442,87 @@
     (seq locator)
     (assoc :fhir.issues/expression (expression locator))))
 
+(defn- in-escape-sequence?
+  "Tests whether the input ended inside of an escape sequence.
+
+  The token being decoded doesn't tell this, because it's always a string value,
+  even if the escape sequence is part of a property name."
+  [^JsonEOFException e]
+  (str/ends-with? (.getOriginalMessage e) "in character escape sequence"))
+
 (defn- unexpected-end-of-input-msg [^JsonEOFException e]
-  (condp-identical (.getTokenBeingDecoded e)
-    JsonToken/FIELD_NAME "Unexpected end of input while parsing a field name."
-    "Unexpected end of input."))
+  (if (in-escape-sequence? e)
+    "Unexpected end of input in an escape sequence."
+    (condp-identical (.getTokenBeingDecoded e)
+      JsonToken/FIELD_NAME "Unexpected end of input while parsing a field name."
+      JsonToken/VALUE_STRING "Unexpected end of input while reading a string value."
+      "Unexpected end of input.")))
+
+(defn- malformed-string-msg
+  "Returns the message of `e` if it says what is wrong with a string, which is
+  either a value or a property name. Returns nil otherwise.
+
+  The messages of other errors shouldn't be shown, because they can contain
+  internals of the parser, like the names of features."
+  [^JsonProcessingException e]
+  (re-matches
+   #"(?s)Illegal unquoted character.*|Invalid UTF-8.*|Unrecognized character escape.*|.*expected a hex-digit for character escape sequence"
+   (.getOriginalMessage e)))
+
+(defn- parse-exception-msg [e]
+  (condp instance? e
+    JsonEOFException (unexpected-end-of-input-msg e)
+    ;; the other lines contain the location in the source
+    InputCoercionException (first (str/split-lines (ex-message e)))
+    StreamConstraintsException "Limit on nesting depth, property name length or number length exceeded."
+    CharConversionException "Invalid character encoding."
+    (or (malformed-string-msg e) "JSON parsing error.")))
 
 (defn- parse-exception-anom [e locator]
-  (let [msg (if (instance? JsonEOFException e)
-              (unexpected-end-of-input-msg e)
-              "JSON parsing error.")]
+  (let [msg (parse-exception-msg e)]
     (ba/incorrect msg :fhir/issues [(fhir-issue msg locator)])))
 
+(defmacro ^:private try-parse
+  "Evaluates `body`, which calls methods of a JsonParser, and returns its value
+  or an anomaly if the input is malformed.
+
+  Other IOExceptions are not caught, because errors reading from the source say
+  nothing about the input.
+
+  The `locator` form is evaluated only on error."
+  [locator & body]
+  `(try
+     ~@body
+     (catch JsonProcessingException e#
+       (parse-exception-anom e# ~locator))
+     (catch CharConversionException e#
+       (parse-exception-anom e# ~locator))))
+
 (defn- next-token! [parser locator]
-  (try
-    (.nextToken ^JsonParser parser)
-    (catch JsonParseException e
-      (parse-exception-anom e locator))))
+  (try-parse locator
+    (.nextToken ^JsonParser parser)))
 
 (defmacro current-name [parser]
   `(.currentName ~(with-meta parser {:tag `JsonParser})))
 
-(defn- unexpected-end-of-string-anom [locator]
-  (let [msg "Unexpected end of input while reading a string value."]
-    (ba/incorrect msg :fhir/issues [(fhir-issue msg locator)])))
-
 (defn- get-text
-  "Returns the text of the current token of `parser`.
+  "Returns the text of the current token of `parser` or an anomaly if it's
+  malformed.
 
   The three-arity version takes the locator of the parent and the `path` of the
   property separately and creates the locator of the property only on error."
   ([parser locator]
-   (try
-     (.getText ^JsonParser parser)
-     (catch JsonEOFException _
-       (unexpected-end-of-string-anom locator))))
+   (try-parse locator
+     (.getText ^JsonParser parser)))
   ([parser locator path]
-   (try
-     (.getText ^JsonParser parser)
-     (catch JsonEOFException _
-       (unexpected-end-of-string-anom (cons path locator))))))
-
-(defn- input-coercion-anom [e locator]
-  (let [msg (first (str/split-lines (ex-message e)))]
-    (ba/incorrect msg :fhir/issues [(fhir-issue msg locator)])))
+   (try-parse (cons path locator)
+     (.getText ^JsonParser parser))))
 
 (defn- get-long
-  "Returns the long value of the current token of `parser`.
+  "Returns the long value of the current token of `parser` or an anomaly if it's
+  out of range.
+
+  No other errors are possible, because the token is already read completely.
 
   The three-arity version takes the locator of the parent and the `path` of the
   property separately and creates the locator of the property only on error."
@@ -492,15 +530,35 @@
    (try
      (.getLongValue ^JsonParser parser)
      (catch InputCoercionException e
-       (input-coercion-anom e locator))))
+       (parse-exception-anom e locator))))
   ([parser locator path]
    (try
      (.getLongValue ^JsonParser parser)
      (catch InputCoercionException e
-       (input-coercion-anom e (cons path locator))))))
+       (parse-exception-anom e (cons path locator))))))
 
-(defn- get-decimal [parser]
-  (.getDecimalValue ^JsonParser parser))
+(defn- invalid-decimal-anom [parser locator]
+  (let [msg (format "Invalid decimal value `%s`." (.getText ^JsonParser parser))]
+    (ba/incorrect msg :fhir/issues [(fhir-issue msg locator)])))
+
+(defn- get-decimal
+  "Returns the decimal value of the current token of `parser` or an anomaly if
+  it can't be represented as BigDecimal.
+
+  No other errors are possible, because the token is already read completely.
+
+  The three-arity version takes the locator of the parent and the `path` of the
+  property separately and creates the locator of the property only on error."
+  ([parser locator]
+   (try
+     (.getDecimalValue ^JsonParser parser)
+     (catch NumberFormatException _
+       (invalid-decimal-anom parser locator))))
+  ([parser locator path]
+   (try
+     (.getDecimalValue ^JsonParser parser)
+     (catch NumberFormatException _
+       (invalid-decimal-anom parser (cons path locator))))))
 
 (defn- get-current-value [parser locator]
   (condp-identical (current-token parser)
@@ -514,7 +572,8 @@
     (when-ok [number (get-long parser locator)]
       (format "integer value %d" number))
     JsonToken/VALUE_NUMBER_FLOAT
-    (format "float value %s" (.getDecimalValue ^JsonParser parser))
+    (when-ok [number (get-decimal parser locator)]
+      (format "float value %s" number))
     JsonToken/START_OBJECT "object start"
     JsonToken/START_ARRAY "array start"
     (format "token %s" (current-token parser))))
@@ -672,10 +731,9 @@
 (defn- primitive-value-handler
   "Returns a property-handler for the value part of primitive properties.
 
-  In the one-token version, `extract-value` takes a parser, the locator of the
-  parent and the `path` of the property and returns either the value or an
-  anomaly. In the two-token version, `extract-value` takes only a parser and
-  can't fail."
+  The function `extract-value` takes a parser, the locator of the parent and the
+  `path` of the property and returns either the value or an anomaly. In the
+  two-token version, `token-2` is handled like `token-1`."
   {:arglists
    '([property-handler-definition constructor token extract-value expected-type]
      [property-handler-definition constructor token-1 token-2 extract-value
@@ -719,44 +777,38 @@
    (let [path (name key)
          slot (long slot)
          assoc-value (primitive-value-assoc def constructor)
-         assoc-many-value (primitive-many-value-assoc def constructor)]
+         assoc-many-value (primitive-many-value-assoc def constructor)
+         unify-token #(if (identical? token-2 %) token-1 %)]
      (if (= :single cardinality)
        (fn primitive-property-handler-two-tokens-cardinality-single [parser locator m]
-         (cond-next-token parser locator
-           token-1
-           (assoc-value m (extract-value parser) locator)
-           token-2
-           (assoc-value m (extract-value parser) locator)
-           (incorrect-value-anom parser (cons path locator) expected-type)))
+         (when-ok [t (next-token! parser locator)]
+           (condp-identical (unify-token t)
+             token-1
+             (when-ok [value (extract-value parser locator path)]
+               (assoc-value m value locator))
+             (incorrect-value-anom parser (cons path locator) expected-type))))
        (fn primitive-property-handler-two-tokens-cardinality-many [parser locator m]
-         (cond-next-token parser locator
-           JsonToken/START_ARRAY
-           (loop [l (ArrayList. ^List (get-value m slot [])) i 0]
-             (when-ok [t (next-token! parser locator)]
-               (condp-identical t
-                 token-1
-                 (let [value (extract-value parser)]
-                   (if-some [primitive-value (when (< i (.size l)) (.get l i))]
-                     (if (some? (:value primitive-value))
-                       (duplicate-property-anom field-name locator)
-                       (recur (doto l (.set i (assoc primitive-value :value value))) (inc i)))
-                     (recur (set-value! l i (constructor value)) (inc i))))
-                 token-2
-                 (let [value (extract-value parser)]
-                   (if-some [primitive-value (when (< i (.size l)) (.get l i))]
-                     (if (some? (:value primitive-value))
-                       (duplicate-property-anom field-name locator)
-                       (recur (doto l (.set i (assoc primitive-value :value value))) (inc i)))
-                     (recur (set-value! l i (constructor value)) (inc i))))
-                 JsonToken/END_ARRAY (put-value! m slot (PersistentVector/create ^List l))
-                 JsonToken/VALUE_NULL
-                 (recur (add-null-placeholder! m slot expected-type l i) (inc i))
-                 (incorrect-value-anom parser (cons path locator) expected-type))))
-           token-1
-           (assoc-many-value m (extract-value parser) locator)
-           token-2
-           (assoc-many-value m (extract-value parser) locator)
-           (incorrect-value-anom parser (cons path locator) expected-type)))))))
+         (when-ok [t (next-token! parser locator)]
+           (condp-identical (unify-token t)
+             JsonToken/START_ARRAY
+             (loop [l (ArrayList. ^List (get-value m slot [])) i 0]
+               (when-ok [t (next-token! parser locator)]
+                 (condp-identical (unify-token t)
+                   token-1
+                   (when-ok [value (extract-value parser locator path)]
+                     (if-some [primitive-value (when (< i (.size l)) (.get l i))]
+                       (if (some? (:value primitive-value))
+                         (duplicate-property-anom field-name locator)
+                         (recur (doto l (.set i (assoc primitive-value :value value))) (inc i)))
+                       (recur (set-value! l i (constructor value)) (inc i))))
+                   JsonToken/END_ARRAY (put-value! m slot (PersistentVector/create ^List l))
+                   JsonToken/VALUE_NULL
+                   (recur (add-null-placeholder! m slot expected-type l i) (inc i))
+                   (incorrect-value-anom parser (cons path locator) expected-type))))
+             token-1
+             (when-ok [value (extract-value parser locator path)]
+               (assoc-many-value m value locator))
+             (incorrect-value-anom parser (cons path locator) expected-type))))))))
 
 (defmacro recur-ok [expr-form]
   `(when-ok [r# ~expr-form]
@@ -1182,6 +1234,10 @@
   (let [msg (format "Incorrect resource type `%s`. Expected type is `%s`." type expected-type)]
     (ba/incorrect msg :fhir/issues [(fhir-issue msg locator)])))
 
+(defn- skip-children! [parser locator]
+  (try-parse locator
+    (.skipChildren ^JsonParser parser)))
+
 (defn- skip-value!
   "Reads and discards the value of the current property without materializing it.
 
@@ -1189,13 +1245,15 @@
   whole subtree is skipped via Jackson's `.skipChildren`; a scalar token is
   simply consumed. Used both for unknown properties (when
   `fail-on-unknown-property` is false) and for non-summary properties when
-  parsing the summary variant, where no property-handler exists for the field."
+  parsing the summary variant, where no property-handler exists for the field.
+
+  Returns an anomaly if the value is malformed."
   [parser locator]
   (cond-next-token parser locator
     JsonToken/START_OBJECT
-    (.skipChildren ^JsonParser parser)
+    (skip-children! parser locator)
     JsonToken/START_ARRAY
-    (.skipChildren ^JsonParser parser)
+    (skip-children! parser locator)
     nil))
 
 (defn- read-resource-type
@@ -1203,7 +1261,7 @@
   is already read."
   [parser locator]
   (cond-next-token parser locator
-    JsonToken/VALUE_STRING (get-text parser locator)
+    JsonToken/VALUE_STRING (get-text parser locator "resourceType")
     (incorrect-value-anom parser (cons "resourceType" locator) "string")))
 
 (defn- check-keys
@@ -1252,7 +1310,8 @@
                      (incorrect-type-anom locator s type)))
                  (if fail-on-unknown-property
                    (unknown-property-anom locator field-name)
-                   (do (skip-value! parser locator) (recur resource))))))
+                   (when-ok [_ (skip-value! parser locator)]
+                     (recur resource))))))
            JsonToken/END_OBJECT
            (when-ok [resource (handle-null-elements keys resource locator)]
              (finalize resource))))))))
@@ -1275,7 +1334,8 @@
                (recur-ok (handler parser locator value))
                (if fail-on-unknown-property
                  (unknown-property-anom locator field-name)
-                 (do (skip-value! parser locator) (recur value)))))
+                 (when-ok [_ (skip-value! parser locator)]
+                   (recur value)))))
            JsonToken/END_OBJECT
            (when-ok [value (handle-null-elements keys value locator)]
              (finalize value))))))))
@@ -1340,6 +1400,17 @@
   (let [msg "Missing property `resourceType`."]
     (ba/incorrect msg :fhir/issues [(fhir-issue msg locator)])))
 
+(defn- copy-current-token!
+  "Copies the current token of `parser` into `buffer`.
+
+  Returns an anomaly if the token is malformed."
+  [^TokenBuffer buffer ^JsonParser parser locator]
+  (if (identical? JsonToken/VALUE_NUMBER_FLOAT (current-token parser))
+    (when-ok [number (get-decimal parser locator)]
+      (.writeNumber buffer ^BigDecimal number))
+    (try-parse locator
+      (.copyCurrentEvent buffer parser))))
+
 (defn- copy-property!
   "Copies the current property, field name and value, of `parser` into
   `buffer`.
@@ -1347,22 +1418,17 @@
   Floating-point numbers are copied as BigDecimal, so that they are read with
   the same value as from `parser` itself. The TokenBuffer would keep CBOR float
   values as Float, which it reads back through double."
-  [^TokenBuffer buffer ^JsonParser parser locator]
-  (try
-    (.copyCurrentEvent buffer parser)
-    (loop [depth 0]
-      (let [token (.nextToken parser)]
-        (if (identical? JsonToken/VALUE_NUMBER_FLOAT token)
-          (.writeNumber buffer (.getDecimalValue parser))
-          (.copyCurrentEvent buffer parser))
-        (let [depth (cond-else
-                      (.isStructStart token) (inc depth)
-                      (.isStructEnd token) (dec depth)
-                      depth)]
-          (when (pos? depth)
-            (recur depth)))))
-    (catch JsonParseException e
-      (parse-exception-anom e locator))))
+  [^TokenBuffer buffer parser locator]
+  (.writeFieldName buffer ^String (current-name parser))
+  (loop [depth 0]
+    (when-ok [token (next-token! parser locator)
+              _ (copy-current-token! buffer parser locator)]
+      (let [depth (cond-else
+                    (.isStructStart ^JsonToken token) (inc depth)
+                    (.isStructEnd ^JsonToken token) (dec depth)
+                    depth)]
+        (when (pos? depth)
+          (recur depth))))))
 
 (defn- resource-type-and-parser
   "Returns a tuple of the resource type and a parser positioned before the
@@ -1474,6 +1540,9 @@
 (defn- prefix-msg [msg]
   (str "Invalid JSON representation of a resource. " msg))
 
+(defn- prefix-anom-msg [anomaly]
+  (update anomaly ::anom/message prefix-msg))
+
 (defn- read-value
   "Reads a complex value from `parser` using `handler`.
 
@@ -1483,7 +1552,7 @@
   The handler will determine the type of the value."
   [parser locator handler]
   (-> (read-value* parser locator handler)
-      (ba/exceptionally #(update % ::anom/message prefix-msg))))
+      (ba/exceptionally prefix-anom-msg)))
 
 (def ^:private stream-read-constraints
   (-> (StreamReadConstraints/builder)
@@ -1512,6 +1581,23 @@
       (.streamReadConstraints stream-read-constraints)
       (.build)))
 
+(defn- create-json-parser
+  "Creates a JSON parser reading from `source`.
+
+  Returns an anomaly if the character encoding, which is detected on creation,
+  is invalid."
+  [source locator]
+  (try
+    (-create-parser source json-factory)
+    (catch CharConversionException e
+      (parse-exception-anom e locator))))
+
+(defn- read-json [source locator handler]
+  (if-ok [parser (create-json-parser source locator)]
+    (with-open [^JsonParser parser parser]
+      (read-value parser locator handler))
+    prefix-anom-msg))
+
 (defn parse-json
   "Parses a complex value from JSON `source`.
 
@@ -1522,12 +1608,10 @@
   
   Returns an anomaly in case of errors."
   ([type-handlers source]
-   (with-open [parser (-create-parser source json-factory)]
-     (read-value parser nil (:Resource type-handlers))))
+   (read-json source nil (:Resource type-handlers)))
   ([type-handlers type source]
    (if-some [handler (get type-handlers (keyword type))]
-     (with-open [parser (-create-parser source json-factory)]
-       (read-value parser (RT/list type) handler))
+     (read-json source (RT/list type) handler)
      (unsupported-type-anom type))))
 
 (defn write-json [type-handlers out value]

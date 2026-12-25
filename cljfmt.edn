@@ -28,6 +28,8 @@
   value-set-validate-code [[:block 1]]
   given-parse-json [[:block 1]]
   given-parse-cbor [[:block 1]]
+  given-parse-error [[:block 1]]
+  try-parse [[:block 1]]
   cond-next-token [[:block 2]]
   cond-else [[:block 0]]
   condp-identical [[:block 1]]

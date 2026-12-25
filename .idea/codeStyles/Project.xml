@@ -26,8 +26,10 @@
           <entry key="blaze.fhir.spec-test/size-test" value="-1" />
           <entry key="blaze.fhir.spec-test/testing-all-fhir-versions" value="-1" />
           <entry key="blaze.fhir.spec.resource-test/given-parse-cbor" value="-1" />
+          <entry key="blaze.fhir.spec.resource-test/given-parse-error" value="-1" />
           <entry key="blaze.fhir.spec.resource-test/given-parse-json" value="-1" />
           <entry key="blaze.fhir.spec.resource/cond-next-token" value="-1" />
+          <entry key="blaze.fhir.spec.resource/try-parse" value="-1" />
           <entry key="blaze.fhir.spec.type/def-extend-protocol-primitive" value="-1" />
           <entry key="blaze.fhir.test-util/given-failed-future" value="1" />
           <entry key="blaze.interaction.create-test/with-handler" value="1" />
@@ -55,6 +57,8 @@
           <entry key="blaze.test-util/given-failed-future" value="-1" />
           <entry key="blaze.test-util/given-thrown" value="-1" />
           <entry key="blaze.test-util/satisfies-prop" value="-1" />
+          <entry key="blaze.util/cond-else" value="-1" />
+          <entry key="blaze.util/condp-identical" value="-1" />
           <entry key="clojure.core/assoc" value="1000" />
           <entry key="clojure.core/comment" value="-1" />
           <entry key="clojure.core/cond-&gt;" value="1" />

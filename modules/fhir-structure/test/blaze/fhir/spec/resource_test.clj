@@ -9,13 +9,15 @@
    [blaze.fhir.test-util :refer [structure-definition-repo]]
    [blaze.test-util :as tu]
    [clojure.spec.test.alpha :as st]
-   [clojure.test :as test :refer [deftest testing]]
+   [clojure.string :as str]
+   [clojure.test :as test :refer [deftest is testing]]
    [cognitect.anomalies :as anom]
    [integrant.core :as ig]
    [jsonista.core :as j]
    [juxt.iota :refer [given]])
   (:import
-   [com.fasterxml.jackson.dataformat.cbor CBORFactory]))
+   [com.fasterxml.jackson.dataformat.cbor CBORFactory]
+   [java.io ByteArrayInputStream IOException InputStream SequenceInputStream]))
 
 (set! *warn-on-reflection* true)
 (st/instrument)
@@ -564,6 +566,7 @@
     (doseq [[json msg] [["{}" "Missing property `resourceType`."]
                         ["{\"gender\":\"female\"}" "Missing property `resourceType`."]
                         ["{\"gender\":" "Unexpected end of input."]
+                        ["{\"gender\":\"a" "Unexpected end of input while reading a string value."]
                         ["{\"name\":[{\"family\":0e]}]}" "JSON parsing error."]]]
       (given (parse-json json)
         ::anom/category := ::anom/incorrect
@@ -591,6 +594,255 @@
         {:type "collection" :entry [{:resource {:resourceType "summary/Patient"}}]}
         ::anom/category := ::anom/unsupported
         ::anom/message := "Invalid JSON representation of a resource. Unsupported type `summary/Patient`."))))
+
+(def ^:private lenient-json-context
+  (ig/init-key
+   :blaze.fhir/parsing-context
+   {:structure-definition-repo structure-definition-repo
+    :fail-on-unknown-property false}))
+
+(def ^:private limit-exceeded-msg
+  "Limit on nesting depth, property name length or number length exceeded.")
+
+(defn- digits [n]
+  (str/join (repeat n "1")))
+
+(defn- bytes-of
+  "Returns a byte array of `parts` which are either strings, encoded as UTF-8, or
+  single unsigned bytes."
+  [& parts]
+  (byte-array (mapcat #(if (string? %) (.getBytes ^String % "UTF-8") [(unchecked-byte %)]) parts)))
+
+(defmacro given-parse-error
+  "Asserts that `result` is an anomaly with a single issue with `msg` at
+  `expression`."
+  [result msg expression]
+  `(given ~result
+     ::anom/category := ::anom/incorrect
+     ::anom/message := (str "Invalid JSON representation of a resource. " ~msg)
+     [:fhir/issues count] := 1
+     [:fhir/issues 0 :fhir.issues/code] := "invariant"
+     [:fhir/issues 0 :fhir.issues/diagnostics] := ~msg
+     [:fhir/issues 0 :fhir.issues/expression] := ~expression))
+
+(deftest parse-json-malformed-string-test
+  (doseq [[name value msg]
+          [["unescaped control character" ["\"a" 1 "\""]
+            "Illegal unquoted character ((CTRL-CHAR, code 1)): has to be escaped using backslash to be included in string value"]
+           ["invalid UTF-8" ["\"a" 0xff "\""]
+            "Invalid UTF-8 start byte 0xff"]
+           ["unknown escape sequence" ["\"\\x\""]
+            "Unrecognized character escape 'x' (code 120)"]
+           ["unknown escape sequence with a line separator" ["\"\\\u2028\""]
+            "Unrecognized character escape '\u2028' (code 8232 / 0x2028)"]
+           ["invalid Unicode escape sequence" ["\"\\u00z0\""]
+            "Unexpected character ('z' (code 122)): expected a hex-digit for character escape sequence"]]]
+    (testing name
+      (testing "in a primitive property"
+        (given-parse-error (parse-json "Patient" (apply bytes-of (concat ["{\"gender\":"] value ["}"])))
+          msg "Patient.gender"))
+
+      (testing "in an array"
+        (given-parse-error (parse-json "Patient" (apply bytes-of (concat ["{\"name\":[{\"given\":["] value ["]}]}"])))
+          msg "Patient.name[0].given"))
+
+      (testing "in the id"
+        (given-parse-error (parse-json "Patient" (apply bytes-of (concat ["{\"id\":"] value ["}"])))
+          msg "Patient.id"))
+
+      (testing "in a property not expecting a string"
+        (given-parse-error (parse-json "Patient" (apply bytes-of (concat ["{\"active\":"] value ["}"])))
+          msg "Patient.active"))
+
+      (testing "in the resourceType"
+        (given-parse-error (parse-json (apply bytes-of (concat ["{\"resourceType\":"] value ["}"])))
+          msg "resourceType"))
+
+      (testing "before the resourceType"
+        (given-parse-error (parse-json (apply bytes-of (concat ["{\"gender\":"] value [",\"resourceType\":\"Patient\"}"])))
+          msg nil))
+
+      (testing "in an unknown property that is skipped"
+        (given-parse-error (res/parse-json lenient-json-context "Patient" (apply bytes-of (concat ["{\"foo\":{\"bar\":"] value ["}}"])))
+          msg "Patient"))))
+
+  (testing "in a property name"
+    (doseq [[name msg] [[["a" 1] "Illegal unquoted character ((CTRL-CHAR, code 1)): has to be escaped using backslash to be included in name"]
+                        [["\\x"] "Unrecognized character escape 'x' (code 120)"]]]
+      (given-parse-error (parse-json "Patient" (apply bytes-of (concat ["{\""] name ["\":1}"])))
+        msg "Patient")))
+
+  (testing "end of input inside of an escape sequence"
+    (doseq [escape-sequence ["\\" "\\u00"]]
+      (testing "in a value"
+        (given-parse-error (parse-json "Patient" (str "{\"gender\":\"a" escape-sequence))
+          "Unexpected end of input in an escape sequence." "Patient.gender"))
+
+      (testing "in a property name"
+        (given-parse-error (parse-json "Patient" (str "{\"gend" escape-sequence))
+          "Unexpected end of input in an escape sequence." "Patient"))))
+
+  (testing "other errors don't expose internals of the parser"
+    (doseq [value ["foo" "[1}" "/" "+1"]]
+      (given-parse-error (res/parse-json lenient-json-context "Patient" (format "{\"foo\":%s}" value))
+        "JSON parsing error." "Patient"))))
+
+(deftest parse-json-malformed-number-test
+  (doseq [[value msg] [["1e10000000000" "Invalid decimal value `1e10000000000`."]
+                       ["1.1e10000000000" "Invalid decimal value `1.1e10000000000`."]]]
+    (testing "in a decimal property"
+      (given-parse-error (parse-json "Quantity" (format "{\"value\":%s}" value))
+        msg "Quantity.value"))
+
+    (testing "in a decimal property with cardinality many"
+      (doseq [json-value [value (format "[%s]" value) (format "[1,%s]" value)]]
+        (given-parse-error (parse-json "MolecularSequence" (format "{\"quality\":{\"roc\":{\"precision\":%s}}}" json-value))
+          msg "MolecularSequence.quality[0].roc.precision")))
+
+    (testing "in a property not expecting a number"
+      (given-parse-error (parse-json "Patient" (format "{\"gender\":%s}" value))
+        msg "Patient.gender"))
+
+    (testing "before the resourceType"
+      (given-parse-error (parse-json (format "{\"valueQuantity\":{\"value\":%s},\"resourceType\":\"Observation\"}" value))
+        msg nil))))
+
+(deftest parse-json-limit-exceeded-test
+  (testing "nesting depth"
+    (given-parse-error (parse-json (str "{\"foo\":" (str/join (repeat 1001 "["))))
+      limit-exceeded-msg nil)
+
+    (testing "in an unknown property that is skipped"
+      (given-parse-error (res/parse-json lenient-json-context "Patient" (str "{\"foo\":" (str/join (repeat 1001 "["))))
+        limit-exceeded-msg "Patient")))
+
+  (testing "number length"
+    (doseq [value [(digits 1001) (str "1." (digits 1000))]]
+      (given-parse-error (parse-json "Quantity" (format "{\"value\":%s}" value))
+        limit-exceeded-msg "Quantity")
+
+      (testing "before the resourceType"
+        (given-parse-error (parse-json (format "{\"valueQuantity\":{\"value\":%s},\"resourceType\":\"Observation\"}" value))
+          limit-exceeded-msg nil))))
+
+  (testing "property name length"
+    (given-parse-error (parse-json "Patient" (format "{\"%s\":1}" (digits 50001)))
+      limit-exceeded-msg "Patient")))
+
+(defn- utf-32-with-invalid-char
+  "Returns `start-of-json` followed by a string value that contains a character
+  above the Unicode range, encoded as UTF-32.
+
+  The string value is longer than the read buffer of the parser, so that the
+  invalid character is found while reading the value and not already before."
+  [start-of-json]
+  (byte-array
+   (concat (.getBytes (str start-of-json "\"" (digits 10000)) "UTF-32BE")
+           (bytes-of 0x7f 0x7f 0x7f 0x7f))))
+
+(deftest parse-json-invalid-encoding-test
+  (doseq [source [;; EOF inside of the first character
+                  (bytes-of 0 0 0xfe 0xff 0 0)
+                  ;; EOF inside of the second character
+                  (bytes-of 0 0 0 0x7b 0 0)
+                  ;; character above the Unicode range
+                  (bytes-of 0 0 0 0x7b 0x7f 0x7f 0x7f 0x7f)
+                  ;; unsupported byte order
+                  (bytes-of 0 0 0xff 0xfe 0 0)]]
+    (testing "with type"
+      (given-parse-error (parse-json "Patient" source)
+        "Invalid character encoding." "Patient")
+
+      (given-parse-error (parse-json "Patient" (ByteArrayInputStream. source))
+        "Invalid character encoding." "Patient"))
+
+    (testing "without type"
+      (given-parse-error (parse-json source)
+        "Invalid character encoding." nil)))
+
+  (testing "inside of a string value"
+    (testing "in a primitive property"
+      (given-parse-error (parse-json "Patient" (utf-32-with-invalid-char "{\"gender\":"))
+        "Invalid character encoding." "Patient.gender"))
+
+    (testing "in an array"
+      (given-parse-error (parse-json "Patient" (utf-32-with-invalid-char "{\"name\":[{\"given\":["))
+        "Invalid character encoding." "Patient.name[0].given"))
+
+    (testing "in a property not expecting a string"
+      (given-parse-error (parse-json "Patient" (utf-32-with-invalid-char "{\"active\":"))
+        "Invalid character encoding." "Patient.active"))
+
+    (testing "in the resourceType"
+      (given-parse-error (parse-json (utf-32-with-invalid-char "{\"resourceType\":"))
+        "Invalid character encoding." "resourceType"))
+
+    (testing "before the resourceType"
+      (given-parse-error (parse-json (utf-32-with-invalid-char "{\"gender\":"))
+        "Invalid character encoding." nil))
+
+    (testing "in an unknown property that is skipped"
+      (given-parse-error (res/parse-json lenient-json-context "Patient" (utf-32-with-invalid-char "{\"foo\":{\"bar\":"))
+        "Invalid character encoding." "Patient"))))
+
+(defn- failing-input-stream
+  "Returns an input stream that fails after `source` is read."
+  [source]
+  (SequenceInputStream.
+   (ByteArrayInputStream. (bytes-of source))
+   (proxy [InputStream] []
+     (read
+       ([] (throw (IOException. "msg-131540")))
+       ([_ _ _] (throw (IOException. "msg-131540")))))))
+
+(deftest parse-json-source-error-test
+  (testing "errors reading from the source aren't reported as malformed input"
+    (doseq [source ["" "{\"gender\":" "{\"gender\":\"a"]]
+      (is (thrown-with-msg? IOException #"msg-131540"
+                            (parse-json "Patient" (failing-input-stream source)))))))
+
+(deftest parse-cbor-malformed-test
+  (testing "end of input after the property name"
+    (given-parse-error (parse-cbor "Quantity" (bytes-of 0xbf 0x65 "value"))
+      "Unexpected end of input." "Quantity")
+
+    (given-parse-error (parse-cbor "MolecularSequence" (bytes-of 0xbf 0x67 "quality" 0xbf 0x63 "roc" 0xbf 0x69 "precision"))
+      "Unexpected end of input." "MolecularSequence.quality[0].roc"))
+
+  (testing "invalid UTF-8"
+    (given-parse-error (parse-cbor "Quantity" (bytes-of 0xbf 0x64 "unit" 0x62 "a" 0xff 0xff))
+      "Invalid UTF-8 start byte 0xff" "Quantity.unit"))
+
+  (testing "decimal values without a decimal representation"
+    (doseq [[value msg] [[[0xf9 0x7e 0x00] "Invalid decimal value `NaN`."]
+                         [[0xf9 0x7c 0x00] "Invalid decimal value `Infinity`."]
+                         [[0xf9 0xfc 0x00] "Invalid decimal value `-Infinity`."]]]
+      (given-parse-error (parse-cbor "Quantity" (apply bytes-of (concat [0xbf 0x65 "value"] value [0xff])))
+        msg "Quantity.value"))))
+
+(deftest parse-json-skip-unknown-property-test
+  (testing "valid values are skipped"
+    (doseq [value ["1" "\"a\"" "null" "[1,{\"a\":[2]}]" "{\"a\":[1,{}]}"]]
+      (given (res/parse-json lenient-json-context "Patient" (format "{\"foo\":%s,\"gender\":\"male\"}" value))
+        :fhir/type := :fhir/Patient
+        :gender := #fhir/code "male")
+
+      (given (res/parse-json lenient-json-context "HumanName" (format "{\"foo\":%s,\"family\":\"a\"}" value))
+        :fhir/type := :fhir/HumanName
+        :family := #fhir/string "a")))
+
+  (testing "end of input"
+    (doseq [value ["" "[" "{\"a\":"]]
+      (given-parse-error (res/parse-json lenient-json-context "Patient" (str "{\"foo\":" value))
+        "Unexpected end of input." "Patient")
+
+      (given-parse-error (res/parse-json lenient-json-context "HumanName" (str "{\"foo\":" value))
+        "Unexpected end of input." "HumanName")))
+
+  (testing "end of input inside of a string value"
+    (doseq [value ["\"a" "[\"a" "{\"a\":\"a"]]
+      (given-parse-error (res/parse-json lenient-json-context "Patient" (str "{\"foo\":" value))
+        "Unexpected end of input while reading a string value." "Patient"))))
 
 (deftest parse-json-questionnaire-test
   (given-parse-json "Questionnaire"
