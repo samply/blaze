@@ -34,6 +34,32 @@
         (is (zero? (.count property-map)))
         (is (nil? (.get property-map 0)))))))
 
+(deftest put-list-test
+  (testing "putting a null list fails"
+    (is (thrown? NullPointerException (.putList (PropertyMap. 1) 0 nil))))
+
+  (testing "a non-empty list is put"
+    (let [property-map (.putList (PropertyMap. 1) 0 [0])]
+      (is (= [0] (.get property-map 0)))
+      (is (= 1 (.count property-map)))))
+
+  (testing "an empty list leaves an empty slot empty"
+    (let [property-map (.putList (PropertyMap. 1) 0 [])]
+      (is (nil? (.get property-map 0)))
+      (is (zero? (.count property-map)))))
+
+  (testing "an empty list empties a non-empty slot"
+    (let [property-map (.putList (property-map [0] 1) 0 [])]
+      (is (nil? (.get property-map 0)))
+      (is (= 1 (.count property-map)))))
+
+  (testing "an empty list removes only the mark of its slot"
+    (is (= (PropertyMap$NullElement. 1 -1 "date")
+           (.firstNullElement (doto (PropertyMap. 2)
+                                (.markNullElements 0 "string")
+                                (.markNullElements 1 "date")
+                                (.putList 0 [])))))))
+
 (deftest count-test
   (testing "a new property map has no entries"
     (is (zero? (.count (PropertyMap. 2)))))
@@ -126,13 +152,6 @@
           property-map (doto (property-map list)
                          (.markNullElements 0 "string"))]
       (is (identical? list (.get (.removeNullElements property-map) 0)))))
-
-  (testing "empty marked slots are emptied"
-    (let [property-map (doto (property-map [] 1)
-                         (.markNullElements 0 "string"))]
-      (.removeNullElements property-map)
-      (is (nil? (.get property-map 0)))
-      (is (= 1 (.count property-map)))))
 
   (testing "marked slots containing only null elements are emptied"
     (let [property-map (doto (property-map [nil nil] 1)

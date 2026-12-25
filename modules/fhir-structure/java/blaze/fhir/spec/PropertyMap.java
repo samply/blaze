@@ -11,7 +11,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+
+import static java.util.Objects.requireNonNull;
 
 /**
  * A mutable map collecting the properties of a FHIR object while parsing.
@@ -80,9 +81,31 @@ public final class PropertyMap {
      * @throws NullPointerException if {@code value} is {@code null}
      */
     public PropertyMap put(int slot, Object value) {
-        Objects.requireNonNull(value);
+        requireNonNull(value);
         if (slots[slot] == null) count++;
         slots[slot] = value;
+        return this;
+    }
+
+    /**
+     * Puts {@code list} at {@code slot}, replacing an existing value. Empties the slot if {@code list} is empty.
+     * <p>
+     * FHIR doesn't allow empty arrays, so a property with an empty list is the same as an absent property. An empty list
+     * contains no null elements either, so the slot is no longer marked as possibly containing null elements.
+     *
+     * @param slot the index of the slot
+     * @param list the list to put, never {@code null}
+     * @return this property map
+     * @throws NullPointerException if {@code list} is {@code null}
+     */
+    public PropertyMap putList(int slot, List<?> list) {
+        requireNonNull(list);
+        if (!list.isEmpty()) return put(slot, list);
+        if (slots[slot] != null) {
+            slots[slot] = null;
+            count--;
+        }
+        if (nullElementSlots != null) nullElementSlots.remove(slot);
         return this;
     }
 
@@ -192,15 +215,14 @@ public final class PropertyMap {
     /**
      * Removes all null elements of the slots marked by {@link #markNullElements(int, String)}.
      * <p>
-     * Empties the slots of lists which contain only null elements. That includes empty lists, which remain if all null
-     * elements were trailing nulls of extended properties. Empty slots of single primitive values stay empty.
+     * Empties the slots of lists which contain only null elements. Empty slots of single primitive values stay empty.
      *
      * @return this property map
      */
     public PropertyMap removeNullElements() {
         if (nullElementSlots != null) {
             for (int slot : nullElementSlots.keySet()) {
-                if (slots[slot] instanceof List<?> list && (list.isEmpty() || list.contains(null))) {
+                if (slots[slot] instanceof List<?> list && list.contains(null)) {
                     List<Object> elements = new ArrayList<>(list.size());
                     for (Object element : list) {
                         if (element != null) elements.add(element);

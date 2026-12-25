@@ -626,6 +626,12 @@
   [map ^long slot value]
   (.put ^PropertyMap map (unchecked-int slot) value))
 
+(defn- put-list!
+  "Puts `list` into mutable property `map` at `slot`. Empties the slot if `list`
+  is empty, because FHIR doesn't allow empty arrays. Returns `map`."
+  [map ^long slot list]
+  (.putList ^PropertyMap map (unchecked-int slot) list))
+
 (defn- check-null-elements
   "Returns an anomaly if a list of primitive values marked as possibly
   containing null elements in mutable property `map` still contains a null
@@ -764,7 +770,7 @@
                        (duplicate-property-anom field-name locator)
                        (recur (doto l (.set i (assoc primitive-value :value value))) (inc i)))
                      (recur (set-value! l i (constructor value)) (inc i))))
-                 JsonToken/END_ARRAY (put-value! m slot (PersistentVector/create ^List l))
+                 JsonToken/END_ARRAY (put-list! m slot (PersistentVector/create ^List l))
                  JsonToken/VALUE_NULL
                  (recur (add-null-placeholder! m slot expected-type l i) (inc i))
                  (incorrect-value-anom parser (cons path locator) (str expected-type "[]")))))
@@ -801,7 +807,7 @@
                          (duplicate-property-anom field-name locator)
                          (recur (doto l (.set i (assoc primitive-value :value value))) (inc i)))
                        (recur (set-value! l i (constructor value)) (inc i))))
-                   JsonToken/END_ARRAY (put-value! m slot (PersistentVector/create ^List l))
+                   JsonToken/END_ARRAY (put-list! m slot (PersistentVector/create ^List l))
                    JsonToken/VALUE_NULL
                    (recur (add-null-placeholder! m slot expected-type l i) (inc i))
                    (incorrect-value-anom parser (cons path locator) expected-type))))
@@ -901,7 +907,7 @@
                       (recur (doto l (.set i primitive-value)) (inc i)))
                     (when-ok [data (parse-extended-primitive-properties extension-handler-ref parser (cons path locator) {})]
                       (recur (set-value! l i (if (empty? data) (mark-null-element! m slot expected-type) (constructor data))) (inc i))))
-                  JsonToken/END_ARRAY (put-value! m slot (PersistentVector/create ^List (trim-trailing-nils l num-values)))
+                  JsonToken/END_ARRAY (put-list! m slot (PersistentVector/create ^List (trim-trailing-nils l num-values)))
                   JsonToken/VALUE_NULL
                   (recur (add-null-placeholder! m slot expected-type l i) (inc i))
                   (incorrect-value-anom parser (cons path locator) "primitive extension map")))))
@@ -1045,7 +1051,7 @@
            (cond-next-token parser locator
              JsonToken/START_ARRAY
              (when-ok [list (parse-complex-list handler parser (cons path locator))]
-               (put-value! m slot list))
+               (put-list! m slot list))
              JsonToken/START_OBJECT
              (when-ok [value (handler parser (cons 0 (cons path locator)))]
                (put-value! m slot [value]))
