@@ -25,7 +25,7 @@ env:
   BLAZECTL_CHECKSUM: d6286dbadb99df4defc68396cd0ff5ddfc85d6560c94cc41c48bcde25bc57b77
 
   # renovate: datasource=github-releases depName=clojure/brew-install versioning=loose
-  CLOJURE_CLI_VERSION: 1.12.8.1686
+  CLOJURE_CLI_VERSION: 1.12.8.1691
 
   # renovate: datasource=github-release-attachments depName=hapifhir/org.hl7.fhir.core
   VALIDATOR_VERSION: 6.10.4
