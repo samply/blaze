@@ -44,6 +44,7 @@
    [blaze.db.tx-log.spec]
    [blaze.fhir.hash :as hash]
    [blaze.fhir.hash-spec]
+   [blaze.fhir.spec.type :as type]
    [blaze.metrics.core :as metrics]
    [blaze.metrics.spec]
    [blaze.module.test-util :as mtu :refer [given-failed-system with-system]]
@@ -653,6 +654,59 @@
               ::anom/category := ::anom/unavailable
               ::anom/message := "The database node `main` stopped because of an unrecoverable error."
               ::x := nil)))))))
+
+(def ^:private extreme-decimals
+  "Decimals with exponents at the limits of the exponents a BigDecimal has."
+  (mapv bigdec ["1E+2147483646" "1E+2147483647" "-1E+2147483647"
+                "1.5E+2147483647" "1E+2147483648" "-1E+2147483648"
+                "1E-2147483647"]))
+
+(defn- extreme-observation [id value]
+  {:fhir/type :fhir/Observation :id id
+   :value (type/quantity {:value (type/decimal value)})})
+
+(deftest extreme-decimal-test
+  (testing "a resource with an extreme decimal doesn't stop the node"
+    (doseq [value extreme-decimals]
+      (testing (str value)
+        (with-system [{:blaze.db/keys [node]} config]
+          @(-> (node/submit-tx node [[:create (extreme-observation "0" value)]])
+               (ac/then-compose (partial node/tx-result node)))
+
+          (testing "the resource can be read"
+            (with-db [db node]
+              (given @(d/pull node (d/resource-handle db "Observation" "0"))
+                [:value :value] := (type/decimal value))))
+
+          (testing "the next transaction succeeds"
+            (is (= 2 @(-> (node/submit-tx node [[:create {:fhir/type :fhir/Patient :id "0"}]])
+                          (ac/then-compose (partial node/tx-result node))))))))))
+
+  (testing "a conditional create with an extreme decimal succeeds"
+    (doseq [value extreme-decimals]
+      (testing (str value)
+        (with-system [{:blaze.db/keys [node]} config]
+          (is (= 1 @(-> (node/submit-tx
+                         node
+                         [[:create {:fhir/type :fhir/Observation :id "0"}
+                           [["value-quantity" (str value)]]]])
+                        (ac/then-compose (partial node/tx-result node)))))))))
+
+  (testing "a conditional create with a decimal exceeding the supported exponents
+            fails without stopping the node"
+    (with-system [{:blaze.db/keys [node]} config]
+      (given-failed-future
+       (-> (node/submit-tx
+            node
+            [[:create {:fhir/type :fhir/Observation :id "0"}
+              [["value-quantity" "1e2147483649"]]]])
+           (ac/then-compose (partial node/tx-result node)))
+        ::anom/category := ::anom/incorrect
+        ::anom/message := "Conditional create of a Observation with query `value-quantity=1e2147483649` failed. Cause: Error in search parameter `value-quantity`: Invalid decimal value `1e2147483649`.")
+
+      (testing "the next transaction succeeds"
+        (is (= 2 @(-> (node/submit-tx node [[:create {:fhir/type :fhir/Patient :id "0"}]])
+                      (ac/then-compose (partial node/tx-result node)))))))))
 
 (deftest stats-test
   (testing "a rejected transaction leaves the type and system stats untouched,

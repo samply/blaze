@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.14.1
+
+### Notes
+
+This release fixes a denial of service vulnerability. We recommend that everyone running Blaze update. No re-indexing is needed.
+
+### Security
+
+* Fix Node Stop on Decimals with Extreme Exponents ([GHSA-8743-gjf9-fwh7](https://github.com/samply/blaze/security/advisories/GHSA-8743-gjf9-fwh7))
+
 ## v1.14.0
 
 ### Notes

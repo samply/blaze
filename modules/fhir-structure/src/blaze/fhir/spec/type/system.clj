@@ -124,10 +124,17 @@
   [s]
   (.matches (re-matcher #"-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?" s)))
 
-(defn parse-decimal [s]
-  (if (decimal-string? s)
-    (BigDecimal. ^String s)
-    (ba/incorrect (format "Invalid decimal value `%s`." s))))
+(defn parse-decimal
+  "Parses `s` into a decimal value.
+
+  Returns an anomaly if `s` isn't a valid string representation of a decimal
+  value or its exponent exceeds the range of a BigDecimal."
+  [s]
+  (or (when (decimal-string? s)
+        (try
+          (BigDecimal. ^String s)
+          (catch NumberFormatException _)))
+      (ba/incorrect (format "Invalid decimal value `%s`." s))))
 
 ;; ---- System.Date -----------------------------------------------------------
 

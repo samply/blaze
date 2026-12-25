@@ -154,4 +154,32 @@
       (int -1) #blaze/byte-string"7F"
       (int 0) #blaze/byte-string"80"
       (int 1) #blaze/byte-string"81"
-      Integer/MAX_VALUE #blaze/byte-string"A07FFFFFFF")))
+      Integer/MAX_VALUE #blaze/byte-string"A07FFFFFFF"))
+
+  (testing "BigDecimal"
+    (testing "is encoded as number of hundredths"
+      (satisfies-prop 10000
+        (prop/for-all [i (s/gen int?)]
+          (= (codec/number i) (codec/number (BigDecimal/valueOf ^long i 2))))))
+
+    (testing "is truncated at two digits after the decimal point"
+      (are [n hundredths] (= (codec/number hundredths) (codec/number n))
+        0M 0
+        1M 100
+        -1M -100
+        1.239M 123
+        -1.239M -123
+        1E+3M 100000
+        1E-3M 0))
+
+    (testing "with extreme exponents"
+      (are [s] (= (codec/number 0) (codec/number (bigdec s)))
+        "1E+2147483646"
+        "1E+2147483647"
+        "-1E+2147483647"
+        "1.5E+2147483647"
+        "1E+2147483648"
+        "-1E+2147483648"
+        "0E+2147483648"
+        "1E-2147483647"
+        "-1E-2147483647"))))
