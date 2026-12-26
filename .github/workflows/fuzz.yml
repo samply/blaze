@@ -1,0 +1,81 @@
+name: Fuzz
+
+# Coverage-guided fuzzing with Jazzer: every night for 30 minutes, on demand,
+# and for 60 seconds on pull requests changing the fuzzed code.
+on:
+  schedule:
+  - cron: '17 2 * * *'
+  workflow_dispatch:
+  pull_request:
+    branches:
+    - main
+    # fhir-structure and the modules it depends on
+    paths:
+    - '.github/workflows/fuzz.yml'
+    - 'modules/anomaly/**'
+    - 'modules/byte-buffer/**'
+    - 'modules/byte-string/**'
+    - 'modules/coll/**'
+    - 'modules/fhir-structure/**'
+    - 'modules/luid/**'
+    - 'modules/module-base/**'
+    - 'modules/spec/**'
+    - 'modules/util/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # renovate: datasource=github-releases depName=clojure/brew-install versioning=loose
+  CLOJURE_CLI_VERSION: 1.12.8.1691
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Setup Java
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+      with:
+        distribution: 'temurin'
+        java-version: '25'
+
+    - name: Setup Clojure
+      uses: DeLaGuardo/setup-clojure@6d46099eae24853c33c0482f2bb54edf4f1a4c74 # 13.7.0
+      with:
+        cli: ${{ env.CLOJURE_CLI_VERSION }}
+
+    - name: Check out Git repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+    # Inputs reaching new coverage are kept between runs, so each run
+    # continues where the last one on the main branch stopped.
+    - name: Restore Corpus
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: modules/fhir-structure/target/fuzz/corpus
+        key: fuzz-corpus-json-${{ github.run_id }}
+        restore-keys: fuzz-corpus-json-
+
+    - name: Fuzz
+      run: make -C modules/fhir-structure fuzz-json FUZZ_SECONDS=${{ github.event_name == 'pull_request' && 60 || 1800 }}
+
+    # Only runs on the main branch save the corpus, so that the corpus of a pull
+    # request doesn't end up in later runs.
+    - name: Save Corpus
+      if: always() && github.event_name != 'pull_request'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: modules/fhir-structure/target/fuzz/corpus
+        key: fuzz-corpus-json-${{ github.run_id }}
+
+    - name: Upload Findings
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: fuzz-findings
+        path: modules/fhir-structure/target/fuzz/findings

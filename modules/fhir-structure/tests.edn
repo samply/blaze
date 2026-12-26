@@ -5,7 +5,8 @@
                   :color? false}
              :coverage {:plugins [:kaocha.plugin/cloverage]
                         :cloverage/opts
-                        {:ns-exclude-regex
+                        {:src-ns-path ["src" "fuzz/clj"]
+                         :ns-exclude-regex
                          ["blaze.fhir.spec.impl.specs"
                           "blaze.fhir.spec.spec"
                           "blaze.fhir.parsing-context.spec"

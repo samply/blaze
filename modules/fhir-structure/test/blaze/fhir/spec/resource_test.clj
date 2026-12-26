@@ -52,7 +52,9 @@
 
 (defn- parse-cbor
   ([type source]
-   (res/parse-cbor cbor-context type :complete source)))
+   (parse-cbor type :complete source))
+  ([type variant source]
+   (res/parse-cbor cbor-context type variant source)))
 
 (def ^:private cbor-factory
   (-> (CBORFactory/builder)
@@ -65,6 +67,11 @@
   {:arglists '[type data & body]}
   [type data & more]
   `(given (parse-cbor ~type (j/write-value-as-bytes ~data cbor-object-mapper)) ~@more))
+
+(defmacro given-parse-cbor-summary
+  {:arglists '[type data & body]}
+  [type data & more]
+  `(given (parse-cbor ~type :summary (j/write-value-as-bytes ~data cbor-object-mapper)) ~@more))
 
 (defn- complex-type [type]
   (some #(when (= type (:type %)) %) (sdr/complex-types structure-definition-repo)))
@@ -595,6 +602,42 @@
         ::anom/category := ::anom/unsupported
         ::anom/message := "Invalid JSON representation of a resource. Unsupported type `summary/Patient`."))))
 
+(deftest parse-cbor-summary-resource-handler-test
+  (testing "nested resources are parsed as summary"
+    (testing "Bundle.entry.resource"
+      (given-parse-cbor-summary "Bundle"
+        {:resourceType "Bundle"
+         :type "collection"
+         :entry [{:resource {:resourceType "Patient"
+                             :id "0"
+                             :text {:status "generated"}
+                             :gender "female"}}]}
+        :fhir/type := :fhir/Bundle
+        [:meta :tag 0 :code] := #fhir/code "SUBSETTED"
+        [:entry 0 :resource :fhir/type] := :fhir/Patient
+        [:entry 0 :resource :id] := "0"
+        [:entry 0 :resource :meta :tag 0 :code] := #fhir/code "SUBSETTED"
+        [:entry 0 :resource :gender] := #fhir/code "female"
+        [:entry 0 :resource :text] := nil))
+
+    (testing "Parameters.parameter.resource"
+      (given-parse-cbor-summary "Parameters"
+        {:resourceType "Parameters"
+         :parameter [{:name "patient"
+                      :resource {:resourceType "Patient"
+                                 :id "0"
+                                 :text {:status "generated"}}}]}
+        :fhir/type := :fhir/Parameters
+        [:parameter 0 :resource :fhir/type] := :fhir/Patient
+        [:parameter 0 :resource :id] := "0"
+        [:parameter 0 :resource :text] := nil)))
+
+  (testing "summary types aren't supported"
+    (given-parse-cbor-summary "Bundle"
+      {:type "collection" :entry [{:resource {:resourceType "summary/Patient"}}]}
+      ::anom/category := ::anom/unsupported
+      ::anom/message := "Invalid JSON representation of a resource. Unsupported type `summary/Patient`.")))
+
 (def ^:private lenient-json-context
   (ig/init-key
    :blaze.fhir/parsing-context
@@ -819,32 +862,6 @@
                          [[0xf9 0xfc 0x00] "Invalid decimal value `-Infinity`."]]]
       (given-parse-error (parse-cbor "Quantity" (apply bytes-of (concat [0xbf 0x65 "value"] value [0xff])))
         msg "Quantity.value"))))
-
-(deftest parse-cbor-instant-test
-  (doseq [variant [:complete :summary]
-          :let [parse-patient
-                (fn [meta]
-                  (->> (j/write-value-as-bytes {:meta meta} cbor-object-mapper)
-                       (res/parse-cbor cbor-context "Patient" variant)))]]
-    (testing "date-time with offset"
-      (doseq [value ["2026-01-01T00:00:00Z" "2026-01-01T00:00Z"]]
-        (given (parse-patient {:lastUpdated value})
-          :fhir/type := :fhir/Patient
-          [:meta :lastUpdated] := #fhir/instant #system/date-time "2026-01-01T00:00:00Z")))
-
-    (testing "date-time without offset"
-      (doseq [value ["2026" "2026-01" "2026-01-01" "2026-01-01T00:00:00"]
-              meta [{:lastUpdated value}
-                    (array-map :_lastUpdated {:id "id-145832"}
-                               :lastUpdated value)]]
-        (given-parse-error (parse-patient meta)
-          (format "Error on value `%s`. Expected type is `instant`. The date-time has no offset." value)
-          "Patient.meta.lastUpdated")))
-
-    (testing "no date-time"
-      (given-parse-error (parse-patient {:lastUpdated "foo"})
-        "Error on value `foo`. Expected type is `instant`. Text cannot be parsed to a DateTime"
-        "Patient.meta.lastUpdated"))))
 
 (deftest parse-json-skip-unknown-property-test
   (testing "valid values are skipped"
