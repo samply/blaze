@@ -52,7 +52,9 @@
 
 (defn- parse-cbor
   ([type source]
-   (res/parse-cbor cbor-context type :complete source)))
+   (parse-cbor type :complete source))
+  ([type variant source]
+   (res/parse-cbor cbor-context type variant source)))
 
 (def ^:private cbor-factory
   (-> (CBORFactory/builder)
@@ -65,6 +67,11 @@
   {:arglists '[type data & body]}
   [type data & more]
   `(given (parse-cbor ~type (j/write-value-as-bytes ~data cbor-object-mapper)) ~@more))
+
+(defmacro given-parse-cbor-summary
+  {:arglists '[type data & body]}
+  [type data & more]
+  `(given (parse-cbor ~type :summary (j/write-value-as-bytes ~data cbor-object-mapper)) ~@more))
 
 (defn- complex-type [type]
   (some #(when (= type (:type %)) %) (sdr/complex-types structure-definition-repo)))
@@ -594,6 +601,42 @@
         {:type "collection" :entry [{:resource {:resourceType "summary/Patient"}}]}
         ::anom/category := ::anom/unsupported
         ::anom/message := "Invalid JSON representation of a resource. Unsupported type `summary/Patient`."))))
+
+(deftest parse-cbor-summary-resource-handler-test
+  (testing "nested resources are parsed as summary"
+    (testing "Bundle.entry.resource"
+      (given-parse-cbor-summary "Bundle"
+        {:resourceType "Bundle"
+         :type "collection"
+         :entry [{:resource {:resourceType "Patient"
+                             :id "0"
+                             :text {:status "generated"}
+                             :gender "female"}}]}
+        :fhir/type := :fhir/Bundle
+        [:meta :tag 0 :code] := #fhir/code "SUBSETTED"
+        [:entry 0 :resource :fhir/type] := :fhir/Patient
+        [:entry 0 :resource :id] := "0"
+        [:entry 0 :resource :meta :tag 0 :code] := #fhir/code "SUBSETTED"
+        [:entry 0 :resource :gender] := #fhir/code "female"
+        [:entry 0 :resource :text] := nil))
+
+    (testing "Parameters.parameter.resource"
+      (given-parse-cbor-summary "Parameters"
+        {:resourceType "Parameters"
+         :parameter [{:name "patient"
+                      :resource {:resourceType "Patient"
+                                 :id "0"
+                                 :text {:status "generated"}}}]}
+        :fhir/type := :fhir/Parameters
+        [:parameter 0 :resource :fhir/type] := :fhir/Patient
+        [:parameter 0 :resource :id] := "0"
+        [:parameter 0 :resource :text] := nil)))
+
+  (testing "summary types aren't supported"
+    (given-parse-cbor-summary "Bundle"
+      {:type "collection" :entry [{:resource {:resourceType "summary/Patient"}}]}
+      ::anom/category := ::anom/unsupported
+      ::anom/message := "Invalid JSON representation of a resource. Unsupported type `summary/Patient`.")))
 
 (def ^:private lenient-json-context
   (ig/init-key
