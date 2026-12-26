@@ -21,8 +21,6 @@
        (core/attach-cache-helper combine-op cache source))
      (-resolve-refs [_ expression-defs]
        (combine-op (core/-resolve-refs source expression-defs)))
-     (-resolve-params [_ parameters]
-       (core/resolve-params-helper combine-op parameters source))
      (-optimize [_ db]
        (core/optimize-helper combine-op db source))
      (-eval [_ context resource scope]
@@ -37,23 +35,31 @@
      (-resolve-refs [_ expression-defs]
        (combine-op (core/-resolve-refs source expression-defs)
                    (core/-resolve-refs separator expression-defs)))
-     (-resolve-params [_ parameters]
-       (core/resolve-params-helper combine-op parameters source separator))
      (-optimize [_ db]
        (core/optimize-helper combine-op db source separator))
      (-eval [_ context resource scope]
        (when-let [source (core/-eval source context resource scope)]
-         (string/combine (core/-eval separator context resource scope)
-                         source)))
+         (when-let [separator (core/-eval separator context resource scope)]
+           (string/combine separator source))))
      (-form [_]
        (list 'combine (core/-form source) (core/-form separator))))))
 
-(defmethod core/compile* :elm.compiler.type/combine
+(defn- optional-operand-form
+  "Returns the form of the operator `head` with `operand-forms` and the form of
+  the `optional` ELM operand, if present."
+  [context head operand-forms optional]
+  (apply list head (concat operand-forms (when optional [(core/parse* context optional)]))))
+
+(defmethod core/parse* :elm.compiler.type/combine
   [context {:keys [source separator]}]
-  (let [source (core/compile* context source)
-        separator (some->> separator (core/compile* context))]
+  (optional-operand-form context 'combine [(core/parse* context source)] separator))
+
+(defmethod core/compile-op 'combine
+  [context form]
+  (let [[source & separator] (core/operands form 1 2)
+        source (core/compile* context source)]
     (if separator
-      (combine-op source separator)
+      (combine-op source (core/compile* context (first separator)))
       (combine-op source))))
 
 ;; 17.2. Concatenate
@@ -77,8 +83,6 @@
     (-resolve-refs [_ expression-defs]
       (last-position-of-op (core/-resolve-refs pattern expression-defs)
                            (core/-resolve-refs string expression-defs)))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper last-position-of-op parameters pattern string))
     (-optimize [_ db]
       (core/optimize-helper last-position-of-op db pattern string))
     (-eval [_ context resource scope]
@@ -88,10 +92,15 @@
     (-form [_]
       (list 'last-position-of (core/-form pattern) (core/-form string)))))
 
-(defmethod core/compile* :elm.compiler.type/last-position-of
+(defmethod core/parse* :elm.compiler.type/last-position-of
   [context {:keys [pattern string]}]
-  (last-position-of-op (core/compile* context pattern)
-                       (core/compile* context string)))
+  (list 'last-position-of (core/parse* context pattern) (core/parse* context string)))
+
+(defmethod core/compile-op 'last-position-of
+  [context form]
+  (let [[pattern string] (core/operands form 2)]
+    (last-position-of-op (core/compile* context pattern)
+                         (core/compile* context string))))
 
 ;; 17.8. Length
 (defunop length [x]
@@ -114,8 +123,6 @@
     (-resolve-refs [_ expression-defs]
       (position-of-op (core/-resolve-refs pattern expression-defs)
                       (core/-resolve-refs string expression-defs)))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper position-of-op parameters pattern string))
     (-optimize [_ db]
       (core/optimize-helper position-of-op db pattern string))
     (-eval [_ context resource scope]
@@ -125,10 +132,15 @@
     (-form [_]
       (list 'position-of (core/-form pattern) (core/-form string)))))
 
-(defmethod core/compile* :elm.compiler.type/position-of
+(defmethod core/parse* :elm.compiler.type/position-of
   [context {:keys [pattern string]}]
-  (position-of-op (core/compile* context pattern)
-                  (core/compile* context string)))
+  (list 'position-of (core/parse* context pattern) (core/parse* context string)))
+
+(defmethod core/compile-op 'position-of
+  [context form]
+  (let [[pattern string] (core/operands form 2)]
+    (position-of-op (core/compile* context pattern)
+                    (core/compile* context string))))
 
 ;; 17.13. ReplaceMatches
 (defternop replace-matches [s pattern substitution]
@@ -142,8 +154,6 @@
       (core/attach-cache-helper split-op cache string separator))
     (-resolve-refs [_ expression-defs]
       (core/resolve-refs-helper split-op expression-defs string separator))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper split-op parameters string separator))
     (-optimize [_ db]
       (core/optimize-helper split-op db string separator))
     (-eval [_ context resource scope]
@@ -171,11 +181,14 @@
     (-form [_]
       (list 'split (core/-form string) (core/-form separator)))))
 
-(defmethod core/compile* :elm.compiler.type/split
+(defmethod core/parse* :elm.compiler.type/split
   [context {string :stringToSplit :keys [separator]}]
-  (let [string (core/compile* context string)
-        separator (some->> separator (core/compile* context))]
-    (split-op string separator)))
+  (list 'split (core/parse* context string) (some->> separator (core/parse* context))))
+
+(defmethod core/compile-op 'split
+  [context form]
+  (let [[string separator] (core/operands form 2)]
+    (split-op (core/compile* context string) (core/compile* context separator))))
 
 ;; 17.16. StartsWith
 (defbinop starts-with [s prefix]
@@ -190,8 +203,6 @@
        (core/attach-cache-helper substring-op cache string start-index))
      (-resolve-refs [_ expression-defs]
        (core/resolve-refs-helper substring-op expression-defs string start-index))
-     (-resolve-params [_ parameters]
-       (core/resolve-params-helper substring-op parameters string start-index))
      (-optimize [_ db]
        (core/optimize-helper substring-op db string start-index))
      (-eval [_ context resource scope]
@@ -207,8 +218,6 @@
        (core/attach-cache-helper substring-op cache string start-index length))
      (-resolve-refs [_ expression-defs]
        (core/resolve-refs-helper substring-op expression-defs string start-index length))
-     (-resolve-params [_ parameters]
-       (core/resolve-params-helper substring-op parameters string start-index length))
      (-optimize [_ db]
        (core/optimize-helper substring-op db string start-index length))
      (-eval [_ context resource scope]
@@ -221,9 +230,16 @@
        (list 'substring (core/-form string) (core/-form start-index)
              (core/-form length))))))
 
-(defmethod core/compile* :elm.compiler.type/substring
+(defmethod core/parse* :elm.compiler.type/substring
   [context {string :stringToSub start-index :startIndex :keys [length]}]
-  (let [string (core/compile* context string)
+  (optional-operand-form context 'substring
+                         [(core/parse* context string) (core/parse* context start-index)]
+                         length))
+
+(defmethod core/compile-op 'substring
+  [context form]
+  (let [[string start-index length] (core/operands form 2 3)
+        string (core/compile* context string)
         start-index (core/compile* context start-index)
         length (some->> length (core/compile* context))]
     (if length

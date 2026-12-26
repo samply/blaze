@@ -18,6 +18,21 @@
 
 (def ^:private ^:const unknown nil)
 
+(defmacro fold
+  "Evaluates `value`, the evaluation of an operator with static operands at
+  compile time, or `expr`, the expression of the operator, if evaluating
+  `value` throws.
+
+  So an operator whose evaluation fails stays an expression, and the error comes
+  up when the expression is evaluated, like errors of operators with dynamic
+  operands. A library with such an operator compiles, and only the expression
+  definitions using the operator fail."
+  [value expr]
+  `(try
+     ~value
+     (catch Exception _#
+       ~expr)))
+
 (defmacro reify-expr [_ & body]
   (when-not (find-form '-form body)
     (throw (ex-info "The `-form` method is missing in `reify-expr`." {:form &form})))
@@ -34,9 +49,6 @@
      ~(if-let [form (find-form '-resolve-refs body)]
         form
         (list '-resolve-refs ['expr '_] 'expr))
-     ~(if-let [form (find-form '-resolve-params body)]
-        form
-        (list '-resolve-params ['expr '_] 'expr))
      ~(if-let [form (find-form '-optimize body)]
         form
         (list '-optimize ['expr '_] 'expr))
@@ -53,29 +65,38 @@
 
 (defn- generate-binding-vector
   "Creates a binding vector of at least `[operand-binding operand]` and
-  optionally `[operand-binding operand elm-elm-expr-binding elm-expr]` if
-  `elm-elm-expr-binding` is given."
-  [operand-binding operand elm-expr-binding elm-expr]
-  (cond-> [operand-binding operand] elm-expr-binding (conj elm-expr-binding elm-expr)))
+  optionally `[operand-binding operand form-binding form]` if `form-binding`
+  is given."
+  [operand-binding operand form-binding form]
+  (cond-> [operand-binding operand] form-binding (conj form-binding form)))
 
-(defn- compile-kw [name]
+(defn- elm-type-kw
+  "Returns the dispatch value of `core/parse*` for the ELM type of the operator
+  with `name`."
+  [name]
   (keyword "elm.compiler.type" (clojure.core/name name)))
+
+(defn- parse-operand-form
+  "Returns the form parsing `operand` in `context`, applying the optimizations
+  of `attr-map`, if any."
+  [attr-map context operand]
+  (if-let [optimizations (:optimizations attr-map)]
+    `(core/parse-operand ~context ~optimizations ~operand)
+    `(core/parse* ~context ~operand)))
 
 (defmacro defunop
   {:arglists '([name attr-map? bindings & body])}
   [name & more]
   (let [attr-map (when (map? (first more)) (first more))
         more (if (map? (first more)) (next more) more)
-        [[operand-binding elm-expr-binding] & body] more
+        [[operand-binding form-binding] & body] more
         operand-key (or (:operand-key attr-map) :operand)
-        attr-map (dissoc attr-map :operand-key)
         op (symbol (str name "-op"))
         cache-op (symbol (str name "-cache-op"))
         caching-op (symbol (str name "-caching-op"))
-        elm-expr (gensym "elm-expr")
+        form (gensym "form")
         operand (gensym "operand")
         context (gensym "context")
-        eval-context (gensym "eval-context")
         resource (gensym "resource")
         scope (gensym "scope")
         bloom-filter (gensym "bloom-filter")
@@ -87,33 +108,33 @@
              (declare ~caching-op)
 
              (s/fdef ~cache-op
-               :args ~(if elm-expr-binding
+               :args ~(if form-binding
                         `(s/cat :operand core/expr?
                                 :bloom-filter ::ec/bloom-filter
-                                :expr :elm/expression)
+                                :form :blaze.elm.compiler/form)
                         `(s/cat :operand core/expr?
                                 :bloom-filter ::ec/bloom-filter))
                :ret core/expr?)
 
              (defn ~cache-op
                ~(str "Creates a " name " operator with attached Bloom filter that will be used to increase performance of evaluation.")
-               ~(cond-> [operand bloom-filter] elm-expr-binding (conj elm-expr))
+               ~(cond-> [operand bloom-filter] form-binding (conj form))
                (log/trace (format "Create expression `%s` with attached Bloom filter." (list (quote ~name) (core/display-form ~operand))))
                (reify-expr core/Expression
                  (~'-attach-cache [~expr ~'cache]
                    (if-let [~bloom-filter (ec/get ~'cache ~expr)]
-                     ~(if elm-expr-binding
+                     ~(if form-binding
                         `[(fn []
-                            [(~cache-op ~operand ~bloom-filter ~elm-expr)
+                            [(~cache-op ~operand ~bloom-filter ~form)
                              [~bloom-filter]
                              ~bloom-filter])]
                         `[(fn []
                             [(~cache-op ~operand ~bloom-filter)
                              [~bloom-filter]
                              ~bloom-filter])])
-                     ~(if elm-expr-binding
+                     ~(if form-binding
                         `[(fn []
-                            [(~caching-op ~operand ~elm-expr)
+                            [(~caching-op ~operand ~form)
                              [(ba/unavailable "No Bloom filter available.")]])]
                         `[(fn []
                             [(~caching-op ~operand)
@@ -121,24 +142,17 @@
                  (~'-patient-count [~'_]
                    (::bloom-filter/patient-count ~bloom-filter))
                  (~'-resolve-refs [~'_ ~'expression-defs]
-                   ~(if elm-expr-binding
+                   ~(if form-binding
                       `(~caching-op
                         (core/-resolve-refs ~operand ~'expression-defs)
-                        ~elm-expr)
+                        ~form)
                       `(~caching-op
                         (core/-resolve-refs ~operand ~'expression-defs))))
-                 (~'-resolve-params [~'_ ~'parameters]
-                   ~(if elm-expr-binding
-                      `(~caching-op
-                        (core/-resolve-params ~operand ~'parameters)
-                        ~elm-expr)
-                      `(~caching-op
-                        (core/-resolve-params ~operand ~'parameters))))
                  (~'-optimize [~'_ ~'db]
-                   ~(if elm-expr-binding
+                   ~(if form-binding
                       `(~caching-op
                         (core/-optimize ~operand ~'db)
-                        ~elm-expr)
+                        ~form)
                       `(~caching-op
                         (core/-optimize ~operand ~'db))))
                  (~'-eval [~'_ ~context ~resource ~scope]
@@ -148,7 +162,7 @@
                                                                     ~context
                                                                     ~resource
                                                                     ~scope)
-                                       elm-expr-binding elm-expr)
+                                       form-binding form)
                                   ~@body)]
                        (prom/inc! ec/bloom-filter-not-useful-total ~(clojure.core/name name))
                        (when-not res#
@@ -160,53 +174,46 @@
                    (list (quote ~name) (core/-form ~operand)))))
 
              (s/fdef ~caching-op
-               :args ~(if elm-expr-binding
-                        `(s/cat :operand core/expr? :expr :elm/expression)
+               :args ~(if form-binding
+                        `(s/cat :operand core/expr? :form :blaze.elm.compiler/form)
                         `(s/cat :operand core/expr?))
                :ret core/expr?)
 
              (defn ~caching-op
                ~(str "Creates a " name " operator that will handle cache attachment.")
-               ~(cond-> [operand] elm-expr-binding (conj elm-expr))
+               ~(cond-> [operand] form-binding (conj form))
                (reify-expr core/Expression
                  (~'-attach-cache [~expr ~'cache]
                    (if-let [~bloom-filter (ec/get ~'cache ~expr)]
                      ;;TODO: add metric of how many times a bloom filter was available
-                     ~(if elm-expr-binding
+                     ~(if form-binding
                         `[(fn []
-                            [(~cache-op ~operand ~bloom-filter ~elm-expr)
+                            [(~cache-op ~operand ~bloom-filter ~form)
                              [~bloom-filter]
                              ~bloom-filter])]
                         `[(fn []
                             [(~cache-op ~operand ~bloom-filter)
                              [~bloom-filter]
                              ~bloom-filter])])
-                     ~(if elm-expr-binding
+                     ~(if form-binding
                         `[(fn []
-                            [(~caching-op ~operand ~elm-expr)
+                            [(~caching-op ~operand ~form)
                              [(ba/unavailable "No Bloom filter available.")]])]
                         `[(fn []
                             [(~caching-op ~operand)
                              [(ba/unavailable "No Bloom filter available.")]])])))
                  (~'-resolve-refs [~'_ ~'expression-defs]
-                   ~(if elm-expr-binding
+                   ~(if form-binding
                       `(~caching-op
                         (core/-resolve-refs ~operand ~'expression-defs)
-                        ~elm-expr)
+                        ~form)
                       `(~caching-op
                         (core/-resolve-refs ~operand ~'expression-defs))))
-                 (~'-resolve-params [~'_ ~'parameters]
-                   ~(if elm-expr-binding
-                      `(~caching-op
-                        (core/-resolve-params ~operand ~'parameters)
-                        ~elm-expr)
-                      `(~caching-op
-                        (core/-resolve-params ~operand ~'parameters))))
                  (~'-optimize [~'_ ~db]
-                   ~(if elm-expr-binding
+                   ~(if form-binding
                       `(~caching-op
                         (core/-optimize ~operand ~db)
-                        ~elm-expr)
+                        ~form)
                       `(let [~operand (core/-optimize ~operand ~db)]
                          (if (core/static? ~operand)
                            (let [~operand-binding ~operand] ~@body)
@@ -214,69 +221,72 @@
                  (~'-eval [~'_ ~context ~resource ~scope]
                    (let ~(generate-binding-vector
                           operand-binding `(core/-eval ~operand ~context ~resource ~scope)
-                          elm-expr-binding elm-expr)
+                          form-binding form)
                      ~@body))
                  (~'-form [~'_]
                    (list (quote ~name) (core/-form ~operand)))))))
 
        (defn ~op
          ~(str "Creates a " name " operator that will only delegate cache attachment.")
-         ~(cond-> [operand] elm-expr-binding (conj elm-expr))
+         ~(cond-> [operand] form-binding (conj form))
          (reify-expr core/Expression
            (~'-attach-cache [~'_ ~'cache]
-             ~(if elm-expr-binding
-                `(core/attach-cache-helper-1 ~op ~'cache ~operand ~elm-expr)
+             ~(if form-binding
+                `(core/attach-cache-helper-1 ~op ~'cache ~operand ~form)
                 `(core/attach-cache-helper ~op ~'cache ~operand)))
            (~'-resolve-refs [~'_ ~'expression-defs]
-             ~(if elm-expr-binding
+             ~(if form-binding
                 `(~op
                   (core/-resolve-refs ~operand ~'expression-defs)
-                  ~elm-expr)
+                  ~form)
                 `(~op
                   (core/-resolve-refs ~operand ~'expression-defs))))
-           (~'-resolve-params [~'_ ~'parameters]
-             ~(if elm-expr-binding
-                `(~op
-                  (core/-resolve-params ~operand ~'parameters)
-                  ~elm-expr)
-                `(~op
-                  (core/-resolve-params ~operand ~'parameters))))
            (~'-optimize [~'_ ~db]
-             ~(if elm-expr-binding
+             ~(if form-binding
                 `(~op
                   (core/-optimize ~operand ~db)
-                  ~elm-expr)
+                  ~form)
                 `(let [~operand (core/-optimize ~operand ~db)]
                    (if (core/static? ~operand)
-                     (let [~operand-binding ~operand] ~@body)
+                     (fold
+                      (let [~operand-binding ~operand] ~@body)
+                      (~op ~operand))
                      (~op ~operand)))))
            (~'-eval [~'_ ~context ~resource ~scope]
              (let ~(generate-binding-vector
                     operand-binding `(core/-eval ~operand ~context ~resource ~scope)
-                    elm-expr-binding elm-expr)
+                    form-binding form)
                ~@body))
            (~'-form [~'_]
              (list (quote ~name) (core/-form ~operand)))))
 
-       (defmethod core/compile* ~(compile-kw name)
-         [{~eval-context :eval-context :as ~context}
-          {~operand ~operand-key :as ~elm-expr}]
-         (let [~operand (core/compile* (merge ~context ~(dissoc attr-map :cache)) ~operand)]
+       (defmethod core/parse* ~(elm-type-kw name)
+         [~context {~operand ~operand-key}]
+         (list (quote ~name) ~(parse-operand-form attr-map context operand)))
+
+       (defmethod core/compile-op (quote ~name)
+         [~context ~form]
+         (let [[~operand] (core/operands ~form 1)
+               ~operand (core/compile* ~context ~operand)]
            (if (core/static? ~operand)
-             (let ~(generate-binding-vector
-                    operand-binding operand
-                    elm-expr-binding elm-expr)
-               ~@body)
+             (fold
+              (let ~(generate-binding-vector
+                     operand-binding operand
+                     form-binding form)
+                ~@body)
+              ~(if form-binding
+                 `(~op ~operand ~form)
+                 `(~op ~operand)))
              ~(if (:cache attr-map)
-                `(if (= "Patient" ~eval-context)
-                   ~(if elm-expr-binding
-                      `(~caching-op ~operand ~elm-expr)
+                `(if (core/bloom-filter-allowed? ~context ~form)
+                   ~(if form-binding
+                      `(~caching-op ~operand ~form)
                       `(~caching-op ~operand))
-                   ~(if elm-expr-binding
-                      `(~op ~operand ~elm-expr)
+                   ~(if form-binding
+                      `(~op ~operand ~form)
                       `(~op ~operand)))
-                (if elm-expr-binding
-                  `(~op ~operand ~elm-expr)
+                (if form-binding
+                  `(~op ~operand ~form)
                   `(~op ~operand)))))))))
 
 (defmacro defbinop
@@ -298,8 +308,6 @@
              (~op
               (core/-resolve-refs ~op-1 ~'expression-defs)
               (core/-resolve-refs ~op-2 ~'expression-defs)))
-           (~'-resolve-params [~'_ ~'parameters]
-             (core/resolve-params-helper ~op ~'parameters ~op-1 ~op-2))
            (~'-optimize [~'_ ~'node]
              (core/optimize-helper ~op ~'node ~op-1 ~op-2))
            (~'-eval [~'_ context# resource# scope#]
@@ -309,15 +317,23 @@
            (~'-form [~'_]
              (list (quote ~name) (core/-form ~op-1) (core/-form ~op-2)))))
 
-       (defmethod core/compile* ~(compile-kw name)
+       (defmethod core/parse* ~(elm-type-kw name)
          [~context {[~op-1 ~op-2] :operand}]
-         (let [context# ~(if attr-map `(merge ~context ~attr-map) context)
+         (list (quote ~name)
+               ~(parse-operand-form attr-map context op-1)
+               ~(parse-operand-form attr-map context op-2)))
+
+       (defmethod core/compile-op (quote ~name)
+         [context# form#]
+         (let [[~op-1 ~op-2] (core/operands form# 2)
                ~op-1 (core/compile* context# ~op-1)
                ~op-2 (core/compile* context# ~op-2)]
            (if (and (core/static? ~op-1) (core/static? ~op-2))
-             (let [~op-1-binding ~op-1
-                   ~op-2-binding ~op-2]
-               ~@body)
+             (fold
+              (let [~op-1-binding ~op-1
+                    ~op-2-binding ~op-2]
+                ~@body)
+              (~op ~op-1 ~op-2))
              (~op ~op-1 ~op-2)))))))
 
 (defmacro defternop
@@ -337,8 +353,6 @@
               (core/-resolve-refs ~op-1 ~'expression-defs)
               (core/-resolve-refs ~op-2 ~'expression-defs)
               (core/-resolve-refs ~op-3 ~'expression-defs)))
-           (~'-resolve-params [~'_ ~'parameters]
-             (core/resolve-params-helper ~op ~'parameters ~op-1 ~op-2 ~op-3))
            (~'-optimize [~'_ ~'node]
              (core/optimize-helper ~op ~'node ~op-1 ~op-2 ~op-3))
            (~'-eval [~'_ context# resource# scope#]
@@ -349,16 +363,27 @@
            (~'-form [~'_]
              (list (quote ~name) (core/-form ~op-1) (core/-form ~op-2)
                    (core/-form ~op-3)))))
-       (defmethod core/compile* ~(compile-kw name)
+
+       (defmethod core/parse* ~(elm-type-kw name)
          [context# {[~op-1 ~op-2 ~op-3] :operand}]
-         (let [~op-1 (core/compile* context# ~op-1)
+         (list (quote ~name)
+               (core/parse* context# ~op-1)
+               (core/parse* context# ~op-2)
+               (core/parse* context# ~op-3)))
+
+       (defmethod core/compile-op (quote ~name)
+         [context# form#]
+         (let [[~op-1 ~op-2 ~op-3] (core/operands form# 3)
+               ~op-1 (core/compile* context# ~op-1)
                ~op-2 (core/compile* context# ~op-2)
                ~op-3 (core/compile* context# ~op-3)]
            (if (and (core/static? ~op-1) (core/static? ~op-2) (core/static? ~op-3))
-             (let [~op-1-binding ~op-1
-                   ~op-2-binding ~op-2
-                   ~op-3-binding ~op-3]
-               ~@body)
+             (fold
+              (let [~op-1-binding ~op-1
+                    ~op-2-binding ~op-2
+                    ~op-3-binding ~op-3]
+                ~@body)
+              (~op ~op-1 ~op-2 ~op-3))
              (~op ~op-1 ~op-2 ~op-3)))))))
 
 (defmacro defnaryop
@@ -373,9 +398,6 @@
            (~'-resolve-refs [~'_ ~'expression-defs]
              (~op
               (mapv #(core/-resolve-refs % ~'expression-defs) ~operands-binding)))
-           (~'-resolve-params [~'_ ~'parameters]
-             (~op
-              (mapv #(core/-resolve-params % ~'parameters) ~operands-binding)))
            (~'-optimize [~'_ ~'node]
              (~op
               (mapv #(core/-optimize % ~'node) ~operands-binding)))
@@ -385,8 +407,12 @@
            (~'-form [~'_]
              (cons (quote ~name) (map core/-form ~operands-binding)))))
 
-       (defmethod core/compile* ~(compile-kw name)
+       (defmethod core/parse* ~(elm-type-kw name)
          [context# {operands# :operand}]
+         (apply list (quote ~name) (map #(core/parse* context# %) operands#)))
+
+       (defmethod core/compile-op (quote ~name)
+         [context# [_# & operands#]]
          (~op (mapv #(core/compile* context# %) operands#))))))
 
 (defmacro defaggop
@@ -400,8 +426,6 @@
              (core/attach-cache-helper ~op ~'cache ~source-binding))
            (~'-resolve-refs [~'_ ~'expression-defs]
              (~op (core/-resolve-refs ~source-binding ~'expression-defs)))
-           (~'-resolve-params [~'_ ~'parameters]
-             (~op (core/-resolve-params ~source-binding ~'parameters)))
            (~'-optimize [~'_ ~'db]
              (~op (core/-optimize ~source-binding ~'db)))
            (~'-eval [~'_ context# resource# scope#]
@@ -410,9 +434,14 @@
            (~'-form [~'_]
              (list (quote ~name) (core/-form ~source-binding)))))
 
-       (defmethod core/compile* ~(compile-kw name)
+       (defmethod core/parse* ~(elm-type-kw name)
          [context# {source# :source}]
-         (~op (core/compile* context# source#))))))
+         (list (quote ~name) (core/parse* context# source#)))
+
+       (defmethod core/compile-op (quote ~name)
+         [context# form#]
+         (let [[source#] (core/operands form# 1)]
+           (~op (core/compile* context# source#)))))))
 
 (defmacro defunopp
   {:arglists '([name bindings & body])}
@@ -430,10 +459,6 @@
              (~op
               (core/-resolve-refs ~operand ~'expression-defs)
               ~precision-binding ~precision))
-           (~'-resolve-params [~'_ ~'parameters]
-             (~op
-              (core/-resolve-params ~operand ~'parameters)
-              ~precision-binding ~precision))
            (~'-optimize [~'_ ~'db]
              (~op
               (core/-optimize ~operand ~'db)
@@ -444,12 +469,17 @@
            (~'-form [~'_]
              (list (quote ~name) (core/-form ~operand) ~precision))))
 
-       (defmethod core/compile* ~(compile-kw name)
+       (defmethod core/parse* ~(elm-type-kw name)
          [context# {operand# :operand precision# :precision}]
-         (~op
-          (core/compile* context# operand#)
-          (some-> precision# core/to-chrono-unit)
-          precision#)))))
+         (list (quote ~name) (core/parse* context# operand#) precision#))
+
+       (defmethod core/compile-op (quote ~name)
+         [context# form#]
+         (let [[operand# precision#] (core/operands form# 2)]
+           (~op
+            (core/compile* context# operand#)
+            (some-> precision# core/to-chrono-unit)
+            precision#))))))
 
 (defmacro defbinopp
   {:arglists '([name attr-map? bindings & body])}
@@ -463,7 +493,10 @@
         precision-op (symbol (str name "-precision-op"))
         op-1 (gensym "op-1")
         op-2 (gensym "op-2")
-        precision (gensym "precision")]
+        precision (gensym "precision")
+        unfolded `(if ~precision
+                    (~precision-op ~op-1 ~op-2 ~precision-binding ~precision)
+                    (~op ~op-1 ~op-2))]
     `(do
        ~(when-not precision-required
           `(defn ~op [~op-1 ~op-2]
@@ -474,8 +507,6 @@
                  (~op
                   (core/-resolve-refs ~op-1 ~'expression-defs)
                   (core/-resolve-refs ~op-2 ~'expression-defs)))
-               (~'-resolve-params [~'_ ~'parameters]
-                 (core/resolve-params-helper ~op ~'parameters ~op-1 ~op-2))
                (~'-optimize [~'_ ~'node]
                  (core/optimize-helper ~op ~'node ~op-1 ~op-2))
                (~'-eval [~'_ context# resource# scope#]
@@ -497,11 +528,6 @@
               (core/-resolve-refs ~op-1 ~'expression-defs)
               (core/-resolve-refs ~op-2 ~'expression-defs)
               ~precision-binding ~precision))
-           (~'-resolve-params [~'_ ~'parameters]
-             (~precision-op
-              (core/-resolve-params ~op-1 ~'parameters)
-              (core/-resolve-params ~op-2 ~'parameters)
-              ~precision-binding ~precision))
            (~'-optimize [~'_ ~'db]
              (~precision-op
               (core/-optimize ~op-1 ~'db)
@@ -515,29 +541,39 @@
              (list (quote ~name) (core/-form ~op-1) (core/-form ~op-2)
                    ~precision))))
 
+       (defmethod core/parse* ~(elm-type-kw name)
+         [~context {[~op-1 ~op-2] :operand ~precision :precision}]
+         (let [~op-1 ~(parse-operand-form attr-map context op-1)
+               ~op-2 ~(parse-operand-form attr-map context op-2)]
+           (if ~precision
+             (list (quote ~name) ~op-1 ~op-2 ~precision)
+             (list (quote ~name) ~op-1 ~op-2))))
+
        ~(if precision-required
-          `(defmethod core/compile* ~(compile-kw name)
-             [~context {[~op-1 ~op-2] :operand ~precision :precision}]
-             (let [context# ~(if attr-map `(merge ~context ~attr-map) context)
-                   ~op-1 (core/compile* context# ~op-1)
-                   ~op-2 (core/compile* context# ~op-2)
+          `(defmethod core/compile-op (quote ~name)
+             [~context form#]
+             (let [[~op-1 ~op-2 ~precision] (core/operands form# 3)
+                   ~op-1 (core/compile* ~context ~op-1)
+                   ~op-2 (core/compile* ~context ~op-2)
                    ~precision-binding (core/to-chrono-unit ~precision)]
                (if (and (core/static? ~op-1) (core/static? ~op-2))
-                 (let [~op-1-binding ~op-1
-                       ~op-2-binding ~op-2]
-                   ~@body)
+                 (fold
+                  (let [~op-1-binding ~op-1
+                        ~op-2-binding ~op-2]
+                    ~@body)
+                  (~precision-op ~op-1 ~op-2 ~precision-binding ~precision))
                  (~precision-op ~op-1 ~op-2 ~precision-binding ~precision))))
 
-          `(defmethod core/compile* ~(compile-kw name)
-             [~context {[~op-1 ~op-2] :operand ~precision :precision}]
-             (let [context# ~(if attr-map `(merge ~context ~attr-map) context)
-                   ~op-1 (core/compile* context# ~op-1)
-                   ~op-2 (core/compile* context# ~op-2)
+          `(defmethod core/compile-op (quote ~name)
+             [~context form#]
+             (let [[~op-1 ~op-2 ~precision] (core/operands form# 2 3)
+                   ~op-1 (core/compile* ~context ~op-1)
+                   ~op-2 (core/compile* ~context ~op-2)
                    ~precision-binding (some-> ~precision core/to-chrono-unit)]
                (if (and (core/static? ~op-1) (core/static? ~op-2))
-                 (let [~op-1-binding ~op-1
-                       ~op-2-binding ~op-2]
-                   ~@body)
-                 (if ~precision
-                   (~precision-op ~op-1 ~op-2 ~precision-binding ~precision)
-                   (~op ~op-1 ~op-2)))))))))
+                 (fold
+                  (let [~op-1-binding ~op-1
+                        ~op-2-binding ~op-2]
+                    ~@body)
+                  ~unfolded)
+                 ~unfolded)))))))

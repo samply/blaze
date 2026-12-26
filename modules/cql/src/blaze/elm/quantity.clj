@@ -58,6 +58,16 @@
   [unit]
   (.format ucum-format unit))
 
+(defn- unit-form
+  "Returns the UCUM code of `unit`, which `quantity` parses again.
+
+  The UCUM format writes powers of ten like `10^3` and annotations without unit
+  like `1{beats}`, which UCUM codes write `10*3` and `{beats}`."
+  [unit]
+  (-> (format-unit unit)
+      (str/replace #"10\^(\d+)" "10*$1")
+      (str/replace #"(^|/)1\{" "$1{")))
+
 (defn quantity? [x]
   (instance? Quantity x))
 
@@ -76,14 +86,12 @@
     nil)
   (-resolve-refs [quantity _]
     quantity)
-  (-resolve-params [quantity _]
-    quantity)
   (-optimize [quantity _]
     quantity)
   (-eval [quantity _ _ _]
     quantity)
   (-form [quantity]
-    `(~'quantity ~(p/to-decimal (.getValue quantity)) ~(format-unit (.getUnit quantity)))))
+    `(~'quantity ~(.getValue quantity) ~(unit-form (.getUnit quantity)))))
 
 (defprotocol QuantityDivide
   (quantity-divide [divisor quantity]))

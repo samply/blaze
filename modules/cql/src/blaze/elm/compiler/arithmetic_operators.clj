@@ -6,7 +6,7 @@
   (:require
    [blaze.anomaly :as ba :refer [throw-anom]]
    [blaze.elm.compiler.core :as core]
-   [blaze.elm.compiler.macros :refer [defbinop defunop reify-expr]]
+   [blaze.elm.compiler.macros :refer [defbinop defunop fold reify-expr]]
    [blaze.elm.date-time :as date-time]
    [blaze.elm.decimal :as decimal]
    [blaze.elm.protocols :as p]
@@ -49,48 +49,64 @@
   (p/ln x))
 
 ;; 16.11. MaxValue
-(defn- incorrect-type-msg-anom [name type]
-  (ba/incorrect (format "Incorrect type `%s`." name) :type type))
+(defn- incorrect-type-anom [type]
+  (ba/incorrect (format "Incorrect type `%s`." type) :type type))
 
-(defn- incorrect-type-ns-msg-anom [ns type]
+(defn- incorrect-type-ns-anom [ns type]
   (ba/incorrect (format "Incorrect type namespace `%s`." ns) :type type))
 
-(defn max-value [type]
-  (let [[ns name] (elm-util/parse-qualified-name type)]
-    (case ns
-      "urn:hl7-org:elm-types:r1"
-      (case name
-        "Integer" (long Integer/MAX_VALUE)
-        "Long" Long/MAX_VALUE
-        "Decimal" decimal/max
-        "Date" date-time/max-date
-        "DateTime" date-time/max-date-time
-        "Time" date-time/max-time
-        (throw-anom (incorrect-type-msg-anom name type)))
-      (throw-anom (incorrect-type-ns-msg-anom ns type)))))
+(defn- parse-value-type
+  "Returns the type symbol of the ELM `value-type` of MaxValue and MinValue."
+  [value-type]
+  (let [[ns name] (elm-util/parse-qualified-name value-type)]
+    (if (= "urn:hl7-org:elm-types:r1" ns)
+      (symbol "elm" (elm-util/pascal->kebab name))
+      (throw-anom (incorrect-type-ns-anom ns value-type)))))
 
-(defmethod core/compile* :elm.compiler.type/max-value
+(defn max-value
+  "Returns the maximum value of the point `type`, a type symbol like
+  `elm/integer`."
+  [type]
+  (condp = type
+    'elm/integer (long Integer/MAX_VALUE)
+    'elm/long Long/MAX_VALUE
+    'elm/decimal decimal/max
+    'elm/date date-time/max-date
+    'elm/date-time date-time/max-date-time
+    'elm/time date-time/max-time
+    (throw-anom (incorrect-type-anom type))))
+
+(defmethod core/parse* :elm.compiler.type/max-value
   [_ {type :valueType}]
-  (max-value type))
+  (list 'max-value (parse-value-type type)))
+
+(defmethod core/compile-op 'max-value
+  [_ form]
+  (let [[type] (core/operands form 1)]
+    (max-value type)))
 
 ;; 16.12. MinValue
-(defn min-value [type]
-  (let [[ns name] (elm-util/parse-qualified-name type)]
-    (case ns
-      "urn:hl7-org:elm-types:r1"
-      (case name
-        "Integer" (long Integer/MIN_VALUE)
-        "Long" Long/MIN_VALUE
-        "Decimal" decimal/min
-        "Date" date-time/min-date
-        "DateTime" date-time/min-date-time
-        "Time" date-time/min-time
-        (throw-anom (incorrect-type-msg-anom name type)))
-      (throw-anom (incorrect-type-ns-msg-anom ns type)))))
+(defn min-value
+  "Returns the minimum value of the point `type`, a type symbol like
+  `elm/integer`."
+  [type]
+  (condp = type
+    'elm/integer (long Integer/MIN_VALUE)
+    'elm/long Long/MIN_VALUE
+    'elm/decimal decimal/min
+    'elm/date date-time/min-date
+    'elm/date-time date-time/min-date-time
+    'elm/time date-time/min-time
+    (throw-anom (incorrect-type-anom type))))
 
-(defmethod core/compile* :elm.compiler.type/min-value
+(defmethod core/parse* :elm.compiler.type/min-value
   [_ {type :valueType}]
-  (min-value type))
+  (list 'min-value (parse-value-type type)))
+
+(defmethod core/compile-op 'min-value
+  [_ form]
+  (let [[type] (core/operands form 1)]
+    (min-value type)))
 
 ;; 16.13. Modulo
 (defbinop modulo [num div]
@@ -121,8 +137,6 @@
       (core/attach-cache-helper round-op cache operand precision))
     (-resolve-refs [_ expression-defs]
       (core/resolve-refs-helper round-op expression-defs operand precision))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper round-op parameters operand precision))
     (-optimize [_ db]
       (core/optimize-helper round-op db operand precision))
     (-eval [_ context resource scope]
@@ -133,12 +147,18 @@
            (cons (core/-form operand))
            (cons 'round)))))
 
-(defmethod core/compile* :elm.compiler.type/round
+(defmethod core/parse* :elm.compiler.type/round
   [context {:keys [operand precision]}]
-  (let [operand (core/compile* context operand)
+  (apply list 'round (core/parse* context operand)
+         (when precision [(core/parse* context precision)])))
+
+(defmethod core/compile-op 'round
+  [context form]
+  (let [[operand precision] (core/operands form 1 2)
+        operand (core/compile* context operand)
         precision (some->> precision (core/compile* context))]
     (if (and (core/static? operand) (core/static? precision))
-      (p/round operand precision)
+      (fold (p/round operand precision) (round-op operand precision))
       (round-op operand precision))))
 
 ;; 16.20. Subtract

@@ -12,14 +12,15 @@
    [blaze.elm.code :refer [code?]]
    [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.macros :refer [reify-expr]]
+   [blaze.elm.compiler.reusing-logic :as reusing-logic]
    [blaze.elm.compiler.structured-values]
    [blaze.elm.resource :as cr]
    [blaze.elm.spec]
    [blaze.elm.util :as elm-util]
-   [blaze.elm.value-set :as vs]
    [blaze.fhir.spec.references :as fsr]
    [blaze.util :refer [str]]
    [blaze.value-set-expander :as vse]
+   [clojure.string :as str]
    [prometheus.alpha :as prom :refer [defcounter]]))
 
 (set! *warn-on-reflection* true)
@@ -29,28 +30,142 @@
   {:namespace "blaze"
    :subsystem "cql"})
 
+;; ---- Parser ----------------------------------------------------------------
+
 (defn- code->clause-value [{:keys [system code]}]
   (str system "|" code))
 
-(defn- codes-clause [property codes]
-  (into [property] (map code->clause-value) codes))
+(def ^:private dynamic-operators
+  "The operators whose results depend on resources, parameters or the
+  terminology service, which aren't available while parsing."
+  '#{retrieve retrieve-related param-ref value-set code-system})
 
-(defn- value-set-clause [property value-set]
-  [(str property ":in") (vs/url value-set)])
+(defn- eval-static
+  "Returns the value of `form` or nil if `form` isn't static."
+  [form]
+  (when-not (some (partial core/operator-form? dynamic-operators) (core/sub-forms form))
+    (let [expr (core/compile* {} form)]
+      (when (core/static? expr)
+        expr))))
 
-(defn- retrieve-clauses
-  "Returns the clauses of a retrieve of resources of `data-type` with a
-  `code-property` matching `codes-expr`, which is either a value set or a list
-  of codes.
+(defn- flatten-code-lists
+  "Returns the elements of `codes` with the lists among them replaced by their
+  elements.
 
-  Value sets are expanded, because the database doesn't do that. Returns nil if
-  the value set is empty, so that no resource can match. Throws an anomaly if
-  the value set can't be expanded."
-  [{:keys [value-set-expander]} data-type code-property codes-expr]
-  (if (vs/value-set? codes-expr)
-    (ac/join (vse/expand-clauses value-set-expander data-type
-                                 [(value-set-clause code-property codes-expr)]))
-    [(codes-clause code-property codes-expr)]))
+  The CQL-to-ELM translator wraps a list of codes, used as terminology of a
+  retrieve, into a `ToList`, which evaluates to a list holding the list of
+  codes."
+  [codes]
+  (into [] (mapcat #(if (sequential? %) % [%])) codes))
+
+(defn- static-codes
+  "Returns the list of codes `value` holds or nil if `value` isn't a list of
+  codes."
+  [value]
+  (when (sequential? value)
+    (let [codes (flatten-code-lists value)]
+      (when (every? code? codes)
+        codes))))
+
+(defn- value-set-url
+  "Returns the URL of the value set `form`, if it is a `value-set` form, or nil
+  otherwise."
+  [form]
+  (when (and (core/operator-form? '#{value-set} form) (= 2 (count form)))
+    (second form)))
+
+(defn- unsupported-dynamic-codes-expr-anom [codes-form]
+  (ba/unsupported
+   (format "Unsupported dynamic codes expression `%s` in Retrieve expression."
+           (pr-str codes-form))))
+
+(defn- parse-clauses
+  "Returns the clauses of the ELM `codes` expression of a retrieve, matching
+  `code-property`.
+
+  The codes have to be static. They are either a value set or a list of codes.
+  An empty list of codes doesn't restrict the retrieve."
+  [context code-property codes]
+  (when codes
+    (let [form (core/parse* context codes)]
+      (if-let [url (value-set-url form)]
+        [[(str code-property ":in") url]]
+        (if-let [codes (static-codes (eval-static form))]
+          (when (seq codes)
+            [(into [code-property] (map code->clause-value) codes)])
+          (ba/throw-anom (unsupported-dynamic-codes-expr-anom form)))))))
+
+(defn- unsupported-type-namespace-anom [type-ns]
+  (ba/unsupported
+   (format "Unsupported type namespace `%s` in Retrieve expression." type-ns)
+   :type-ns type-ns))
+
+(defn- unsupported-type-ns-anom [value-type-ns]
+  (ba/unsupported (format "Unsupported related context retrieve expression with result type namespace of `%s`." value-type-ns)))
+
+(def ^:private unsupported-related-context-expr-without-type-anom
+  (ba/unsupported "Unsupported related context retrieve expression without result type."))
+
+(defn- context-result-type-name
+  "Returns the result type name of the ELM `context-expr` of a related context
+  retrieve or of the expression definition it references."
+  {:arglists '([library context-expr])}
+  [library {:keys [type name resultTypeName]}]
+  (or resultTypeName
+      (when (= "ExpressionRef" type)
+        (:resultTypeName (reusing-logic/find-def library name)))))
+
+(defn- context-type
+  "Returns the type of the resource the ELM `context-expr` of a related context
+  retrieve evaluates to.
+
+  The type is only required if the retrieve has `clauses`."
+  [library context-expr clauses]
+  (if-let [result-type-name (context-result-type-name library context-expr)]
+    (let [[value-type-ns context-type] (elm-util/parse-qualified-name result-type-name)]
+      (cond
+        (= "http://hl7.org/fhir" value-type-ns) context-type
+        clauses (ba/throw-anom (unsupported-type-ns-anom value-type-ns))))
+    (when clauses
+      (ba/throw-anom unsupported-related-context-expr-without-type-anom))))
+
+(defn- retrieve-form
+  "Returns the form of the operator `head` with `args` and the optional
+  `clauses`."
+  [head args clauses]
+  (apply list head (cond-> (vec args) clauses (conj clauses))))
+
+;; 11.1. Retrieve
+(defmethod core/parse* :elm.compiler.type/retrieve
+  [{:keys [library eval-context] :as context}
+   {context-expr :context
+    data-type :dataType
+    code-property :codeProperty
+    codes :codes
+    :or {code-property "code"}}]
+  (let [[type-ns data-type] (elm-util/parse-qualified-name data-type)]
+    (if (= "http://hl7.org/fhir" type-ns)
+      (let [clauses (parse-clauses context code-property codes)]
+        (cond
+          context-expr
+          (retrieve-form 'retrieve-related
+                         [(context-type library context-expr clauses)
+                          (core/parse* context context-expr) data-type]
+                         clauses)
+
+          (= "Unfiltered" eval-context)
+          (retrieve-form 'retrieve [data-type] clauses)
+
+          (and (nil? clauses) (= data-type eval-context))
+          (list 'retrieve-resource)
+
+          :else
+          (retrieve-form 'retrieve-related
+                         [eval-context (list 'context-resource) data-type]
+                         clauses)))
+      (ba/throw-anom (unsupported-type-namespace-anom type-ns)))))
+
+;; ---- Form Compiler ---------------------------------------------------------
 
 (defn- form-clauses
   "Returns the clauses of `query`, compiled from `clauses`, as they appear in
@@ -66,10 +181,67 @@
       (vse/expanded? clauses)
       (core/with-display-form (vse/original-clauses clauses query-clauses)))))
 
+(defn- value-set-clause? [[param]]
+  (str/ends-with? param ":in"))
+
+(defn- expand-clauses
+  "Returns `clauses` of resources of `data-type` with their value sets
+  expanded, because the database doesn't do that.
+
+  Returns nil if a value set is empty, so that no resource can match. Throws an
+  anomaly if a value set can't be expanded."
+  [{:keys [value-set-expander]} data-type clauses]
+  (if (some value-set-clause? clauses)
+    (ac/join (vse/expand-clauses value-set-expander data-type clauses))
+    clauses))
+
+(defn- if-clauses
+  "Returns the result of calling `f` with `clauses` or an empty list if
+  `clauses` is nil, because no resource can match."
+  [clauses f]
+  (if clauses (f clauses) []))
+
+(defn- type-list-expr [data-type]
+  (reify-expr core/Expression
+    (-eval [_ {:keys [db]} _ _]
+      (prom/inc! retrieve-total)
+      (coll/eduction (cr/resource-mapper db) (d/type-list db data-type)))
+    (-form [_]
+      (list 'retrieve data-type))))
+
+(defn- type-query-expr [node data-type clauses]
+  (let [query (ba/throw-when (d/compile-type-query node data-type clauses))]
+    (reify-expr core/Expression
+      (-eval [_ {:keys [db]} _ _]
+        (prom/inc! retrieve-total)
+        (coll/eduction (cr/resource-mapper db) (ba/throw-when (d/execute-query db query))))
+      (-form [_]
+        (list 'retrieve data-type (form-clauses clauses query))))))
+
+(defn- invalid-clauses-anom [form]
+  (ba/incorrect (format "Invalid clauses in form `%s`." (pr-str form)) :form form))
+
+(defn- check-clauses
+  "Returns `clauses` of the retrieve `form` if they are a non-empty vector of
+  clauses."
+  [form clauses]
+  (if (and (vector? clauses) (seq clauses) (every? vector? clauses))
+    clauses
+    (ba/throw-anom (invalid-clauses-anom form))))
+
+(defmethod core/compile-op 'retrieve
+  [{:keys [node] :as context} form]
+  (let [[data-type clauses] (core/operands form 1 2)]
+    (if (nil? clauses)
+      (type-list-expr data-type)
+      (if-clauses
+       (expand-clauses context data-type (check-clauses form clauses))
+       (partial type-query-expr node data-type)))))
+
 (defn- compartment-query-expr
-  [node eval-context data-type clauses]
+  [node context-type data-type clauses]
   (let [type-query (ba/throw-when (d/compile-type-query node data-type clauses))
-        compartment-query (ba/throw-when (d/compile-compartment-query node eval-context
+        compartment-query (ba/throw-when (d/compile-compartment-query node context-type
                                                                       data-type clauses))]
     (reify-expr core/Expression
       (-optimize [expr db]
@@ -82,7 +254,8 @@
         (prom/inc! retrieve-total)
         (coll/eduction (cr/resource-mapper db) (ba/throw-when (d/execute-compartment-query db compartment-query id))))
       (-form [_]
-        `(~'retrieve ~data-type ~(form-clauses clauses compartment-query))))))
+        (list 'retrieve-related context-type (list 'context-resource) data-type
+              (form-clauses clauses compartment-query))))))
 
 ;; TODO: find a better solution than hard coding this case
 (def ^:private specimen-patient-expr
@@ -96,7 +269,7 @@
               (when-not (d/deleted? handle)
                 [(cr/mk-resource db handle)]))))))
     (-form [_]
-      '(retrieve (Specimen) "Patient"))))
+      '(retrieve-related "Specimen" (context-resource) "Patient"))))
 
 (defmulti ^:private specimen-context-expr
   "Returns an expression which, when evaluated, returns all resources of type
@@ -115,37 +288,25 @@
 
 (defn- context-expr
   "Returns an expression which, when evaluated, returns all resources of type
-  `data-type` related to the resource in execution `context`."
-  [node context data-type]
-  (case context
+  `data-type` related to the resource of `context-type` in execution context."
+  [node context-type data-type]
+  (case context-type
     "Specimen"
     (specimen-context-expr data-type)
-    (let [compartment-query (ba/throw-when (d/compile-compartment-query node context data-type))]
+    (let [compartment-query (ba/throw-when (d/compile-compartment-query node context-type data-type))]
       (reify-expr core/Expression
         (-eval [_ {:keys [db]} {:keys [id]} _]
           (prom/inc! retrieve-total)
           (coll/eduction (cr/resource-mapper db) (ba/throw-when (d/execute-compartment-query db compartment-query id))))
         (-form [_]
-          `(~'retrieve ~data-type))))))
+          (list 'retrieve-related context-type (list 'context-resource) data-type))))))
 
-(def ^:private resource-expr
-  (reify-expr core/Expression
-    (-eval [_ _ resource _]
-      [resource])
-    (-form [_]
-      '(retrieve-resource))))
-
-(defn- unsupported-type-ns-anom [value-type-ns]
-  (ba/unsupported (format "Unsupported related context retrieve expression with result type namespace of `%s`." value-type-ns)))
-
-(def ^:private unsupported-related-context-expr-without-type-anom
-  (ba/unsupported "Unsupported related context retrieve expression without result type."))
-
-(defn- related-context-expr-without-codes [node related-context-expr data-type]
+(defn- related-context-expr-without-codes [node context-type related-context-expr data-type]
   (reify-expr core/Expression
     (-resolve-refs [_ expression-defs]
       (related-context-expr-without-codes
-       node (core/-resolve-refs related-context-expr expression-defs) data-type))
+       node context-type (core/-resolve-refs related-context-expr expression-defs)
+       data-type))
     (-eval [_ context resource scope]
       (prom/inc! retrieve-total)
       (when-let [context-resource (core/-eval related-context-expr context resource scope)]
@@ -155,14 +316,16 @@
          context-resource
          scope)))
     (-form [_]
-      (list 'retrieve (core/-form related-context-expr) data-type))))
+      (list 'retrieve-related context-type (core/-form related-context-expr)
+            data-type))))
 
-(defn- related-context-expr-with-codes [related-context-expr data-type clauses query]
+(defn- related-context-expr-with-codes
+  [context-type related-context-expr data-type clauses query]
   (reify-expr core/Expression
     (-resolve-refs [_ expression-defs]
       (related-context-expr-with-codes
-       (core/-resolve-refs related-context-expr expression-defs) data-type
-       clauses query))
+       context-type (core/-resolve-refs related-context-expr expression-defs)
+       data-type clauses query))
     (-eval [_ {:keys [db] :as context} resource scope]
       (prom/inc! retrieve-total)
       (when-let [{:keys [id]} (core/-eval related-context-expr context resource scope)]
@@ -171,132 +334,65 @@
            (cr/resource-mapper db)
            (ba/throw-when (d/execute-compartment-query db query id))))))
     (-form [_]
-      (list 'retrieve (core/-form related-context-expr) data-type (form-clauses clauses query)))))
+      (list 'retrieve-related context-type (core/-form related-context-expr)
+            data-type (form-clauses clauses query)))))
 
-(defn- if-clauses
-  "Returns the result of calling `f` with `clauses` or an empty list if
-  `clauses` is nil, because no resource can match."
-  [clauses f]
-  (if clauses (f clauses) []))
+(defn- context-resource-form? [form]
+  (= '(context-resource) form))
 
-(defn- related-context-expr
-  [{:keys [node] :as context} context-expr data-type code-property codes-expr]
-  (cond
-    (or (vs/value-set? codes-expr) (seq codes-expr))
-    (if-let [result-type-name (:result-type-name (meta context-expr))]
-      (let [[value-type-ns context-type] (elm-util/parse-qualified-name result-type-name)]
-        (if (= "http://hl7.org/fhir" value-type-ns)
-          (if-clauses
-           (retrieve-clauses context data-type code-property codes-expr)
-           (fn [clauses]
-             (let [query (ba/throw-when (d/compile-compartment-query node context-type data-type clauses))]
-               (related-context-expr-with-codes context-expr data-type clauses query))))
-          (ba/throw-anom (unsupported-type-ns-anom value-type-ns))))
-      (ba/throw-anom unsupported-related-context-expr-without-type-anom))
+(defn- missing-context-type-anom [form]
+  (ba/incorrect (format "Missing context type in form `%s`." (pr-str form))
+                :form form))
 
-    :else
-    (related-context-expr-without-codes node context-expr data-type)))
+(defn- compile-related-with-clauses
+  [{:keys [node] :as context} form context-type context-form data-type clauses]
+  (when-not (string? context-type)
+    (ba/throw-anom (missing-context-type-anom form)))
+  (if (context-resource-form? context-form)
+    (compartment-query-expr node context-type data-type clauses)
+    (let [query (ba/throw-when (d/compile-compartment-query node context-type data-type clauses))]
+      (related-context-expr-with-codes context-type (core/compile* context context-form)
+                                       data-type clauses query))))
 
-(defn- type-query-expr [node data-type clauses]
-  (let [query (ba/throw-when (d/compile-type-query node data-type clauses))]
-    (reify-expr core/Expression
-      (-eval [_ {:keys [db]} _ _]
-        (prom/inc! retrieve-total)
-        (coll/eduction (cr/resource-mapper db) (ba/throw-when (d/execute-query db query))))
-      (-form [_]
-        `(~'retrieve ~data-type ~(form-clauses clauses query))))))
+(defmethod core/compile-op 'retrieve-related
+  [{:keys [node] :as context} form]
+  (let [[context-type context-form data-type clauses] (core/operands form 3 4)]
+    (cond
+      clauses
+      (if-clauses
+       (expand-clauses context data-type (check-clauses form clauses))
+       #(compile-related-with-clauses context form context-type context-form data-type %))
 
-(defn- unfiltered-context-expr [{:keys [node] :as context} data-type code-property codes-expr]
-  (cond
-    (vs/value-set? codes-expr)
-    (if-clauses
-     (retrieve-clauses context data-type code-property codes-expr)
-     (partial type-query-expr node data-type))
+      (context-resource-form? context-form)
+      (if (string? context-type)
+        (context-expr node context-type data-type)
+        (ba/throw-anom (missing-context-type-anom form)))
 
-    (empty? codes-expr)
-    (reify-expr core/Expression
-      (-eval [_ {:keys [db]} _ _]
-        (prom/inc! retrieve-total)
-        (coll/eduction (cr/resource-mapper db) (d/type-list db data-type)))
-      (-form [_]
-        `(~'retrieve ~data-type)))
+      :else
+      (related-context-expr-without-codes node context-type
+                                          (core/compile* context context-form)
+                                          data-type))))
 
-    :else
-    (type-query-expr node data-type [(codes-clause code-property codes-expr)])))
+(def ^:private resource-expr
+  (reify-expr core/Expression
+    (-eval [_ _ resource _]
+      [resource])
+    (-form [_]
+      (list 'retrieve-resource))))
 
-(defn- expr* [{:keys [node eval-context] :as context} data-type code-property codes-expr]
-  (if (and (not (vs/value-set? codes-expr)) (empty? codes-expr))
-    (if (= data-type eval-context)
-      resource-expr
-      (context-expr node eval-context data-type))
-    (if-clauses
-     (retrieve-clauses context data-type code-property codes-expr)
-     (partial compartment-query-expr node eval-context data-type))))
+(defmethod core/compile-op 'retrieve-resource
+  [_ form]
+  (core/operands form 0)
+  resource-expr)
 
-;; 11.1. Retrieve
-(defn- expr
-  [{:keys [eval-context] :as context} context-expr data-type code-property codes-expr]
-  (cond
-    context-expr
-    (related-context-expr context context-expr data-type code-property codes-expr)
+(def ^:private context-resource-expr
+  (reify-expr core/Expression
+    (-eval [_ _ resource _]
+      resource)
+    (-form [_]
+      (list 'context-resource))))
 
-    (= "Unfiltered" eval-context)
-    (unfiltered-context-expr context data-type code-property codes-expr)
-
-    :else
-    (expr* context data-type code-property codes-expr)))
-
-(defn- unsupported-dynamic-codes-expr-anom [codes-expr]
-  (ba/unsupported
-   (format "Unsupported dynamic codes expression `%s` in Retrieve expression."
-           (core/-form codes-expr))))
-
-(defn- unsupported-type-namespace-anom [type-ns]
-  (ba/unsupported
-   (format "Unsupported type namespace `%s` in Retrieve expression." type-ns)
-   :type-ns type-ns))
-
-(defn- flatten-code-lists
-  "Returns the elements of `codes-expr` with the lists among them replaced by
-  their elements.
-
-  The CQL-to-ELM translator wraps a list of codes, used as terminology of a
-  retrieve, into a `ToList`, which compiles into a list holding the list of
-  codes."
-  [codes-expr]
-  (into [] (mapcat #(if (sequential? %) % [%])) codes-expr))
-
-(defn- static-codes
-  "Returns the value set or the list of codes `codes-expr` evaluates to or nil
-  if `codes-expr` is neither a value set nor a static list of codes."
-  [codes-expr]
-  (cond
-    (vs/value-set? codes-expr)
-    codes-expr
-
-    (sequential? codes-expr)
-    (let [codes (flatten-code-lists codes-expr)]
-      (when (every? code? codes)
-        codes))))
-
-(defn- compile-codes-expr [context codes-expr]
-  (let [codes-expr (core/compile* context codes-expr)]
-    (or (static-codes codes-expr)
-        (ba/throw-anom (unsupported-dynamic-codes-expr-anom codes-expr)))))
-
-(defmethod core/compile* :elm.compiler.type/retrieve
-  [context
-   {context-expr :context
-    data-type :dataType
-    code-property :codeProperty
-    codes-expr :codes
-    :or {code-property "code"}}]
-  (let [[type-ns data-type] (elm-util/parse-qualified-name data-type)]
-    (if (= "http://hl7.org/fhir" type-ns)
-      (expr
-       context
-       (some->> context-expr (core/compile* context))
-       data-type
-       code-property
-       (some->> codes-expr (compile-codes-expr context)))
-      (ba/throw-anom (unsupported-type-namespace-anom type-ns)))))
+(defmethod core/compile-op 'context-resource
+  [_ form]
+  (core/operands form 0)
+  context-resource-expr)

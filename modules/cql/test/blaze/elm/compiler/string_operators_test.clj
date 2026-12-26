@@ -38,7 +38,7 @@
 ;; TODO: This definition is inconsistent with the CQL definition https://cql.hl7.org/2019May/09-b-cqlreference.html#combine
 (deftest compile-combine-test
   (testing "Without separator"
-    (are [src res] (= res (core/-eval (c/compile {} (elm/combine src)) {} nil nil))
+    (are [src res] (= res (core/-eval (ctu/compile {} (elm/combine src)) {} nil nil))
       #elm/list [#elm/string "a"] "a"
       #elm/list [#elm/string "a" #elm/string "b"] "ab"
 
@@ -52,12 +52,12 @@
     (testing "form and static"
       (let [expr (ctu/dynamic-compile #elm/combine #elm/parameter-ref "x")]
 
-        (has-form expr '(combine (param-ref "x")))
+        (has-form expr '(combine x))
 
         (is (false? (core/-static expr))))))
 
   (testing "With separator"
-    (are [src res] (= res (core/-eval (c/compile {} (elm/combine [src #elm/string " "])) {} nil nil))
+    (are [src res] (= res (core/-eval (ctu/compile {} (elm/combine [src #elm/string " "])) {} nil nil))
       #elm/list [#elm/string "a"] "a"
       #elm/list [#elm/string "a" #elm/string "b"] "a b"
 
@@ -66,13 +66,18 @@
       #elm/list [{:type "Null"}] nil
       {:type "Null"} nil)
 
+    (testing "null separator"
+      (are [src] (nil? (core/-eval (ctu/compile {} (elm/combine [src {:type "Null"}])) {} nil nil))
+        #elm/list [#elm/string "a"]
+        #elm/list [#elm/string "a" #elm/string "b"]))
+
     (ctu/testing-binary-op elm/combine)
 
     (testing "form and static"
       (let [expr (ctu/dynamic-compile #elm/combine [#elm/parameter-ref "x"
                                                     #elm/parameter-ref "y"])]
 
-        (has-form expr '(combine (param-ref "x") (param-ref "y")))
+        (has-form expr '(combine x y))
 
         (is (false? (core/-static expr)))))))
 
@@ -82,7 +87,7 @@
 ;;
 ;; If any argument is null, the result is null.
 (deftest compile-concatenate-test
-  (are [args res] (= res (core/-eval (c/compile {} (elm/concatenate args)) {} nil nil))
+  (are [args res] (= res (core/-eval (ctu/compile {} (elm/concatenate args)) {} nil nil))
     [#elm/string "a"] "a"
     [#elm/string "a" #elm/string "b"] "ab"
 
@@ -90,13 +95,13 @@
     [{:type "Null"}] nil)
 
   (testing "form"
-    (are [args form] (= form (c/form (c/compile {} (elm/concatenate args))))
+    (are [args form] (= form (c/form (ctu/compile {} (elm/concatenate args))))
       [#elm/string "a"] '(concatenate "a")
       [#elm/string "a" #elm/string "b"] '(concatenate "a" "b")
       [#elm/string "a" {:type "Null"}] '(concatenate "a" nil)))
 
   (testing "Static"
-    (are [args] (false? (core/-static (c/compile {} (elm/concatenate args))))
+    (are [args] (false? (core/-static (ctu/compile {} (elm/concatenate args))))
       [#elm/string "a"]
       [#elm/string "a" #elm/string "b"]
       [#elm/string "a" {:type "Null"}]))
@@ -113,7 +118,7 @@
 ;; If either argument is null, the result is null.
 (deftest compile-ends-with-test
   (testing "Static"
-    (are [s suffix pred] (pred (c/compile {} (elm/ends-with [s suffix])))
+    (are [s suffix pred] (pred (ctu/compile {} (elm/ends-with [s suffix])))
       #elm/string "a" #elm/string "a" true?
       #elm/string "ab" #elm/string "b" true?
 
@@ -152,7 +157,7 @@
 ;; If either argument is null, the result is null.
 (deftest compile-indexer-test
   (testing "String"
-    (are [x i res] (= res (c/compile {} (elm/indexer [x i])))
+    (are [x i res] (= res (ctu/compile {} (elm/indexer [x i])))
       #elm/string "a" #elm/integer "0" "a"
       #elm/string "ab" #elm/integer "1" "b"
 
@@ -162,7 +167,7 @@
     (ctu/testing-binary-null elm/indexer #elm/string "a" #elm/integer "0"))
 
   (testing "List"
-    (are [x i res] (= res (c/compile {} (elm/indexer [x i])))
+    (are [x i res] (= res (ctu/compile {} (elm/indexer [x i])))
       #elm/list [#elm/integer "1"] #elm/integer "0" 1
       #elm/list [#elm/integer "1" #elm/integer "2"] #elm/integer "1" 2
 
@@ -182,7 +187,7 @@
 ;;
 ;; If either argument is null, the result is null.
 (deftest compile-last-position-of-test
-  (are [pattern s res] (= res (core/-eval (c/compile {} (elm/last-position-of [pattern s])) {} nil nil))
+  (are [pattern s res] (= res (core/-eval (ctu/compile {} (elm/last-position-of [pattern s])) {} nil nil))
     #elm/string "a" #elm/string "a" 0
     #elm/string "a" #elm/string "aa" 1
 
@@ -205,7 +210,7 @@
   ;; It's important to use identical? here because we like to test that length
   ;; returns a long instead of an integer.
   (testing "Static"
-    (are [x res] (identical? res (c/compile {} (elm/length x)))
+    (are [x res] (identical? res (ctu/compile {} (elm/length x)))
       #elm/string "" 0
       #elm/string "a" 1
       #elm/list [] 0
@@ -232,7 +237,7 @@
               {:node node
                :eval-context "Patient"
                :library {}}
-              expr (c/compile context #elm/length #elm/retrieve{:type "Observation"})]
+              expr (ctu/compile context #elm/length #elm/retrieve{:type "Observation"})]
           (with-db [db node]
             (let [patient (d/resource-handle db "Patient" "0")]
 
@@ -263,7 +268,7 @@
 ;; If the argument is null, the result is null.
 (deftest compile-lower-test
   (testing "Static"
-    (are [s res] (= res (c/compile {} (elm/lower s)))
+    (are [s res] (= res (ctu/compile {} (elm/lower s)))
       #elm/string "" ""
       #elm/string "A" "a"))
 
@@ -303,7 +308,7 @@
 ;; such, CQL does not prescribe a particular dialect, but recommends the use of
 ;; the PCRE dialect.
 (deftest compile-matches-test
-  (are [s pattern pred] (pred (c/compile {} (elm/matches [s pattern])))
+  (are [s pattern pred] (pred (ctu/compile {} (elm/matches [s pattern])))
     #elm/string "a" #elm/string "a" true?
 
     #elm/string "a" #elm/string "\\d" false?)
@@ -325,7 +330,7 @@
 ;;
 ;; If either argument is null, the result is null.
 (deftest compile-position-of-test
-  (are [pattern s res] (= res (core/-eval (c/compile {} (elm/position-of [pattern s])) {} nil nil))
+  (are [pattern s res] (= res (core/-eval (ctu/compile {} (elm/position-of [pattern s])) {} nil nil))
     #elm/string "a" #elm/string "a" 0
     #elm/string "a" #elm/string "aa" 0
 
@@ -351,7 +356,7 @@
 ;; such, CQL does not prescribe a particular dialect, but recommends the use of
 ;; the PCRE dialect.
 (deftest compile-replace-matches-test
-  (are [s pattern substitution res] (= res (c/compile {} (elm/replace-matches [s pattern substitution])))
+  (are [s pattern substitution res] (= res (ctu/compile {} (elm/replace-matches [s pattern substitution])))
     #elm/string "a" #elm/string "a" #elm/string "b" "b")
 
   (ctu/testing-ternary-dynamic-null elm/replace-matches #elm/string "a" #elm/string "a" #elm/string "a")
@@ -404,7 +409,7 @@
 ;; If either argument is null, the result is null.
 (deftest compile-starts-with-test
   (testing "Static"
-    (are [s prefix pred] (pred (c/compile {} (elm/starts-with [s prefix])))
+    (are [s prefix pred] (pred (ctu/compile {} (elm/starts-with [s prefix])))
       #elm/string "a" #elm/string "a" true?
       #elm/string "ba" #elm/string "b" true?
 
@@ -437,7 +442,7 @@
 ;; TODO: what todo if the length is out of range?
 (deftest compile-substring-test
   (testing "Without length"
-    (are [s start-index res] (= res (core/-eval (c/compile {} (elm/substring [s start-index])) {} nil nil))
+    (are [s start-index res] (= res (core/-eval (ctu/compile {} (elm/substring [s start-index])) {} nil nil))
       #elm/string "ab" #elm/integer "1" "b"
 
       #elm/string "a" #elm/integer "-1" nil
@@ -451,12 +456,12 @@
                                        :stringToSub #elm/parameter-ref "x"
                                        :startIndex #elm/parameter-ref "y"})]
 
-        (has-form expr '(substring (param-ref "x") (param-ref "y")))
+        (has-form expr '(substring x y))
 
         (is (false? (core/-static expr))))))
 
   (testing "With length"
-    (are [s start-index length res] (= res (core/-eval (c/compile {} (elm/substring [s start-index length])) {} nil nil))
+    (are [s start-index length res] (= res (core/-eval (ctu/compile {} (elm/substring [s start-index length])) {} nil nil))
       #elm/string "a" #elm/integer "0" #elm/integer "1" "a"
       #elm/string "a" #elm/integer "0" #elm/integer "2" "a"
       #elm/string "abc" #elm/integer "1" #elm/integer "1" "b"
@@ -473,7 +478,7 @@
                                        :startIndex #elm/parameter-ref "y"
                                        :length #elm/parameter-ref "z"})]
 
-        (has-form expr '(substring (param-ref "x") (param-ref "y") (param-ref "z")))
+        (has-form expr '(substring x y z))
 
         (is (false? (core/-static expr))))))
 
@@ -494,7 +499,7 @@
 ;; If the argument is null, the result is null.
 (deftest compile-upper-test
   (testing "Static"
-    (are [s res] (= res (c/compile {} (elm/upper s)))
+    (are [s res] (= res (ctu/compile {} (elm/upper s)))
       #elm/string "" ""
       #elm/string "a" "A"))
 

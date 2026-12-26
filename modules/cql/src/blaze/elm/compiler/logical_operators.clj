@@ -4,6 +4,7 @@
   Section numbers are according to
   https://cql.hl7.org/04-logicalspecification.html."
   (:require
+   [blaze.anomaly :refer [throw-anom]]
    [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.logical-operators.util :as u]
    [blaze.elm.compiler.macros :refer [defunop reify-expr]]
@@ -23,8 +24,6 @@
       0)
     (-resolve-refs [_ expression-defs]
       (and-nil-op (core/-resolve-refs x expression-defs)))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper and-nil-op parameters x))
     (-optimize [_ db]
       (let [x (core/-optimize x db)]
         (condp-identical x
@@ -54,8 +53,6 @@
     (-patient-count [_]
       nil)
     (-resolve-refs [_ _]
-      (Exception. "Can't resolve references in `and-list-op`."))
-    (-resolve-params [_ _]
       (Exception. "Can't resolve references in `and-list-op`."))
     (-eval [_ context resource scope]
       (reduce
@@ -112,8 +109,6 @@
           (min count-a count-b))))
     (-resolve-refs [_ expression-defs]
       (core/resolve-refs-helper and-op expression-defs a b))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper and-op parameters a b))
     (-optimize [_ db]
       (let [a (core/-optimize a db)]
         (condp-identical a
@@ -142,9 +137,14 @@
     nil (and-nil-op a)
     (and-op a b)))
 
-(defmethod core/compile* :elm.compiler.type/and
+(defmethod core/parse* :elm.compiler.type/and
   [context {[a b] :operand}]
-  (let [a (core/compile* context a)]
+  (list 'and (core/parse* context a) (core/parse* context b)))
+
+(defmethod core/compile-op 'and
+  [context form]
+  (let [[a b] (core/operands form 2)
+        a (core/compile* context a)]
     (condp-identical a
       true (core/compile* context b)
       false false
@@ -152,9 +152,9 @@
       (dynamic-and a (core/compile* context b)))))
 
 ;; 13.2 Implies
-(defmethod core/compile* :elm.compiler.type/implies
+(defmethod core/parse* :elm.compiler.type/implies
   [_ _]
-  (throw (Exception. "Unsupported Implies expression. Please normalize the ELM tree before compiling.")))
+  (throw-anom (core/not-normalized-anom "Implies")))
 
 ;; 13.3 Not
 (declare not-op)
@@ -172,8 +172,6 @@
       (core/-patient-count x))
     (-resolve-refs [_ expression-defs]
       (or-nil-op (core/-resolve-refs x expression-defs)))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper or-nil-op parameters x))
     (-optimize [_ db]
       (let [x (core/-optimize x db)]
         (condp-identical x
@@ -203,8 +201,6 @@
     (-patient-count [_]
       nil)
     (-resolve-refs [_ _]
-      (Exception. "Can't resolve references in `or-list-op`."))
-    (-resolve-params [_ _]
       (Exception. "Can't resolve references in `or-list-op`."))
     (-eval [_ context resource scope]
       (reduce
@@ -268,8 +264,6 @@
           (max count-a count-b))))
     (-resolve-refs [_ expression-defs]
       (core/resolve-refs-helper or-op expression-defs a b))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper or-op parameters a b))
     (-optimize [_ db]
       (let [a (core/-optimize a db)]
         (condp-identical a
@@ -298,9 +292,14 @@
     nil (or-nil-op a)
     (or-op a b)))
 
-(defmethod core/compile* :elm.compiler.type/or
+(defmethod core/parse* :elm.compiler.type/or
   [context {[a b] :operand}]
-  (let [a (core/compile* context a)]
+  (list 'or (core/parse* context a) (core/parse* context b)))
+
+(defmethod core/compile-op 'or
+  [context form]
+  (let [[a b] (core/operands form 2)
+        a (core/compile* context a)]
     (condp-identical a
       true true
       false (core/compile* context b)
@@ -316,8 +315,6 @@
       (core/attach-cache-helper xor-op cache a b))
     (-resolve-refs [_ expression-defs]
       (core/resolve-refs-helper xor-op expression-defs a b))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper xor-op parameters a b))
     (-optimize [_ db]
       (let [a (core/-optimize a db)]
         (condp-identical a
@@ -348,11 +345,16 @@
     nil nil
     (xor-op a b)))
 
-(defmethod core/compile* :elm.compiler.type/xor
+(defmethod core/parse* :elm.compiler.type/xor
   [context {[a b] :operand}]
-  (let [a (core/compile* context a)]
+  (list 'xor (core/parse* context a) (core/parse* context b)))
+
+(defmethod core/compile-op 'xor
+  [context form]
+  (let [[a b] (core/operands form 2)
+        a (core/compile* context a)]
     (condp-identical a
-      true (core/compile* context {:type "Not" :operand b})
+      true (core/compile* context (list 'not b))
       false (core/compile* context b)
       nil nil
       (dynamic-xor a (core/compile* context b)))))

@@ -14,8 +14,6 @@
    [blaze.elm.compiler.core-spec]
    [blaze.elm.compiler.test-util :as ctu :refer [has-form]]
    [blaze.elm.concept :as concept]
-   [blaze.elm.expression :as expr]
-   [blaze.elm.expression-spec]
    [blaze.elm.literal :as elm]
    [blaze.elm.literal-spec]
    [blaze.elm.value-set-spec]
@@ -66,7 +64,7 @@
 ;; that have elapsed between the first datetime and the second datetime.
 (deftest compile-calculate-age-at-test
   (testing "Static"
-    (are [elm res] (= res (core/-eval (c/compile {} elm) {:now ctu/now} nil nil))
+    (are [elm res] (= res (core/-eval (ctu/compile {} elm) {:now ctu/now} nil nil))
       #elm/calculate-age-at [#elm/date"2018" #elm/date"2019" "year"] 1
       #elm/calculate-age-at [#elm/date"2018" #elm/date"2018" "year"] 0
       #elm/calculate-age-at [#elm/date"2018" #elm/date"2019" "month"] nil
@@ -94,8 +92,6 @@
 
   (ctu/testing-binary-precision-resolve-refs elm/calculate-age-at "year" "month" "day")
 
-  (ctu/testing-binary-precision-resolve-params elm/calculate-age-at "year" "month" "day")
-
   (ctu/testing-binary-precision-optimize elm/calculate-age-at "year" "month" "day")
 
   (ctu/testing-binary-precision-equals-hash-code elm/calculate-age-at "year" "month" "day")
@@ -121,9 +117,14 @@
 ;; 
 ;; The third argument is expected to be a CodeSystem, allowing references to 
 ;; code systems to be preserved as references.
-(defn- eval-context [db]
-  {:db db :now (bt/offset-date-time)
-   :parameters {"nil" nil "code-115927" "code-115927"}})
+(defn- eval-expr
+  "Evaluates `expr` against `db` with the identifiers `nil` and `code-115927`
+  and the ones of `scope` in scope."
+  ([db expr]
+   (eval-expr db expr {}))
+  ([db expr scope]
+   (core/-eval expr {:db db :now (bt/offset-date-time)} nil
+               (merge {"nil" nil "code-115927" "code-115927"} scope))))
 
 (deftest compile-in-code-system-test
   (ctu/testing-binary-attach-cache elm/in-code-system-expression)
@@ -154,20 +155,20 @@
             (testing "Static"
               (let [elm (elm-constructor [{:type "Null"}
                                           #elm/code-system-ref "code-system-def-135520"])
-                    expr (c/compile context elm)]
+                    expr (ctu/compile context elm)]
 
                 (testing "eval"
-                  (is (false? (expr/eval (eval-context db) expr nil))))
+                  (is (false? (eval-expr db expr))))
 
                 (ctu/testing-constant expr)))
 
             (testing "Dynamic"
               (let [elm (elm-constructor [#elm/parameter-ref "nil"
                                           #elm/code-system-ref "code-system-def-135520"])
-                    expr (c/compile context elm)]
+                    expr (ctu/compile context elm)]
 
                 (testing "eval"
-                  (is (false? (expr/eval (eval-context db) expr nil))))))))))
+                  (is (false? (eval-expr db expr))))))))))
 
     (testing "String"
       (with-system-data [{:blaze.db/keys [node] terminology-service ::ts/local} api-stub/mem-node-config]
@@ -195,10 +196,10 @@
             (testing "Static"
               (let [elm (elm-constructor [#elm/string "code-115927"
                                           #elm/code-system-ref "code-system-def-135520"])
-                    expr (c/compile context elm)]
+                    expr (ctu/compile context elm)]
 
                 (testing "eval"
-                  (is (true? (expr/eval (eval-context db) expr nil))))
+                  (is (true? (eval-expr db expr))))
 
                 (testing "expression is dynamic"
                   (is (false? (core/-static expr))))
@@ -213,8 +214,6 @@
 
                 (ctu/testing-constant-resolve-refs expr)
 
-                (ctu/testing-constant-resolve-params expr)
-
                 (ctu/testing-constant-optimize expr)
 
                 (testing "form"
@@ -226,10 +225,10 @@
             (testing "Dynamic"
               (let [elm (elm-constructor [#elm/parameter-ref "code-115927"
                                           #elm/code-system-ref "code-system-def-135520"])
-                    expr (c/compile context elm)]
+                    expr (ctu/compile context elm)]
 
                 (testing "eval"
-                  (is (true? (expr/eval (eval-context db) expr nil)))))))))
+                  (is (true? (eval-expr db expr)))))))))
 
       (testing "with failing terminology service"
         (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
@@ -251,10 +250,10 @@
               (testing "Static"
                 (let [elm (elm-constructor [#elm/string "code-115927"
                                             #elm/code-system-ref "code-system-def-135520"])
-                      expr (c/compile context elm)]
+                      expr (ctu/compile context elm)]
 
                   (testing "eval"
-                    (given (ba/try-anomaly (expr/eval (eval-context db) expr nil))
+                    (given (ba/try-anomaly (eval-expr db expr))
                       ::anom/category := ::anom/fault
                       ::anom/message := "Error while testing that the code `code-115927` is in CodeSystem `code-system-135750`. Cause: msg-094502"))
 
@@ -271,8 +270,6 @@
 
                   (ctu/testing-constant-resolve-refs expr)
 
-                  (ctu/testing-constant-resolve-params expr)
-
                   (ctu/testing-constant-optimize expr)
 
                   (testing "form"
@@ -284,10 +281,10 @@
               (testing "Dynamic"
                 (let [elm (elm-constructor [#elm/parameter-ref "code-115927"
                                             #elm/code-system-ref "code-system-def-135520"])
-                      expr (c/compile context elm)]
+                      expr (ctu/compile context elm)]
 
                   (testing "eval"
-                    (given (ba/try-anomaly (expr/eval (eval-context db) expr nil))
+                    (given (ba/try-anomaly (eval-expr db expr))
                       ::anom/category := ::anom/fault
                       ::anom/message := "Error while testing that the code `code-115927` is in CodeSystem `code-system-135750`. Cause: msg-094502")))))))))
 
@@ -310,11 +307,11 @@
                :terminology-service terminology-service}
               elm (elm-constructor [#elm/code ["code-system-def-134106" "code-115927"]
                                     #elm/code-system-ref "code-system-def-134106"])
-              expr (c/compile context elm)]
+              expr (ctu/compile context elm)]
           (with-db [db node]
 
             (testing "eval"
-              (is (true? (expr/eval (eval-context db) expr nil))))
+              (is (true? (eval-expr db expr))))
 
             (testing "form"
               (has-form expr
@@ -348,10 +345,10 @@
             (testing "Static"
               (let [elm (elm-constructor [#elm/concept [[#elm/code ["code-system-def-135520" "code-115927"]]]
                                           #elm/code-system-ref "code-system-def-135520"])
-                    expr (c/compile context elm)]
+                    expr (ctu/compile context elm)]
 
                 (testing "eval"
-                  (is (true? (expr/eval (eval-context db) expr nil))))
+                  (is (true? (eval-expr db expr))))
 
                 (testing "form"
                   (has-form expr
@@ -362,18 +359,16 @@
             (testing "Dynamic"
               (let [elm (elm-constructor [#elm/parameter-ref "concept"
                                           #elm/code-system-ref "code-system-def-135520"])
-                    expr (c/compile context elm)]
+                    expr (ctu/compile context elm)]
 
                 (testing "eval"
                   (testing "true"
-                    (let [eval-ctx (assoc-in (eval-context db) [:parameters "concept"]
-                                             (concept/concept [(code/code "system-115910" "version-132113" "code-115927")]))]
-                      (is (true? (expr/eval eval-ctx expr nil)))))
+                    (let [concept (concept/concept [(code/code "system-115910" "version-132113" "code-115927")])]
+                      (is (true? (eval-expr db expr {"concept" concept})))))
 
                   (testing "false"
-                    (let [eval-ctx (assoc-in (eval-context db) [:parameters "concept"]
-                                             (concept/concept [(code/code "system-115910" "version-132113" "code-135028")]))]
-                      (is (false? (expr/eval eval-ctx expr nil))))))))))))))
+                    (let [concept (concept/concept [(code/code "system-115910" "version-132113" "code-135028")])]
+                      (is (false? (eval-expr db expr {"concept" concept}))))))))))))))
 
 ;; 23.8. InValueSet
 ;;
@@ -418,20 +413,20 @@
             (testing "Static"
               (let [elm (elm-constructor [{:type "Null"}
                                           #elm/value-set-ref "value-set-def-135520"])
-                    expr (c/compile context elm)]
+                    expr (ctu/compile context elm)]
 
                 (testing "eval"
-                  (is (false? (expr/eval (eval-context db) expr nil))))
+                  (is (false? (eval-expr db expr))))
 
                 (ctu/testing-constant expr)))
 
             (testing "Dynamic"
               (let [elm (elm-constructor [#elm/parameter-ref "nil"
                                           #elm/value-set-ref "value-set-def-135520"])
-                    expr (c/compile context elm)]
+                    expr (ctu/compile context elm)]
 
                 (testing "eval"
-                  (is (false? (expr/eval (eval-context db) expr nil))))))))))
+                  (is (false? (eval-expr db expr))))))))))
 
     (testing "String"
       (with-system-data [{:blaze.db/keys [node] terminology-service ::ts/local} api-stub/mem-node-config]
@@ -481,10 +476,10 @@
             (testing "Static"
               (let [elm (elm-constructor [#elm/string "code-115927"
                                           #elm/value-set-ref "value-set-def-135520"])
-                    expr (c/compile context elm)]
+                    expr (ctu/compile context elm)]
 
                 (testing "eval"
-                  (is (true? (expr/eval (eval-context db) expr nil))))
+                  (is (true? (eval-expr db expr))))
 
                 (testing "expression is dynamic"
                   (is (false? (core/-static expr))))
@@ -499,8 +494,6 @@
 
                 (ctu/testing-constant-resolve-refs expr)
 
-                (ctu/testing-constant-resolve-params expr)
-
                 (ctu/testing-constant-optimize expr)
 
                 (testing "form"
@@ -512,10 +505,10 @@
             (testing "Dynamic"
               (let [elm (elm-constructor [#elm/parameter-ref "code-115927"
                                           #elm/value-set-ref "value-set-def-135520"])
-                    expr (c/compile context elm)]
+                    expr (ctu/compile context elm)]
 
                 (testing "eval"
-                  (is (true? (expr/eval (eval-context db) expr nil)))))))))
+                  (is (true? (eval-expr db expr)))))))))
 
       (testing "with failing terminology service"
         (with-system [{:blaze.db/keys [node]} api-stub/mem-node-config]
@@ -537,10 +530,10 @@
               (testing "Static"
                 (let [elm (elm-constructor [#elm/string "code-115927"
                                             #elm/value-set-ref "value-set-def-135520"])
-                      expr (c/compile context elm)]
+                      expr (ctu/compile context elm)]
 
                   (testing "eval"
-                    (given (ba/try-anomaly (expr/eval (eval-context db) expr nil))
+                    (given (ba/try-anomaly (eval-expr db expr))
                       ::anom/category := ::anom/fault
                       ::anom/message := "Error while testing that the code `code-115927` is in ValueSet `value-set-135750`. Cause: msg-094502"))
 
@@ -557,8 +550,6 @@
 
                   (ctu/testing-constant-resolve-refs expr)
 
-                  (ctu/testing-constant-resolve-params expr)
-
                   (ctu/testing-constant-optimize expr)
 
                   (testing "form"
@@ -570,10 +561,10 @@
               (testing "Dynamic"
                 (let [elm (elm-constructor [#elm/parameter-ref "code-115927"
                                             #elm/value-set-ref "value-set-def-135520"])
-                      expr (c/compile context elm)]
+                      expr (ctu/compile context elm)]
 
                   (testing "eval"
-                    (given (ba/try-anomaly (expr/eval (eval-context db) expr nil))
+                    (given (ba/try-anomaly (eval-expr db expr))
                       ::anom/category := ::anom/fault
                       ::anom/message := "Error while testing that the code `code-115927` is in ValueSet `value-set-135750`. Cause: msg-094502")))))))))
 
@@ -606,11 +597,11 @@
                :terminology-service terminology-service}
               elm (elm-constructor [#elm/code ["sys-def-115852" "code-115927"]
                                     #elm/value-set-ref "value-set-def-135520"])
-              expr (c/compile context elm)]
+              expr (ctu/compile context elm)]
           (with-db [db node]
 
             (testing "eval"
-              (is (true? (expr/eval (eval-context db) expr nil))))
+              (is (true? (eval-expr db expr))))
 
             (testing "form"
               (has-form expr
@@ -653,10 +644,10 @@
             (testing "Static"
               (let [elm (elm-constructor [#elm/concept [[#elm/code ["sys-def-115852" "code-115927"]]]
                                           #elm/value-set-ref "value-set-def-135520"])
-                    expr (c/compile context elm)]
+                    expr (ctu/compile context elm)]
 
                 (testing "eval"
-                  (is (true? (expr/eval (eval-context db) expr nil))))
+                  (is (true? (eval-expr db expr))))
 
                 (testing "form"
                   (has-form expr
@@ -667,12 +658,11 @@
             (testing "Dynamic"
               (let [elm (elm-constructor [#elm/parameter-ref "concept"
                                           #elm/value-set-ref "value-set-def-135520"])
-                    expr (c/compile context elm)
-                    eval-ctx (assoc-in (eval-context db) [:parameters "concept"]
-                                       (concept/concept [(st/with-instrument-disabled (code/code nil nil nil))]))]
+                    expr (ctu/compile context elm)
+                    concept (concept/concept [(st/with-instrument-disabled (code/code nil nil nil))])]
 
                 (testing "eval"
-                  (is (false? (expr/eval eval-ctx expr nil))))))))))))
+                  (is (false? (eval-expr db expr {"concept" concept}))))))))))))
 
 ;; 23.9. Not Equal
 

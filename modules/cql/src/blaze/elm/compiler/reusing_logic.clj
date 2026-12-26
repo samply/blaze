@@ -40,7 +40,26 @@
     (-form [_]
       (list 'expr-ref name))))
 
-(defn- find-def
+(defn- expression-def-not-found-anom [name]
+  (ba/incorrect
+   (format "Expression definition `%s` not found." name)
+   :name name))
+
+(defn- expr-ref-each
+  "Returns an expression that maps the expression with `name`, defined in the
+  eval context `def-eval-context`, over all resources of that type."
+  [def-eval-context name]
+  (reify-expr core/Expression
+    (-eval [_ {:keys [db expression-defs] :as context} _ _]
+      (if-some [{:keys [expression]} (get expression-defs name)]
+        (mapv
+         #(core/-eval expression context % nil)
+         (d/type-list db def-eval-context))
+        (throw-anom (expression-def-not-found-anom name))))
+    (-form [_]
+      (list 'expr-ref-each def-eval-context name))))
+
+(defn find-def
   "Returns the def with `name` from `library` or nil if not found."
   {:arglists '([library name])}
   [{{defs :def} :statements} name]
@@ -51,38 +70,25 @@
     (when (= "ExpressionDef" (:type def))
       def)))
 
-(defn- expression-def-not-found-anom [context name]
-  (ba/incorrect
-   (format "Expression definition `%s` not found." name)
-   :context context))
-
-(defmethod core/compile* :elm.compiler.type/expression-ref
-  [{:keys [library eval-context] :as context} {:keys [name]}]
+(defmethod core/parse* :elm.compiler.type/expression-ref
+  [{:keys [library eval-context]} {:keys [name]}]
   ;; TODO: look into other libraries (:libraryName)
   (when name
-    (if-let [{def-eval-context :context :as def} (find-expression-def library name)]
-      (cond
-        (and (= "Unfiltered" eval-context) (not= "Unfiltered" def-eval-context))
-        ;; The referenced expression has a concrete context but we are in the
-        ;; Unfiltered context. So we map the referenced expression over all
-        ;; concrete resources.
-        (reify-expr core/Expression
-          (-eval [_ {:keys [db expression-defs] :as context} _ _]
-            (if-some [{:keys [expression]} (get expression-defs name)]
-              (mapv
-               #(core/-eval expression context % nil)
-               (d/type-list db def-eval-context))
-              (throw-anom (expression-def-not-found-anom context name))))
-          ;; the form must not start with `expr-ref`, because such forms are
-          ;; seen as references that still have to be resolved
-          (-form [_]
-            (list 'expr-ref-each def-eval-context name)))
+    (if-let [{def-eval-context :context} (find-expression-def library name)]
+      (if (and (= "Unfiltered" eval-context) (not= "Unfiltered" def-eval-context))
+        (list 'expr-ref-each def-eval-context name)
+        (list 'expr-ref name))
+      (throw-anom (expression-def-not-found-anom name)))))
 
-        :else
-        (if-let [result-type-name (:resultTypeName def)]
-          (vary-meta (expr-ref name) assoc :result-type-name result-type-name)
-          (expr-ref name)))
-      (throw-anom (expression-def-not-found-anom context name)))))
+(defmethod core/compile-op 'expr-ref
+  [_ form]
+  (let [[name] (core/operands form 1)]
+    (expr-ref name)))
+
+(defmethod core/compile-op 'expr-ref-each
+  [_ form]
+  (let [[def-eval-context name] (core/operands form 2)]
+    (expr-ref-each def-eval-context name)))
 
 (defprotocol ToQuantity
   (-to-quantity [x]))
@@ -107,8 +113,6 @@
       (core/attach-cache-helper to-quantity-function-expr cache operand))
     (-resolve-refs [_ expression-defs]
       (to-quantity-function-expr (core/-resolve-refs operand expression-defs)))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper to-quantity-function-expr parameters operand))
     (-optimize [_ db]
       (core/optimize-helper to-quantity-function-expr db operand))
     (-eval [_ context resource scope]
@@ -125,8 +129,6 @@
       (core/attach-cache-helper to-code-function-expr cache operand))
     (-resolve-refs [_ expression-defs]
       (to-code-function-expr (core/-resolve-refs operand expression-defs)))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper to-code-function-expr parameters operand))
     (-optimize [_ db]
       (core/optimize-helper to-code-function-expr db operand))
     (-eval [_ context resource scope]
@@ -140,8 +142,6 @@
       (core/attach-cache-helper to-decimal-function-expr cache operand))
     (-resolve-refs [_ expression-defs]
       (to-decimal-function-expr (core/-resolve-refs operand expression-defs)))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper to-decimal-function-expr parameters operand))
     (-optimize [_ db]
       (core/optimize-helper to-decimal-function-expr db operand))
     (-eval [_ context resource scope]
@@ -156,8 +156,6 @@
       (core/attach-cache-helper to-date-function-expr cache operand))
     (-resolve-refs [_ expression-defs]
       (to-date-function-expr (core/-resolve-refs operand expression-defs)))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper to-date-function-expr parameters operand))
     (-optimize [_ db]
       (core/optimize-helper to-date-function-expr db operand))
     (-eval [_ context resource scope]
@@ -171,8 +169,6 @@
       (core/attach-cache-helper to-date-time-function-expr cache operand))
     (-resolve-refs [_ expression-defs]
       (to-date-time-function-expr (core/-resolve-refs operand expression-defs)))
-    (-resolve-params [_ parameters]
-      (to-date-time-function-expr (core/-resolve-params operand parameters)))
     (-optimize [_ parameters]
       (to-date-time-function-expr (core/-optimize operand parameters)))
     (-eval [_ {:keys [now] :as context} resource scope]
@@ -186,8 +182,6 @@
       (core/attach-cache-helper to-string-function-expr cache operand))
     (-resolve-refs [_ expression-defs]
       (to-string-function-expr (core/-resolve-refs operand expression-defs)))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper to-string-function-expr parameters operand))
     (-optimize [_ db]
       (core/optimize-helper to-string-function-expr db operand))
     (-eval [_ context resource scope]
@@ -215,8 +209,6 @@
       (core/attach-cache-helper to-interval-function-expr cache operand))
     (-resolve-refs [_ expression-defs]
       (to-interval-function-expr (core/-resolve-refs operand expression-defs)))
-    (-resolve-params [_ parameters]
-      (to-interval-function-expr (core/-resolve-params operand parameters)))
     (-optimize [_ parameters]
       (to-interval-function-expr (core/-optimize operand parameters)))
     (-eval [_ context resource scope]
@@ -230,8 +222,6 @@
       (core/attach-cache-helper to-concept-function-expr cache operand))
     (-resolve-refs [_ expression-defs]
       (to-concept-function-expr (core/-resolve-refs operand expression-defs)))
-    (-resolve-params [_ parameters]
-      (to-concept-function-expr (core/-resolve-params operand parameters)))
     (-optimize [_ parameters]
       (to-concept-function-expr (core/-optimize operand parameters)))
     (-eval [_ context resource scope]
@@ -241,42 +231,86 @@
       `(~'call "ToConcept" ~(core/-form operand)))))
 
 ;; 9.4. FunctionRef
-(defmethod core/compile* :elm.compiler.type/function-ref
+(def ^:private native-functions
+  "Constructors of the expressions of the FHIRHelpers functions that are
+  implemented natively."
+  {"ToQuantity" to-quantity-function-expr
+   "ToDate" to-date-function-expr
+   "ToDateTime" to-date-time-function-expr
+   "ToString" to-string-function-expr
+   "ToCode" to-code-function-expr
+   "ToDecimal" to-decimal-function-expr
+   "ToInterval" to-interval-function-expr
+   "ToConcept" to-concept-function-expr})
+
+(defn- function-def-pred [name arity]
+  #(when (and (= "FunctionDef" (:type %)) (= name (:name %))
+              (= arity (count (:operand %))))
+     %))
+
+(defn- function-def-not-found-anom [name arity]
+  (ba/incorrect
+   (format "Function definition with name `%s` and arity %d not found." name arity)
+   :name name
+   :arity arity))
+
+(defn- find-function-def
+  "Returns the function def with `name` and `arity` from `library` or throws an
+  incorrect anomaly if not found."
+  {:arglists '([library name arity])}
+  [{{defs :def} :statements} name arity]
+  (or (some (function-def-pred name arity) defs)
+      (throw-anom (function-def-not-found-anom name arity))))
+
+(defn- recursive-function-anom [name]
+  (ba/unsupported
+   (format "Unsupported recursive call of the function `%s`." name)
+   :name name))
+
+(defn- parse-function-body
+  "Parses the body of the function definition with `name` and the arity of
+  `operands` in `context`, using the eval context of the function definition.
+
+  The names and arities of the functions that are parsed are kept in the
+  context, so that calls of a function inside its own body throw an anomaly
+  instead of recursing endlessly. Functions with the same name but different
+  arities are different functions, so that they can call each other."
+  {:arglists '([context name operands])}
+  [{:keys [library] ::keys [functions] :or {functions #{}} :as context}
+   name operands]
+  (let [arity (count operands)]
+    (if (contains? functions [name arity])
+      (throw-anom (recursive-function-anom name))
+      (let [{def-context :context :keys [expression] :as def}
+            (find-function-def library name arity)]
+        [(mapv :name (:operand def))
+         (core/parse* (assoc context
+                             :eval-context def-context
+                             ::functions (conj functions [name arity]))
+                      expression)]))))
+
+(defmethod core/parse* :elm.compiler.type/function-ref
   [context {:keys [name] operands :operand}]
   ;; TODO: look into other libraries (:libraryName)
-  (let [operands (map #(core/compile* context %) operands)]
-    (case name
-      "ToQuantity"
-      (to-quantity-function-expr (first operands))
+  (let [operands (mapv (partial core/parse* context) operands)]
+    (if (contains? native-functions name)
+      (apply list 'call name operands)
+      (let [[op-names body] (parse-function-body context name operands)]
+        (core/function-call-form name op-names body operands)))))
 
-      "ToDate"
-      (to-date-function-expr (first operands))
+(defn- unknown-native-function-anom [name]
+  (ba/incorrect
+   (format "Unknown native function `%s`." name)
+   :name name))
 
-      "ToDateTime"
-      (to-date-time-function-expr (first operands))
-
-      "ToString"
-      (to-string-function-expr (first operands))
-
-      "ToCode"
-      (to-code-function-expr (first operands))
-
-      "ToDecimal"
-      (to-decimal-function-expr (first operands))
-
-      "ToInterval"
-      (to-interval-function-expr (first operands))
-
-      "ToConcept"
-      (to-concept-function-expr (first operands))
-
-      (ba/throw-when (core/compile-function context name operands)))))
+(defmethod core/compile-op 'call
+  [context form]
+  (let [[name operand] (core/operands form 2)]
+    (if-let [constructor (native-functions name)]
+      (constructor (core/compile* context operand))
+      (throw-anom (unknown-native-function-anom name)))))
 
 ;; 9.5 OperandRef
-(defmethod core/compile* :elm.compiler.type/operand-ref
+(defmethod core/parse* :elm.compiler.type/operand-ref
   [_ {:keys [name]}]
-  (reify-expr core/Expression
-    (-eval [_ _ _ scope]
-      (scope name))
-    (-form [_]
-      `(~'operand-ref ~name))))
+  (core/identifier-ref-form name))

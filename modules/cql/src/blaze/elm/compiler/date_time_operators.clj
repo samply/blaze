@@ -4,6 +4,7 @@
   Section numbers are according to
   https://cql.hl7.org/04-logicalspecification.html."
   (:require
+   [blaze.anomaly :as ba :refer [throw-anom]]
    [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.macros :refer [defbinopp defunop defunopp reify-expr]]
    [blaze.elm.date-time :as date-time]
@@ -26,6 +27,23 @@
       (.toLocalDateTime)))
 
 ;; 18.6. Date
+(defn- components-form
+  "Returns the form of the operator `head` with the forms of the ELM
+  `components`, leaving out absent components at the end, but the first."
+  [context head [first-component & more-components]]
+  (->> (map #(some->> % (core/parse* context)) more-components)
+       (reverse)
+       (drop-while nil?)
+       (reverse)
+       (apply list head (some->> first-component (core/parse* context)))))
+
+(defn- components
+  "Returns the compiled components of the operator `form`, which has between
+  one and `max` components, padded with nil to `max` components."
+  [context form max]
+  (let [operands (core/operands form 1 max)]
+    (mapv #(some->> (get operands %) (core/compile* context)) (range max))))
+
 (defn- date-op
   ([year]
    (reify
@@ -41,8 +59,6 @@
        nil)
      (-resolve-refs [_ expression-defs]
        (core/resolve-refs-helper date-op expression-defs year))
-     (-resolve-params [_ parameters]
-       (core/resolve-params-helper date-op parameters year))
      (-optimize [_ db]
        (core/optimize-helper date-op db year))
      (-eval [_ context resource scope]
@@ -69,8 +85,6 @@
        nil)
      (-resolve-refs [_ expression-defs]
        (core/resolve-refs-helper date-op expression-defs year month))
-     (-resolve-params [_ parameters]
-       (core/resolve-params-helper date-op parameters year month))
      (-optimize [_ db]
        (core/optimize-helper date-op db year month))
      (-eval [_ context resource scope]
@@ -100,8 +114,6 @@
        nil)
      (-resolve-refs [_ expression-defs]
        (core/resolve-refs-helper date-op expression-defs year month day))
-     (-resolve-params [_ parameters]
-       (core/resolve-params-helper date-op parameters year month day))
      (-optimize [_ db]
        (core/optimize-helper date-op db year month day))
      (-eval [_ context resource scope]
@@ -120,11 +132,13 @@
      (hashCode [this]
        (.hashCode ^Object (core/-form this))))))
 
-(defmethod core/compile* :elm.compiler.type/date
+(defmethod core/parse* :elm.compiler.type/date
   [context {:keys [year month day]}]
-  (let [year (some->> year (core/compile* context))
-        month (some->> month (core/compile* context))
-        day (some->> day (core/compile* context))]
+  (components-form context 'date [year month day]))
+
+(defmethod core/compile-op 'date
+  [context form]
+  (let [[year month day] (components context form 3)]
     (cond
       (and (int? day) (int? month) (int? year))
       (system/date year month day)
@@ -173,15 +187,6 @@
         (core/-resolve-refs minute expression-defs)
         (core/-resolve-refs second expression-defs)
         (core/-resolve-refs millisecond expression-defs)))
-     (-resolve-params [_ parameters]
-       (date-time-dynamic-op
-        (core/-resolve-params year parameters)
-        (core/-resolve-params month parameters)
-        (core/-resolve-params day parameters)
-        (core/-resolve-params hour parameters)
-        (core/-resolve-params minute parameters)
-        (core/-resolve-params second parameters)
-        (core/-resolve-params millisecond parameters)))
      (-optimize [_ db]
        (date-time-dynamic-op
         (core/-optimize year db)
@@ -216,16 +221,6 @@
         (core/-resolve-refs second expression-defs)
         (core/-resolve-refs millisecond expression-defs)
         (core/-resolve-refs timezone-offset expression-defs)))
-     (-resolve-params [_ parameters]
-       (date-time-dynamic-op
-        (core/-resolve-params year parameters)
-        (core/-resolve-params month parameters)
-        (core/-resolve-params day parameters)
-        (core/-resolve-params hour parameters)
-        (core/-resolve-params minute parameters)
-        (core/-resolve-params second parameters)
-        (core/-resolve-params millisecond parameters)
-        (core/-resolve-params timezone-offset parameters)))
      (-optimize [_ db]
        (date-time-dynamic-op
         (core/-optimize year db)
@@ -266,27 +261,6 @@
        (core/-resolve-refs second expression-defs)
        (core/-resolve-refs millisecond expression-defs)
        (core/-resolve-refs timezone-offset expression-defs)))
-    (-resolve-params [_ parameters]
-      (let [timezone-offset (core/-resolve-params timezone-offset parameters)]
-        (if (number? timezone-offset)
-          (date-time-dynamic-op
-           (core/-resolve-params year parameters)
-           (core/-resolve-params month parameters)
-           (core/-resolve-params day parameters)
-           (core/-resolve-params hour parameters)
-           (core/-resolve-params minute parameters)
-           (core/-resolve-params second parameters)
-           (core/-resolve-params millisecond parameters)
-           timezone-offset)
-          (date-time-dynamic-timezone-offset-op
-           (core/-resolve-params year parameters)
-           (core/-resolve-params month parameters)
-           (core/-resolve-params day parameters)
-           (core/-resolve-params hour parameters)
-           (core/-resolve-params minute parameters)
-           (core/-resolve-params second parameters)
-           (core/-resolve-params millisecond parameters)
-           timezone-offset))))
     (-optimize [_ db]
       (let [timezone-offset (core/-optimize timezone-offset db)]
         (if (number? timezone-offset)
@@ -331,8 +305,6 @@
       (core/attach-cache-helper date-time-date-op cache year month day))
     (-resolve-refs [_ expression-defs]
       (core/resolve-refs-helper date-time-date-op expression-defs year month day))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper date-time-date-op parameters year month day))
     (-optimize [_ db]
       (core/optimize-helper date-time-date-op db year month day))
     (-eval [_ context resource scope]
@@ -352,8 +324,6 @@
       (core/attach-cache-helper date-time-year-month-op cache year month))
     (-resolve-refs [_ expression-defs]
       (core/resolve-refs-helper date-time-year-month-op expression-defs year month))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper date-time-year-month-op parameters year month))
     (-optimize [_ db]
       (core/optimize-helper date-time-year-month-op db year month))
     (-eval [_ context resource scope]
@@ -370,8 +340,6 @@
       (core/attach-cache-helper date-time-year-op cache year))
     (-resolve-refs [_ expression-defs]
       (core/resolve-refs-helper date-time-year-op expression-defs year))
-    (-resolve-params [_ parameters]
-      (core/resolve-params-helper date-time-year-op parameters year))
     (-optimize [_ db]
       (core/optimize-helper date-time-year-op db year))
     (-eval [_ context resource scope]
@@ -379,18 +347,23 @@
     (-form [_]
       (list 'date-time (core/-form year)))))
 
-(defmethod core/compile* :elm.compiler.type/date-time
+(defmethod core/parse* :elm.compiler.type/date-time
   [context {:keys [year month day hour minute second millisecond]
-            timezone-offset :timezoneOffset
-            :as expression}]
-  (let [year (some->> year (core/compile* context))
-        month (some->> month (core/compile* context))
-        day (some->> day (core/compile* context))
-        hour (some->> hour (core/compile* context))
-        minute (or (some->> minute (core/compile* context)) 0)
-        second (or (some->> second (core/compile* context)) 0)
-        millisecond (or (some->> millisecond (core/compile* context)) 0)
-        timezone-offset (some->> timezone-offset (core/compile* context))]
+            timezone-offset :timezoneOffset}]
+  (components-form context 'date-time [year month day hour minute second
+                                       millisecond timezone-offset]))
+
+(defn- missing-hour-anom [form]
+  (ba/incorrect "Need at least an hour if timezone offset is given."
+                :expression form))
+
+(defmethod core/compile-op 'date-time
+  [context form]
+  (let [[year month day hour minute second millisecond timezone-offset]
+        (components context form 8)
+        minute (or minute 0)
+        second (or second 0)
+        millisecond (or millisecond 0)]
     (cond
       (number? timezone-offset)
       (cond
@@ -404,15 +377,13 @@
                               timezone-offset)
 
         :else
-        (throw (ex-info "Need at least an hour if timezone offset is given."
-                        {:expression expression})))
+        (throw-anom (missing-hour-anom form)))
 
       (some? timezone-offset)
       (if (some? hour)
         (date-time-dynamic-timezone-offset-op year month day hour minute second
                                               millisecond timezone-offset)
-        (throw (ex-info "Need at least an hour if timezone offset is given."
-                        {:expression expression})))
+        (throw-anom (missing-hour-anom form)))
 
       :else
       (cond
@@ -459,9 +430,15 @@
     (-eval [_ {:keys [now]} _ _]
       (p/to-date-time now now))
     (-form [_]
-      'now)))
+      (list 'now))))
 
-(defmethod core/compile* :elm.compiler.type/now [_ _]
+(defmethod core/parse* :elm.compiler.type/now
+  [_ _]
+  (list 'now))
+
+(defmethod core/compile-op 'now
+  [_ form]
+  (core/operands form 0)
   now-expression)
 
 ;; 18.14. SameAs
@@ -484,8 +461,6 @@
        (core/attach-cache-helper time-op cache hour))
      (-resolve-refs [_ expression-defs]
        (core/resolve-refs-helper time-op expression-defs hour))
-     (-resolve-params [_ parameters]
-       (core/resolve-params-helper time-op parameters hour))
      (-optimize [_ db]
        (core/optimize-helper time-op db hour))
      (-eval [_ context resource scope]
@@ -498,8 +473,6 @@
        (core/attach-cache-helper time-op cache hour minute))
      (-resolve-refs [_ expression-defs]
        (core/resolve-refs-helper time-op expression-defs hour minute))
-     (-resolve-params [_ parameters]
-       (core/resolve-params-helper time-op parameters hour minute))
      (-optimize [_ db]
        (core/optimize-helper time-op db hour minute))
      (-eval [_ context resource scope]
@@ -514,8 +487,6 @@
        (core/attach-cache-helper time-op cache hour minute second))
      (-resolve-refs [_ expression-defs]
        (core/resolve-refs-helper time-op expression-defs hour minute second))
-     (-resolve-params [_ parameters]
-       (core/resolve-params-helper time-op parameters hour minute second))
      (-optimize [_ db]
        (core/optimize-helper time-op db hour minute second))
      (-eval [_ context resource scope]
@@ -533,12 +504,6 @@
         (core/-resolve-refs minute expression-defs)
         (core/-resolve-refs second expression-defs)
         (core/-resolve-refs millisecond expression-defs)))
-     (-resolve-params [_ parameters]
-       (time-op
-        (core/-resolve-params hour parameters)
-        (core/-resolve-params minute parameters)
-        (core/-resolve-params second parameters)
-        (core/-resolve-params millisecond parameters)))
      (-optimize [_ db]
        (time-op
         (core/-optimize hour db)
@@ -555,12 +520,13 @@
        (list 'time (core/-form hour) (core/-form minute) (core/-form second)
              (core/-form millisecond))))))
 
-(defmethod core/compile* :elm.compiler.type/time
+(defmethod core/parse* :elm.compiler.type/time
   [context {:keys [hour minute second millisecond]}]
-  (let [hour (some->> hour (core/compile* context))
-        minute (some->> minute (core/compile* context))
-        second (some->> second (core/compile* context))
-        millisecond (some->> millisecond (core/compile* context))]
+  (components-form context 'time [hour minute second millisecond]))
+
+(defmethod core/compile-op 'time
+  [context form]
+  (let [[hour minute second millisecond] (components context form 4)]
     (cond
       (and (int? millisecond) (int? second) (int? minute) (int? hour))
       (date-time/local-time hour minute second millisecond)
@@ -591,11 +557,16 @@
     (-eval [_ {:keys [now]} _ _]
       (.toLocalTime ^OffsetDateTime now))
     (-form [_]
-      'time-of-day)))
+      (list 'time-of-day))))
 
 ;; 18.21. TimeOfDay
-(defmethod core/compile* :elm.compiler.type/time-of-day
+(defmethod core/parse* :elm.compiler.type/time-of-day
   [_ _]
+  (list 'time-of-day))
+
+(defmethod core/compile-op 'time-of-day
+  [_ form]
+  (core/operands form 0)
   time-of-day-expr)
 
 (def ^:private today-expr
@@ -603,9 +574,14 @@
     (-eval [_ {:keys [now]} _ _]
       (DateDate/fromLocalDate (.toLocalDate ^OffsetDateTime now)))
     (-form [_]
-      'today)))
+      (list 'today))))
 
 ;; 18.22. Today
-(defmethod core/compile* :elm.compiler.type/today
+(defmethod core/parse* :elm.compiler.type/today
   [_ _]
+  (list 'today))
+
+(defmethod core/compile-op 'today
+  [_ form]
+  (core/operands form 0)
   today-expr)

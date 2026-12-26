@@ -10,17 +10,18 @@
    [clojure.spec.alpha :as s]
    [cognitect.anomalies :as-alias anom]))
 
+(s/fdef library/parse-library
+  :args (s/cat :library :elm/library)
+  :ret (s/or :parsed-library ::c/parsed-library :anomaly ::anom/anomaly))
+
 (s/fdef library/compile-library
-  :args (s/cat :context ::c/context :library :elm/library :opts ::c/options)
+  :args (s/cat :context ::c/context :parsed-library ::c/parsed-library
+               :parameters ::c/parameters)
   :ret (s/or :library ::c/library :anomaly ::anom/anomaly))
 
 (s/fdef library/resolve-all-refs
   :args (s/cat :expression-defs ::c/expression-defs)
   :ret (s/or :expression-defs ::c/expression-defs :anomaly ::anom/anomaly))
-
-(s/fdef library/resolve-params
-  :args (s/cat :expression-defs ::c/expression-defs :parameters ::c/parameters)
-  :ret ::c/expression-defs)
 
 (s/fdef library/eval-unfiltered
   :args (s/cat :context ::expr/context :expression-defs ::c/expression-defs)

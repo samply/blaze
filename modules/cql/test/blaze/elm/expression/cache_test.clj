@@ -152,7 +152,7 @@
 
 (defn- compile-exists-expr [node resource-type]
   (let [elm (elm/exists (elm/retrieve {:type resource-type}))]
-    (c/compile {:node node :eval-context "Patient"} elm)))
+    (ctu/compile {:node node :eval-context "Patient"} elm)))
 
 (defn- compile-overly-large-exists-expr
   "Compiles an exists expression over an Observation query comparing the id
@@ -165,7 +165,7 @@
                         :alias "O"}]
               :where (elm/equal [(elm/scope-property ["O" "id"])
                                  (elm/string (apply str (repeat 700000 "a")))])})]
-    (c/compile {:node node :eval-context "Patient"} elm)))
+    (ctu/compile {:node node :eval-context "Patient"} elm)))
 
 (defn- create-bloom-filter!
   "Creates the Bloom filters used in `expr` and runs all tasks of `executor`
@@ -182,7 +182,7 @@
 
       (given (ec/get cache (compile-exists-expr node "Observation"))
         ::bloom-filter/t := 0
-        ::bloom-filter/expr-form := "(exists (retrieve \"Observation\"))"
+        ::bloom-filter/expr-form := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"
         ::bloom-filter/patient-count := 0
         ::bloom-filter/mem-size := 11981)))
 
@@ -216,12 +216,12 @@
 
     (testing "all other operations are unaffected by max-t"
       (let [view (ec/with-max-t cache 0)
-            hash (HashCode/fromString "78c3f9b9e187480870ce815ad6d324713dfa2cbd12968c5b14727fef7377b985")]
+            hash (HashCode/fromString "1c09e3b4276df550aa7de0b81d07e19eadb3d0a5c585be4befa8f4c544f175ac")]
 
         (testing "get-disk"
           (given (ec/get-disk view hash)
             ::bloom-filter/t := 1
-            ::bloom-filter/expr-form := "(exists (retrieve \"Observation\"))"
+            ::bloom-filter/expr-form := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"
             ::bloom-filter/patient-count := 0)
 
           (testing "of an unknown hash"
@@ -231,7 +231,7 @@
           (given (into [] (ec/list-by-t view))
             count := 1
             [0 ::bloom-filter/t] := 1
-            [0 ::bloom-filter/expr-form] := "(exists (retrieve \"Observation\"))"))
+            [0 ::bloom-filter/expr-form] := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"))
 
         (testing "total"
           (is (= 1 (ec/total view))))
@@ -254,9 +254,9 @@
                    executor :blaze.test/manual-executor} config]
       (create-bloom-filter! (compile-exists-expr node "Observation") cache executor)
 
-      (given (ec/get-disk cache (HashCode/fromString "78c3f9b9e187480870ce815ad6d324713dfa2cbd12968c5b14727fef7377b985"))
+      (given (ec/get-disk cache (HashCode/fromString "1c09e3b4276df550aa7de0b81d07e19eadb3d0a5c585be4befa8f4c544f175ac"))
         ::bloom-filter/t := 0
-        ::bloom-filter/expr-form := "(exists (retrieve \"Observation\"))"
+        ::bloom-filter/expr-form := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"
         ::bloom-filter/patient-count := 0
         ::bloom-filter/mem-size := 11990))))
 
@@ -270,7 +270,7 @@
                    executor :blaze.test/manual-executor} config]
       (create-bloom-filter! (compile-exists-expr node "Observation") cache executor)
 
-      (let [hash (HashCode/fromString "78c3f9b9e187480870ce815ad6d324713dfa2cbd12968c5b14727fef7377b985")]
+      (let [hash (HashCode/fromString "1c09e3b4276df550aa7de0b81d07e19eadb3d0a5c585be4befa8f4c544f175ac")]
         (is (not (ba/anomaly? (ec/get-disk cache hash))))
 
         (ec/delete-disk! cache hash)
@@ -289,9 +289,9 @@
 
       (given (into [] (ec/list-by-t cache))
         count := 1
-        [0 ::bloom-filter/hash str] := "78c3f9b9e187480870ce815ad6d324713dfa2cbd12968c5b14727fef7377b985"
+        [0 ::bloom-filter/hash str] := "1c09e3b4276df550aa7de0b81d07e19eadb3d0a5c585be4befa8f4c544f175ac"
         [0 ::bloom-filter/t] := 0
-        [0 ::bloom-filter/expr-form] := "(exists (retrieve \"Observation\"))"
+        [0 ::bloom-filter/expr-form] := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"
         [0 ::bloom-filter/patient-count] := 0
         [0 ::bloom-filter/mem-size] := 11981)))
 
@@ -306,9 +306,9 @@
 
       (given (into [] (ec/list-by-t cache))
         count := 1
-        [0 ::bloom-filter/hash str] := "78c3f9b9e187480870ce815ad6d324713dfa2cbd12968c5b14727fef7377b985"
+        [0 ::bloom-filter/hash str] := "1c09e3b4276df550aa7de0b81d07e19eadb3d0a5c585be4befa8f4c544f175ac"
         [0 ::bloom-filter/t] := 1
-        [0 ::bloom-filter/expr-form] := "(exists (retrieve \"Observation\"))"
+        [0 ::bloom-filter/expr-form] := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"
         [0 ::bloom-filter/patient-count] := 1
         [0 ::bloom-filter/mem-size] := 11981)))
 
@@ -324,14 +324,14 @@
 
       (given (into [] (ec/list-by-t cache))
         count := 2
-        [0 ::bloom-filter/hash str] := "78c3f9b9e187480870ce815ad6d324713dfa2cbd12968c5b14727fef7377b985"
+        [0 ::bloom-filter/hash str] := "1c09e3b4276df550aa7de0b81d07e19eadb3d0a5c585be4befa8f4c544f175ac"
         [0 ::bloom-filter/t] := 1
-        [0 ::bloom-filter/expr-form] := "(exists (retrieve \"Observation\"))"
+        [0 ::bloom-filter/expr-form] := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"
         [0 ::bloom-filter/patient-count] := 1
         [0 ::bloom-filter/mem-size] := 11981
-        [1 ::bloom-filter/hash str] := "b24882a623bc9c78572630b7c5f288553a0c5e31d6c0d9a21e0c3ec43a0d78e7"
+        [1 ::bloom-filter/hash str] := "5fc24f6d4bbc8bba866f3ee841befebdd993ac656a87ab8dc00b7c5183d7b34e"
         [1 ::bloom-filter/t] := 1
-        [1 ::bloom-filter/expr-form] := "(exists (retrieve \"Condition\"))"
+        [1 ::bloom-filter/expr-form] := "(exists (retrieve-related \"Patient\" (context-resource) \"Condition\"))"
         [1 ::bloom-filter/patient-count] := 0
         [1 ::bloom-filter/mem-size] := 11981)))
 
@@ -353,9 +353,9 @@
 
       (given (into [] (ec/list-by-t cache))
         count := 1
-        [0 ::bloom-filter/hash str] := "78c3f9b9e187480870ce815ad6d324713dfa2cbd12968c5b14727fef7377b985"
+        [0 ::bloom-filter/hash str] := "1c09e3b4276df550aa7de0b81d07e19eadb3d0a5c585be4befa8f4c544f175ac"
         [0 ::bloom-filter/t] := 2
-        [0 ::bloom-filter/expr-form] := "(exists (retrieve \"Observation\"))"
+        [0 ::bloom-filter/expr-form] := "(exists (retrieve-related \"Patient\" (context-resource) \"Observation\"))"
         [0 ::bloom-filter/patient-count] := 2
         [0 ::bloom-filter/mem-size] := 11981)))
 

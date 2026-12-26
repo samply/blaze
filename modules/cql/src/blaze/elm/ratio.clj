@@ -33,8 +33,6 @@
     nil)
   (-resolve-refs [expr _]
     expr)
-  (-resolve-params [expr _]
-    expr)
   (-optimize [expr _]
     expr)
   (-eval [this _ _ _]

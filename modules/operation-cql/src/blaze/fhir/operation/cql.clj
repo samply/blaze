@@ -109,8 +109,9 @@
   (-> (cql-translator/translate cql-code)
       (ba/exceptionally #(assoc % :fhir/issue "value"))))
 
-(defn- compile-library** [context elm-library]
-  (-> (library/compile-library context elm-library {})
+(defn- compile-library** [context elm-library parameters]
+  (-> (when-ok [parsed-library (library/parse-library elm-library)]
+        (library/compile-library context parsed-library parameters))
       (ba/exceptionally #(assoc % :http/status 400 :fhir/issue "value"))))
 
 (defn- extract-param-value [parameters]
@@ -118,9 +119,9 @@
 
 (defn- compile-library* [context {:keys [parameters] :as params}]
   (when-ok [elm-library (translate (create-cql-library params))
-            {:keys [expression-defs]} (compile-library** context elm-library)]
-    (cond-> expression-defs
-      (seq parameters) (library/resolve-params (extract-param-value parameters)))))
+            {:keys [expression-defs]} (compile-library** context elm-library
+                                                         (extract-param-value parameters))]
+    expression-defs))
 
 (defn- compile-library [context db params]
   (with-open [_ (prom/timer compile-duration-seconds)]

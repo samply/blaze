@@ -90,19 +90,18 @@
 
 (defn effective-parameters
   "Returns the effective CQL parameter map by converting the input FHIR
-  `parameters` resource into CQL values and merging them over
-  `parameter-default-values`.
+  `parameters` resource into CQL values.
 
-  Supplied parameters override the library defaults by name while library
-  defaults still apply for parameters not supplied. A parameter that appears
-  more than once becomes a CQL List, a parameter with parts becomes a CQL Tuple.
+  Only supplied parameters are returned. The library applies the defaults of
+  parameters not supplied. A parameter that appears more than once becomes a
+  CQL List, a parameter with parts becomes a CQL Tuple.
 
   Returns an anomaly if a supplied parameter has an unsupported type or a name
-  that isn't declared in the library."
-  {:arglists '([parameter-default-values parameters])}
-  [parameter-default-values {:keys [parameter]}]
+  that isn't declared in `parameter-defs`, the parameter definitions of the
+  library by name."
+  {:arglists '([parameter-defs parameters])}
+  [parameter-defs {:keys [parameter]}]
   (when-ok [parameters (elements->map identity parameter)]
-    (if-let [name (first (remove (set (keys parameter-default-values))
-                                 (keys parameters)))]
+    (if-let [name (first (remove (set (keys parameter-defs)) (keys parameters)))]
       (unknown-parameter-anom name)
-      (merge parameter-default-values parameters))))
+      parameters)))

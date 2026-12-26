@@ -1,4 +1,5 @@
 (ns blaze.elm.compiler.test-util
+  (:refer-clojure :exclude [compile])
   (:require
    [blaze.anomaly :as ba]
    [blaze.db.api :as d]
@@ -24,13 +25,52 @@
 
 (set! *warn-on-reflection* true)
 
-(defn instrument-compile []
+(defn instrument-compile
+  "Instruments `c/parse` and `c/compile` with specs that allow the minimal
+  contexts used in tests."
+  []
   (st/instrument
-   `c/compile
+   [`c/parse `c/compile]
    {:spec
-    {`c/compile
+    {`c/parse
      (s/fspec
-      :args (s/cat :context map? :expression :elm/expression))}}))
+      :args (s/cat :context map? :expression :elm/expression))
+     `c/compile
+     (s/fspec
+      :args (s/cat :context map? :form ::c/form))}}))
+
+(def ^:private default-context
+  {:library {} :eval-context "Patient"})
+
+(defn compile-form
+  "Compiles `form` in `context`, compiles the form of the resulting expression
+  again and asserts that both expressions are equal.
+
+  Returns the second expression, so that assertions run against an expression
+  compiled from the form of a compiled expression. Throws anomalies."
+  [context form]
+  (let [expr-1 (ba/throw-when (c/compile context form))
+        expr-2 (ba/throw-when (c/compile context (c/form expr-1)))]
+    (is (= expr-1 expr-2) (format "The form `%s` doesn't round trip." (pr-str (c/form expr-1))))
+    expr-2))
+
+(defn parse
+  "Parses `elm` in `context`, which defaults to the Patient eval context and
+  an empty library. Throws anomalies."
+  [context elm]
+  (ba/throw-when (c/parse (merge default-context (select-keys context [:library :eval-context :optimizations])) elm)))
+
+(declare dynamic-form)
+
+(defn compile
+  "Parses `elm` in `context` and compiles the form with `compile-form`.
+
+  Parameter references are replaced by references to identifiers of the same
+  name (see `dynamic-form`). The context defaults to the Patient eval
+  context and an empty library. Throws anomalies."
+  [context elm]
+  (let [context (merge default-context context)]
+    (compile-form context (dynamic-form (parse context elm)))))
 
 (defn code
   ([system code]
@@ -49,72 +89,63 @@
 
 (def now (OffsetDateTime/now (ZoneOffset/ofHours 0)))
 
+(def ^:private dynamic-parameter-names
+  ["true" "false" "nil" "-1" "1" "2" "3" "4" "empty-string" "x" "y" "z" "a"
+   "ab" "b" "ba" "a,b" "a,,b" "A" "2019" "2020" "fhir-date-2019"
+   "fhir-date-2020" "fhir-date-2021" "fhir-dateTime-2019" "fhir-dateTime-2020"
+   "fhir-dateTime-2021" "2021" "2022" "12:54:00" "2020-01-02T03:04:05.006Z"
+   "[1]" "[1 2]" "coding"])
+
 (def dynamic-compile-ctx
   {:eval-context "Patient"
    :library
    {:parameters
-    {:def
-     [{:name "true"}
-      {:name "false"}
-      {:name "nil"}
-      {:name "-1"}
-      {:name "1"}
-      {:name "2"}
-      {:name "3"}
-      {:name "4"}
-      {:name "empty-string"}
-      {:name "x"}
-      {:name "y"}
-      {:name "z"}
-      {:name "a"}
-      {:name "ab"}
-      {:name "b"}
-      {:name "ba"}
-      {:name "a,b"}
-      {:name "a,,b"}
-      {:name "A"}
-      {:name "2019"}
-      {:name "2020"}
-      {:name "fhir-date-2019"}
-      {:name "fhir-date-2020"}
-      {:name "fhir-date-2021"}
-      {:name "fhir-dateTime-2019"}
-      {:name "fhir-dateTime-2020"}
-      {:name "fhir-dateTime-2021"}
-      {:name "2021"}
-      {:name "2022"}
-      {:name "12:54:00"}
-      {:name "2020-01-02T03:04:05.006Z"}
-      {:name "[1]"}
-      {:name "[1 2]"}
-      {:name "coding"}]}}})
+    {:def (mapv (fn [name] {:name name}) dynamic-parameter-names)}}})
+
+(def dynamic-scope
+  "The values of the dynamic identifiers that `dynamic-compile` puts in place of
+  parameter references."
+  {"true" true "false" false "nil" nil "-1" -1 "1" 1 "2" 2 "3" 3 "4" 4
+   "empty-string" "" "x" "x" "y" "y" "z" "z"
+   "a" "a" "ab" "ab" "b" "b" "ba" "ba" "a,b" "a,b" "a,,b" "a,,b" "A" "A"
+   "2019" #system/date"2019"
+   "2020" #system/date"2020"
+   "2021" #system/date"2021"
+   "2022" #system/date"2022"
+   "fhir-date-2019" #fhir/dateTime #system/date"2019"
+   "fhir-date-2020" #fhir/dateTime #system/date"2020"
+   "fhir-date-2021" #fhir/dateTime #system/date"2021"
+   "fhir-dateTime-2019" #fhir/dateTime #system/date-time"2019"
+   "fhir-dateTime-2020" #fhir/dateTime #system/date-time"2020"
+   "fhir-dateTime-2021" #fhir/dateTime #system/date-time"2021"
+   "12:54:00" #system/time"12:54:00"
+   "2020-01-02T03:04:05.006Z" (system/date-time 2020 1 2 3 4 5 6 ZoneOffset/UTC)
+   "[1]" [1] "[1 2]" [1 2]
+   "coding" #fhir/Coding{:system #fhir/uri "foo" :code #fhir/code "bar"}})
 
 (def dynamic-eval-ctx
-  {:parameters
-   {"true" true "false" false "nil" nil "-1" -1 "1" 1 "2" 2 "3" 3 "4" 4
-    "empty-string" "" "x" "x" "y" "y" "z" "z"
-    "a" "a" "ab" "ab" "b" "b" "ba" "ba" "a,b" "a,b" "a,,b" "a,,b" "A" "A"
-    "2019" #system/date"2019"
-    "2020" #system/date"2020"
-    "2021" #system/date"2021"
-    "2022" #system/date"2022"
-    "fhir-date-2019" #fhir/dateTime #system/date"2019"
-    "fhir-date-2020" #fhir/dateTime #system/date"2020"
-    "fhir-date-2021" #fhir/dateTime #system/date"2021"
-    "fhir-dateTime-2019" #fhir/dateTime #system/date-time"2019"
-    "fhir-dateTime-2020" #fhir/dateTime #system/date-time"2020"
-    "fhir-dateTime-2021" #fhir/dateTime #system/date-time"2021"
-    "12:54:00" #system/time"12:54:00"
-    "2020-01-02T03:04:05.006Z" (system/date-time 2020 1 2 3 4 5 6 ZoneOffset/UTC)
-    "[1]" [1] "[1 2]" [1 2]
-    "coding" #fhir/Coding{:system #fhir/uri "foo" :code #fhir/code "bar"}}
-   :now now})
+  {:now now})
+
+(defn- dynamic-identifier
+  "Returns the reference to the identifier with the name of the parameter of
+  `form`, if `form` is a parameter reference, or `form` otherwise."
+  [form]
+  (if (and (seq? form) (= 'param-ref (first form)))
+    (core/identifier-ref-form (second form))
+    form))
+
+(defn dynamic-form
+  "Returns `form` with all parameter references replaced by references to
+  identifiers of the same name, which evaluate to their values in
+  `dynamic-scope`, so that they stay dynamic."
+  [form]
+  (core/postwalk dynamic-identifier form))
 
 (defn dynamic-compile [elm]
-  (c/compile dynamic-compile-ctx elm))
+  (compile-form dynamic-compile-ctx (dynamic-form (parse dynamic-compile-ctx elm))))
 
 (defn dynamic-eval [expr]
-  (core/-eval expr dynamic-eval-ctx nil nil))
+  (core/-eval expr dynamic-eval-ctx nil dynamic-scope))
 
 (defn dynamic-compile-eval [elm]
   (dynamic-eval (dynamic-compile elm)))
@@ -123,17 +154,19 @@
   {:type type :operand [{:type "Null"} {:type "Null"}]})
 
 (defmacro unsupported-binary-operand [type]
-  `(is (~'thrown-with-msg? Exception #"Unsupported" (c/compile {} (binary-operand ~type)))))
+  `(given (ba/try-anomaly (compile {} (binary-operand ~type)))
+     :cognitect.anomalies/category := :cognitect.anomalies/unsupported
+     :cognitect.anomalies/message := (format "Unsupported %s expression. Please normalize the ELM tree before parsing." ~type)))
 
 (defn unary-operand [type]
   {:type type :operand {:type "Null"}})
 
 (defmacro unsupported-unary-operand [type]
-  `(is (~'thrown-with-msg? Exception #"Unsupported" (c/compile {} (unary-operand ~type)))))
+  `(is (~'thrown-with-msg? Exception #"Unsupported" (compile {} (unary-operand ~type)))))
 
 (defmacro testing-unary-static-null [elm-constructor]
   `(testing "Static Null"
-     (is (nil? (c/compile {} (~elm-constructor {:type "Null"}))))))
+     (is (nil? (compile {} (~elm-constructor {:type "Null"}))))))
 
 (defmacro testing-unary-dynamic-null [elm-constructor]
   `(testing "Dynamic Null"
@@ -147,9 +180,9 @@
 
 (defmacro testing-binary-static-null [elm-constructor non-null-op-1 non-null-op-2]
   `(testing "Static Null"
-     (is (nil? (c/compile {} (~elm-constructor [{:type "Null"} {:type "Null"}]))))
-     (is (nil? (c/compile {} (~elm-constructor [~non-null-op-1 {:type "Null"}]))))
-     (is (nil? (c/compile {} (~elm-constructor [{:type "Null"} ~non-null-op-2]))))))
+     (is (nil? (compile {} (~elm-constructor [{:type "Null"} {:type "Null"}]))))
+     (is (nil? (compile {} (~elm-constructor [~non-null-op-1 {:type "Null"}]))))
+     (is (nil? (compile {} (~elm-constructor [{:type "Null"} ~non-null-op-2]))))))
 
 (defmacro testing-binary-dynamic-null
   [elm-constructor non-null-op-1 non-null-op-2]
@@ -195,19 +228,19 @@
       (testing-binary-dynamic-null ~elm-constructor ~non-null-op-1 ~non-null-op-2))))
 
 (defn compile-unop [constructor op-constructor op]
-  (c/compile {} (constructor (op-constructor op))))
+  (compile {} (constructor (op-constructor op))))
 
 (defn compile-unop-precision [constructor op-constructor op precision]
-  (c/compile {} (constructor [(op-constructor op) precision])))
+  (compile {} (constructor [(op-constructor op) precision])))
 
 (defn compile-binop
   ([constructor op-constructor op-1 op-2]
    (compile-binop constructor op-constructor op-constructor op-1 op-2))
   ([constructor op-constructor-1 op-constructor-2 op-1 op-2]
-   (c/compile {} (constructor [(op-constructor-1 op-1) (op-constructor-2 op-2)]))))
+   (compile {} (constructor [(op-constructor-1 op-1) (op-constructor-2 op-2)]))))
 
 (defn compile-binop-precision [constructor op-constructor op-1 op-2 precision]
-  (c/compile {} (constructor [(op-constructor op-1) (op-constructor op-2) precision])))
+  (compile {} (constructor [(op-constructor op-1) (op-constructor op-2) precision])))
 
 (defmacro has-form [expr form]
   `(is (= ~form (core/-form ~expr))))
@@ -216,7 +249,7 @@
   (let [form-name (symbol (name elm-constructor))]
     `(testing "form"
        (let [expr# (dynamic-compile ~elm-constructor)]
-         (has-form expr# (quote ~form-name))))))
+         (has-form expr# (list (quote ~form-name)))))))
 
 (defmacro testing-constant-attach-cache [expr]
   `(testing "attach-cache"
@@ -229,10 +262,6 @@
 (defmacro testing-constant-resolve-refs [expr]
   `(testing "resolve expression references"
      (is (= ~expr (c/resolve-refs ~expr {})))))
-
-(defmacro testing-constant-resolve-params [expr]
-  `(testing "resolve parameters"
-     (is (= ~expr (c/resolve-params ~expr {})))))
 
 (defmacro testing-constant-optimize [expr]
   `(testing "optimize"
@@ -252,8 +281,6 @@
      (testing-constant-patient-count ~expr)
 
      (testing-constant-resolve-refs ~expr)
-
-     (testing-constant-resolve-params ~expr)
 
      (testing-constant-optimize ~expr)
 
@@ -280,12 +307,12 @@
        (with-system [{node# :blaze.db/node} api-stub/mem-node-config]
          (let [elm# (~elm-constructor #elm/exists #elm/retrieve{:type "Observation"})
                ctx# {:node node# :eval-context "Patient"}
-               expr# (c/compile ctx# elm#)]
+               expr# (compile ctx# elm#)]
            (given (st/with-instrument-disabled (c/attach-cache expr# ::cache))
              count := 2
              [0] := expr#
              [1 count] := 1
-             [1 0] := '(~'exists (~'retrieve "Observation"))))))))
+             [1 0] := '(~'exists (~'retrieve-related "Patient" (~'context-resource) "Observation"))))))))
 
 (defmacro testing-unary-precision-attach-cache
   [elm-constructor & precisions]
@@ -295,12 +322,12 @@
          (doseq [precision# ~(vec precisions)]
            (let [elm# (~elm-constructor [#elm/exists #elm/retrieve{:type "Observation"} precision#])
                  ctx# {:node node# :eval-context "Patient"}
-                 expr# (c/compile ctx# elm#)]
+                 expr# (compile ctx# elm#)]
              (given (st/with-instrument-disabled (c/attach-cache expr# ::cache))
                count := 2
                [0] := expr#
                [1 count] := 1
-               [1 0] := '(~'exists (~'retrieve "Observation")))))))))
+               [1 0] := '(~'exists (~'retrieve-related "Patient" (~'context-resource) "Observation")))))))))
 
 (defmacro testing-unary-patient-count [elm-constructor]
   `(testing "patient count"
@@ -323,7 +350,7 @@
              expr-def# {:type "ExpressionDef" :name "x" :expression "y"
                         :context "Unfiltered"}
              ctx# {:library {:statements {:def [expr-def#]}}}
-             expr# (c/resolve-refs (c/compile ctx# elm#) {"x" expr-def#})]
+             expr# (c/resolve-refs (compile ctx# elm#) {"x" expr-def#})]
          (has-form expr# '(~form-name "y"))))))
 
 (defmacro testing-unary-precision-resolve-refs
@@ -336,18 +363,8 @@
                expr-def# {:type "ExpressionDef" :name "x" :expression "y"
                           :context "Unfiltered"}
                ctx# {:library {:statements {:def [expr-def#]}}}
-               expr# (c/resolve-refs (c/compile ctx# elm#) {"x" expr-def#})]
+               expr# (c/resolve-refs (compile ctx# elm#) {"x" expr-def#})]
            (has-form expr# (list '~form-name "y" precision#)))))))
-
-(defmacro testing-unary-resolve-params
-  "Works with unary and aggregate operators."
-  [elm-constructor]
-  (let [form-name (symbol (name elm-constructor))]
-    `(testing "resolve parameters"
-       (let [elm# (~elm-constructor #elm/parameter-ref "x")
-             ctx# {:library {:parameters {:def [{:name "x"}]}}}
-             expr# (c/resolve-params (c/compile ctx# elm#) {"x" "y"})]
-         (has-form expr# '(~form-name "y"))))))
 
 (defn- optimized-expr [id]
   (reify-expr core/Expression
@@ -359,7 +376,7 @@
     (-optimize [_ _]
       (optimized-expr id))
     (-form [_]
-      (list 'optimizeable id))))
+      (list `optimizeable id))))
 
 (s/def ::id
   string?)
@@ -367,8 +384,12 @@
 (defmethod elm-spec/expression :elm.spec.type/optimizeable [_]
   (s/keys :req-un [::id]))
 
-(defmethod core/compile* :elm.compiler.type/optimizeable
+(defmethod core/parse* :elm.compiler.type/optimizeable
   [_ {:keys [id]}]
+  (list `optimizeable id))
+
+(defmethod core/compile-op `optimizeable
+  [_ [_ id]]
   (optimizeable-expr id))
 
 (defn optimizeable [id]
@@ -380,13 +401,20 @@
 (defmethod elm-spec/expression :elm.spec.type/optimize-to [_]
   (s/keys :req-un [::value]))
 
-(defmethod core/compile* :elm.compiler.type/optimize-to
-  [_ {:keys [value]}]
+(defn- optimize-to-expr [value]
   (reify-expr core/Expression
     (-optimize [_ _]
       value)
     (-form [_]
-      (list 'optimize-to value))))
+      (list `optimize-to value))))
+
+(defmethod core/parse* :elm.compiler.type/optimize-to
+  [_ {:keys [value]}]
+  (list `optimize-to value))
+
+(defmethod core/compile-op `optimize-to
+  [_ [_ value]]
+  (optimize-to-expr value))
 
 (defn optimize-to [value]
   {:type "OptimizeTo" :value value})
@@ -395,19 +423,8 @@
   (let [form-name (symbol (name elm-constructor))]
     `(testing "optimize"
        (let [elm# (~elm-constructor #ctu/optimizeable "x")
-             expr# (st/with-instrument-disabled (c/optimize (c/compile {} elm#) nil))]
+             expr# (st/with-instrument-disabled (c/optimize (compile {} elm#) nil))]
          (has-form expr# (list '~form-name (list '~'optimized "x")))))))
-
-(defmacro testing-unary-precision-resolve-params
-  "Works with unary and aggregate operators."
-  [elm-constructor & precisions]
-  (let [form-name (symbol (name elm-constructor))]
-    `(testing "resolve parameters"
-       (doseq [precision# ~(vec precisions)]
-         (let [elm# (~elm-constructor [#elm/parameter-ref "x" precision#])
-               ctx# {:library {:parameters {:def [{:name "x"}]}}}
-               expr# (c/resolve-params (c/compile ctx# elm#) {"x" "y"})]
-           (has-form expr# (list '~form-name "y" precision#)))))))
 
 (defmacro testing-unary-precision-optimize
   "Works with unary and aggregate operators."
@@ -416,16 +433,15 @@
     `(testing "optimize"
        (doseq [precision# ~(vec precisions)]
          (let [elm# (~elm-constructor [#ctu/optimizeable "x" precision#])
-               expr# (st/with-instrument-disabled (c/optimize (c/compile {} elm#) nil))]
+               expr# (st/with-instrument-disabled (c/optimize (compile {} elm#) nil))]
            (has-form expr# (list '~form-name (list '~'optimized "x") precision#)))))))
 
 (defmacro testing-unary-equals-hash-code
   [elm-constructor]
   `(testing "equals/hashCode"
      (let [elm# (~elm-constructor #elm/parameter-ref "x")
-           ctx# {:library {:parameters {:def [{:name "x"}]}}}
-           expr-1# (c/compile ctx# elm#)
-           expr-2# (c/compile ctx# elm#)]
+           expr-1# (dynamic-compile elm#)
+           expr-2# (dynamic-compile elm#)]
        (is (and (.equals ^Object expr-1# expr-2#)
                 (= (.hashCode ^Object expr-1#)
                    (.hashCode ^Object expr-2#)))))))
@@ -435,9 +451,8 @@
   `(testing "equals/hashCode"
      (doseq [precision# ~(vec precisions)]
        (let [elm# (~elm-constructor [#elm/parameter-ref "x" precision#])
-             ctx# {:library {:parameters {:def [{:name "x"}]}}}
-             expr-1# (c/compile ctx# elm#)
-             expr-2# (c/compile ctx# elm#)]
+             expr-1# (dynamic-compile elm#)
+             expr-2# (dynamic-compile elm#)]
          (is (and (.equals ^Object expr-1# expr-2#)
                   (= (.hashCode ^Object expr-1#)
                      (.hashCode ^Object expr-2#))))))))
@@ -449,7 +464,7 @@
     `(testing "form"
        (let [elm# (~elm-constructor #elm/parameter-ref "x")
              expr# (dynamic-compile elm#)]
-         (has-form expr# '(~form-name (~'param-ref "x")))))))
+         (has-form expr# '(~form-name ~'x))))))
 
 (defmacro testing-unary-precision-form
   ([elm-constructor]
@@ -461,15 +476,14 @@
           (let [elm# (~elm-constructor [#elm/parameter-ref "x" precision#])
                 expr# (dynamic-compile elm#)]
             (has-form expr#
-              (list '~form-name '(~'param-ref "x") precision#))))))))
+              (list '~form-name '~'x precision#))))))))
 
 (defmacro testing-binary-equals-hash-code
   [elm-constructor]
   `(testing "equals/hashCode"
      (let [elm# (~elm-constructor [#elm/parameter-ref "x" #elm/parameter-ref "y"])
-           ctx# {:library {:parameters {:def [{:name "x"} {:name "y"}]}}}
-           expr-1# (c/compile ctx# elm#)
-           expr-2# (c/compile ctx# elm#)]
+           expr-1# (dynamic-compile elm#)
+           expr-2# (dynamic-compile elm#)]
        (is (and (.equals ^Object expr-1# expr-2#)
                 (= (.hashCode ^Object expr-1#)
                    (.hashCode ^Object expr-2#)))))))
@@ -481,9 +495,8 @@
    `(testing "equals/hashCode"
       (doseq [precision# ~(vec precisions)]
         (let [elm# (~elm-constructor [#elm/parameter-ref "x" #elm/parameter-ref "y" precision#])
-              ctx# {:library {:parameters {:def [{:name "x"} {:name "y"}]}}}
-              expr-1# (c/compile ctx# elm#)
-              expr-2# (c/compile ctx# elm#)]
+              expr-1# (dynamic-compile elm#)
+              expr-2# (dynamic-compile elm#)]
           (is (and (.equals ^Object expr-1# expr-2#)
                    (= (.hashCode ^Object expr-1#)
                       (.hashCode ^Object expr-2#)))))))))
@@ -493,9 +506,8 @@
   `(testing "equals/hashCode"
      (let [elm# (~elm-constructor [#elm/parameter-ref "x" #elm/parameter-ref "y"
                                    #elm/parameter-ref "z"])
-           ctx# {:library {:parameters {:def [{:name "x"} {:name "y"} {:name "z"}]}}}
-           expr-1# (c/compile ctx# elm#)
-           expr-2# (c/compile ctx# elm#)]
+           expr-1# (dynamic-compile elm#)
+           expr-2# (dynamic-compile elm#)]
        (is (and (.equals ^Object expr-1# expr-2#)
                 (= (.hashCode ^Object expr-1#)
                    (.hashCode ^Object expr-2#)))))))
@@ -507,7 +519,7 @@
                                      #elm/parameter-ref "y"])
              expr# (dynamic-compile elm#)]
          (has-form expr#
-           (quote (~form-name (~'param-ref "x") (~'param-ref "y"))))))))
+           (quote (~form-name ~'x ~'y)))))))
 
 (defmacro testing-binary-precision-form
   ([elm-constructor]
@@ -520,7 +532,7 @@
                                         #elm/parameter-ref "y" precision#])
                 expr# (dynamic-compile elm#)]
             (has-form expr#
-              (list '~form-name '(~'param-ref "x") '(~'param-ref "y") precision#))))))))
+              (list '~form-name '~'x '~'y precision#))))))))
 
 (defmacro testing-ternary-form [elm-constructor]
   (let [form-name (symbol (name elm-constructor))]
@@ -530,10 +542,7 @@
                                      #elm/parameter-ref "z"])
              expr# (dynamic-compile elm#)]
          (has-form expr#
-           (quote (~form-name (~'param-ref "x") (~'param-ref "y") (~'param-ref "z"))))))))
-
-(defn with-locator [constructor locator]
-  (comp #(assoc % :locator locator) constructor))
+           (quote (~form-name ~'x ~'y ~'z)))))))
 
 (defmacro testing-constant-dynamic [elm-constructor]
   `(testing "expression is dynamic"
@@ -547,7 +556,7 @@
 
 (defn mock-cache-get [cache expr]
   (assert (= ::cache cache))
-  (when (= '(exists (retrieve "Observation")) (c/form expr))
+  (when (= '(exists (retrieve-related "Patient" (context-resource) "Observation")) (c/form expr))
     (c/form expr)))
 
 (defmacro testing-binary-attach-cache
@@ -559,12 +568,12 @@
                      [#elm/exists #elm/retrieve{:type "Observation"}
                       #elm/exists #elm/retrieve{:type "Condition"}])
                ctx# {:node node# :eval-context "Patient"}
-               expr# (c/compile ctx# elm#)]
+               expr# (compile ctx# elm#)]
            (given (st/with-instrument-disabled (c/attach-cache expr# ::cache))
              count := 2
              [0] := expr#
              [1 count] := 2
-             [1 0] := '(~'exists (~'retrieve "Observation"))
+             [1 0] := '(~'exists (~'retrieve-related "Patient" (~'context-resource) "Observation"))
              [1 1] := (ba/unavailable "No Bloom filter available.")))))))
 
 (defmacro testing-ternary-attach-cache
@@ -577,12 +586,12 @@
                       #elm/exists #elm/retrieve{:type "Condition"}
                       #elm/exists #elm/retrieve{:type "Specimen"}])
                ctx# {:node node# :eval-context "Patient"}
-               expr# (c/compile ctx# elm#)]
+               expr# (compile ctx# elm#)]
            (given (st/with-instrument-disabled (c/attach-cache expr# ::cache))
              count := 2
              [0] := expr#
              [1 count] := 3
-             [1 0] := '(~'exists (~'retrieve "Observation"))
+             [1 0] := '(~'exists (~'retrieve-related "Patient" (~'context-resource) "Observation"))
              [1 1] := (ba/unavailable "No Bloom filter available.")
              [1 2] := (ba/unavailable "No Bloom filter available.")))))))
 
@@ -599,13 +608,13 @@
                          #elm/exists #elm/retrieve{:type "Condition"}
                          precision#])
                   ctx# {:node node# :eval-context "Patient"}
-                  expr# (c/compile ctx# elm#)]
+                  expr# (compile ctx# elm#)]
               (given (st/with-instrument-disabled (c/attach-cache expr# ::cache))
                 count := 2
                 [0] := expr#
                 [1 count] := 2
-                [1 0] := '(~'exists (~'retrieve "Observation"))
-                [1 1] := '(~'exists (~'retrieve "Condition"))))))))))
+                [1 0] := '(~'exists (~'retrieve-related "Patient" (~'context-resource) "Observation"))
+                [1 1] := '(~'exists (~'retrieve-related "Patient" (~'context-resource) "Condition"))))))))))
 
 (defmacro testing-binary-patient-count [elm-constructor]
   `(testing "patient count"
@@ -643,7 +652,7 @@
                          {:type "ExpressionDef" :name "y" :expression "b"
                           :context "Unfiltered"}]
              ctx# {:library {:statements {:def expr-defs#}}}
-             expr# (c/resolve-refs (c/compile ctx# elm#) (zipmap ["x" "y"] expr-defs#))]
+             expr# (c/resolve-refs (compile ctx# elm#) (zipmap ["x" "y"] expr-defs#))]
          (has-form expr# '(~form-name "a" "b"))))))
 
 (defmacro testing-ternary-resolve-refs [elm-constructor]
@@ -660,33 +669,16 @@
                          {:type "ExpressionDef" :name "z" :expression "c"
                           :context "Unfiltered"}]
              ctx# {:library {:statements {:def expr-defs#}}}
-             expr# (c/resolve-refs (c/compile ctx# elm#) (zipmap ["x" "y" "z"] expr-defs#))]
+             expr# (c/resolve-refs (compile ctx# elm#) (zipmap ["x" "y" "z"] expr-defs#))]
          (has-form expr# '(~form-name "a" "b" "c"))))))
-
-(defmacro testing-binary-resolve-params [elm-constructor]
-  (let [form-name (symbol (name elm-constructor))]
-    `(testing "resolve parameters"
-       (let [elm# (~elm-constructor [#elm/parameter-ref "x" #elm/parameter-ref "y"])
-             ctx# {:library {:parameters {:def [{:name "x"} {:name "y"}]}}}
-             expr# (c/resolve-params (c/compile ctx# elm#) {"x" "a" "y" "b"})]
-         (has-form expr# '(~form-name "a" "b"))))))
 
 (defmacro testing-binary-optimize [elm-constructor & [form-name]]
   (let [form-name (or (some-> form-name symbol) (symbol (name elm-constructor)))]
     `(testing "optimize"
        (let [elm# (~elm-constructor [#ctu/optimizeable "a"
                                      #ctu/optimizeable "b"])
-             expr# (st/with-instrument-disabled (c/optimize (c/compile {} elm#) nil))]
+             expr# (st/with-instrument-disabled (c/optimize (compile {} elm#) nil))]
          (has-form expr# (list (quote ~form-name) (list (quote ~'optimized) "a") (list (quote ~'optimized) "b")))))))
-
-(defmacro testing-ternary-resolve-params [elm-constructor]
-  (let [form-name (symbol (name elm-constructor))]
-    `(testing "resolve parameters"
-       (let [elm# (~elm-constructor [#elm/parameter-ref "x" #elm/parameter-ref "y"
-                                     #elm/parameter-ref "z"])
-             ctx# {:library {:parameters {:def [{:name "x"} {:name "y"} {:name "z"}]}}}
-             expr# (c/resolve-params (c/compile ctx# elm#) {"x" "a" "y" "b" "z" "c"})]
-         (has-form expr# '(~form-name "a" "b" "c"))))))
 
 (defmacro testing-ternary-optimize [elm-constructor]
   (let [form-name (symbol (name elm-constructor))]
@@ -694,7 +686,7 @@
        (let [elm# (~elm-constructor [#ctu/optimizeable "x"
                                      #ctu/optimizeable "y"
                                      #ctu/optimizeable "z"])
-             expr# (st/with-instrument-disabled (c/optimize (c/compile {} elm#) nil))]
+             expr# (st/with-instrument-disabled (c/optimize (compile {} elm#) nil))]
          (has-form expr# (list (quote ~form-name)
                                (list (quote ~'optimized) "x")
                                (list (quote ~'optimized) "y")
@@ -727,23 +719,8 @@
                 expr-def-y# {:type "ExpressionDef" :name "y" :expression "b"
                              :context "Unfiltered"}
                 ctx# {:library {:statements {:def [expr-def-x# expr-def-y#]}}}
-                expr# (c/resolve-refs (c/compile ctx# elm#) {"x" expr-def-x#
-                                                             "y" expr-def-y#})]
-            (has-form expr# (list (quote ~form-name) "a" "b" precision#))))))))
-
-(defmacro testing-binary-precision-resolve-params
-  ([elm-constructor]
-   `(testing-binary-precision-resolve-params ~elm-constructor "year" "month"))
-  ([elm-constructor & precisions]
-   (let [form-name (symbol (name elm-constructor))]
-     `(testing "resolve parameters"
-        (doseq [precision# ~(vec precisions)]
-          (let [elm# (~elm-constructor
-                      [#elm/parameter-ref "x"
-                       #elm/parameter-ref "y"
-                       precision#])
-                ctx# {:library {:parameters {:def [{:name "x"} {:name "y"}]}}}
-                expr# (c/resolve-params (c/compile ctx# elm#) {"x" "a" "y" "b"})]
+                expr# (c/resolve-refs (compile ctx# elm#) {"x" expr-def-x#
+                                                           "y" expr-def-y#})]
             (has-form expr# (list (quote ~form-name) "a" "b" precision#))))))))
 
 (defmacro testing-binary-precision-optimize
@@ -757,7 +734,7 @@
                       [#ctu/optimizeable "x"
                        #ctu/optimizeable "y"
                        precision#])
-                expr# (st/with-instrument-disabled (c/optimize (c/compile {} elm#) nil))]
+                expr# (st/with-instrument-disabled (c/optimize (compile {} elm#) nil))]
             (has-form expr# (list '~form-name (list '~'optimized "x") (list '~'optimized "y") precision#))))))))
 
 (defmacro testing-ternary-dynamic [elm-constructor]
@@ -777,8 +754,6 @@
 
      (testing-unary-resolve-refs ~elm-constructor)
 
-     (testing-unary-resolve-params ~elm-constructor)
-
      (testing-unary-optimize ~elm-constructor)
 
      (testing-unary-equals-hash-code ~elm-constructor)
@@ -795,8 +770,6 @@
 
      (testing-unary-precision-resolve-refs ~elm-constructor ~@precisions)
 
-     (testing-unary-precision-resolve-params ~elm-constructor ~@precisions)
-
      (testing-unary-precision-optimize ~elm-constructor ~@precisions)
 
      (testing-unary-precision-equals-hash-code ~elm-constructor ~@precisions)
@@ -812,8 +785,6 @@
      (testing-binary-patient-count ~elm-constructor)
 
      (testing-binary-resolve-refs ~elm-constructor)
-
-     (testing-binary-resolve-params ~elm-constructor)
 
      (testing-binary-optimize ~elm-constructor)
 
@@ -839,11 +810,7 @@
 
      (testing-binary-precision-resolve-refs ~elm-constructor)
 
-     (testing-binary-resolve-params ~elm-constructor)
-
      (testing-binary-optimize ~elm-constructor)
-
-     (testing-binary-precision-resolve-params ~elm-constructor)
 
      (testing-binary-precision-optimize ~elm-constructor)
 
@@ -865,8 +832,6 @@
 
      (testing-binary-precision-resolve-refs ~elm-constructor ~@precisions)
 
-     (testing-binary-precision-resolve-params ~elm-constructor ~@precisions)
-
      (testing-binary-precision-optimize ~elm-constructor ~@precisions)
 
      (testing-binary-precision-equals-hash-code ~elm-constructor ~@precisions)
@@ -882,8 +847,6 @@
      (testing-ternary-patient-count ~elm-constructor)
 
      (testing-ternary-resolve-refs ~elm-constructor)
-
-     (testing-ternary-resolve-params ~elm-constructor)
 
      (testing-ternary-optimize ~elm-constructor)
 
@@ -913,5 +876,5 @@
          `(testing ~test-name
             ~@(for [op ops]
                 `(let [elm# (~elm-constructor ~op)
-                       expr# (st/with-instrument-disabled (c/optimize (c/compile {} elm#) nil))]
+                       expr# (st/with-instrument-disabled (c/optimize (compile {} elm#) nil))]
                    (has-form expr# ~expected)))))))

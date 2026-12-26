@@ -289,7 +289,7 @@
                 {:request-method :post
                  :body
                  (fu/parameters
-                  "expression" #fhir/string "singleton from {1, 2}")})]
+                  "expression" #fhir/string "from ({1}) A, ({2}) B return A")})]
 
           (is (= 400 status))
 
@@ -297,7 +297,24 @@
             :fhir/type := :fhir/OperationOutcome
             [:issue 0 :severity] := #fhir/code "error"
             [:issue 0 :code] := #fhir/code "value"
-            [:issue 0 :diagnostics] := #fhir/string "More than one element in `SingletonFrom` expression.")))))
+            [:issue 0 :diagnostics] := #fhir/string "Unsupported number of 2 sources in query.")))))
+
+  (testing "errors on an operator failing on static operands"
+    (with-handler [handler]
+      (let [{:keys [status body]}
+            @(handler
+              {:request-method :post
+               :body
+               (fu/parameters
+                "expression" #fhir/string "singleton from {1, 2}")})]
+
+        (is (= 409 status))
+
+        (given body
+          :fhir/type := :fhir/OperationOutcome
+          [:issue 0 :severity] := #fhir/code "error"
+          [:issue 0 :code] := #fhir/code "exception"
+          [:issue 0 :diagnostics] := #fhir/string "More than one element in `SingletonFrom` expression."))))
 
   (testing "errors on expression eval error"
     (doseq [f [(failing-eval "msg-131124") (failing-eval "msg-131124" {})]]

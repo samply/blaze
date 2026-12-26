@@ -32,7 +32,7 @@
     (catch NumberFormatException _
       (throw-anom (ba/incorrect (format "Incorrect long literal `%s`." s))))))
 
-(defmethod core/compile* :elm.compiler.type/literal
+(defmethod core/parse* :elm.compiler.type/literal
   [_ {:keys [value] value-type :valueType}]
   (when value
     (let [[value-type-ns value-type-name] (elm-util/parse-qualified-name value-type)]

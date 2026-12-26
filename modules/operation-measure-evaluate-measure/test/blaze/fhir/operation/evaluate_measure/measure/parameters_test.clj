@@ -18,45 +18,45 @@
 (test/use-fixtures :each tu/fixture)
 
 (deftest effective-parameters-test
-  (testing "without supplied parameters the defaults are returned"
+  (testing "without supplied parameters no values are returned"
     (testing "nil parameters"
-      (is (= {"A" 1} (parameters/effective-parameters {"A" 1} nil))))
+      (is (= {} (parameters/effective-parameters {"A" {:name "A"}} nil))))
 
     (testing "empty parameters"
-      (is (= {"A" 1} (parameters/effective-parameters
-                      {"A" 1} {:fhir/type :fhir/Parameters})))))
+      (is (= {} (parameters/effective-parameters
+                 {"A" {:name "A"}} {:fhir/type :fhir/Parameters})))))
 
-  (testing "supplied parameters override defaults by name"
+  (testing "supplied parameters are returned by name"
     (is (= {"Gender" "female"}
            (parameters/effective-parameters
-            {"Gender" "male"}
+            {"Gender" {:name "Gender"}}
             (fu/parameters "Gender" #fhir/string "female")))))
 
-  (testing "library defaults still apply for parameters not supplied"
-    (is (= {"A" 1 "B" "y"}
+  (testing "parameters not supplied are left out"
+    (is (= {"B" "y"}
            (parameters/effective-parameters
-            {"A" 1 "B" "x"}
+            {"A" {:name "A"} "B" {:name "B"}}
             (fu/parameters "B" #fhir/string "y")))))
 
   (testing "primitive types"
     (testing "boolean"
       (given (parameters/effective-parameters
-              {"P" nil} (fu/parameters "P" #fhir/boolean true))
+              {"P" {:name "P"}} (fu/parameters "P" #fhir/boolean true))
         "P" := true))
 
     (testing "integer"
       (given (parameters/effective-parameters
-              {"P" nil} (fu/parameters "P" #fhir/integer 42))
+              {"P" {:name "P"}} (fu/parameters "P" #fhir/integer 42))
         "P" := 42))
 
     (testing "decimal"
       (given (parameters/effective-parameters
-              {"P" nil} (fu/parameters "P" #fhir/decimal 3.14M))
+              {"P" {:name "P"}} (fu/parameters "P" #fhir/decimal 3.14M))
         "P" := 3.14M)
 
       (testing "with extreme exponent"
         (given (parameters/effective-parameters
-                {"P" nil "Q" nil}
+                {"P" {:name "P"} "Q" {:name "Q"}}
                 (fu/parameters
                  "P" (type/decimal (bigdec "1E+2147483648"))
                  "Q" (type/decimal (bigdec "1E-2147483647"))))
@@ -65,53 +65,53 @@
 
     (testing "string"
       (given (parameters/effective-parameters
-              {"P" nil} (fu/parameters "P" #fhir/string "str-113751"))
+              {"P" {:name "P"}} (fu/parameters "P" #fhir/string "str-113751"))
         "P" := "str-113751"))
 
     (testing "code"
       (given (parameters/effective-parameters
-              {"P" nil} (fu/parameters "P" #fhir/code "code-113757"))
+              {"P" {:name "P"}} (fu/parameters "P" #fhir/code "code-113757"))
         "P" := "code-113757"))
 
     (testing "date"
       (given (parameters/effective-parameters
-              {"P" nil} (fu/parameters "P" #fhir/date #system/date "2020"))
+              {"P" {:name "P"}} (fu/parameters "P" #fhir/date #system/date "2020"))
         "P" := #system/date "2020"))
 
     (testing "dateTime"
       (given (parameters/effective-parameters
-              {"P" nil}
+              {"P" {:name "P"}}
               (fu/parameters "P" #fhir/dateTime #system/date-time "2020"))
         "P" := #system/date-time "2020")))
 
   (testing "non-FHIR type"
     (given (st/with-instrument-disabled
-             (parameters/effective-parameters {"P" nil} (fu/parameters "P" "foo")))
+             (parameters/effective-parameters {"P" {:name "P"}} (fu/parameters "P" "foo")))
       ::anom/category := ::anom/unsupported
       ::anom/message := "Unsupported type of parameter `P`."))
 
   (testing "a repeated parameter becomes a List"
     (given (parameters/effective-parameters
-            {"Codes" nil}
+            {"Codes" {:name "Codes"}}
             (fu/parameters "Codes" [#fhir/code "a" #fhir/code "b"]))
       "Codes" := ["a" "b"]))
 
   (testing "non-FHIR type in repeated parameter"
     (given (st/with-instrument-disabled
-             (parameters/effective-parameters {"P" nil} (fu/parameters "P" ["foo" "bar"])))
+             (parameters/effective-parameters {"P" {:name "P"}} (fu/parameters "P" ["foo" "bar"])))
       ::anom/category := ::anom/unsupported
       ::anom/message := "Unsupported type of parameter `P`."))
 
   (testing "a parameter with parts becomes a Tuple"
     (is (= {"Range" {:low 1 :high 10}}
            (parameters/effective-parameters
-            {"Range" nil}
+            {"Range" {:name "Range"}}
             (fu/parameters "Range" [["low" #fhir/integer 1
                                      "high" #fhir/integer 10]])))))
 
   (testing "an unsupported type results in an anomaly"
     (given (parameters/effective-parameters
-            {"Q" nil}
+            {"Q" {:name "Q"}}
             (fu/parameters "Q" #fhir/Quantity{:value #fhir/decimal 1M}))
       ::anom/category := ::anom/unsupported
       ::anom/message := "Unsupported type `Quantity` of parameter `Q`."
@@ -120,7 +120,7 @@
 
   (testing "a resource-valued parameter results in an anomaly"
     (given (parameters/effective-parameters
-            {"R" nil}
+            {"R" {:name "R"}}
             {:fhir/type :fhir/Parameters
              :parameter
              [{:fhir/type :fhir.Parameters/parameter

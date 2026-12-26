@@ -20,8 +20,8 @@
   (p/-contains-concept code-system concept))
 
 (defn code-system
-  {:arglists '([terminology-service code-system-def])}
-  [terminology-service {system :id :keys [version]}]
+  "Returns the code system with url `system` and an optional `version`."
+  [terminology-service system version]
   (let [url-param {:fhir/type :fhir.Parameters/parameter
                    :name #fhir/string "url"
                    :value (type/uri system)}]
@@ -44,14 +44,18 @@
         nil)
       (-resolve-refs [expr _]
         expr)
-      (-resolve-params [expr _]
-        expr)
       (-optimize [expr _]
         expr)
       (-eval [this _ _ _]
         this)
       (-form [_]
         (conj (some-> version list) system 'code-system))
+
+      Object
+      (equals [this other]
+        (.equals ^Object (core/-form this) (core/-form other)))
+      (hashCode [this]
+        (.hashCode ^Object (core/-form this)))
 
       p/CodeSystem
       (-contains-string [_ code]

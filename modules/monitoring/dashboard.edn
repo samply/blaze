@@ -418,7 +418,7 @@
   {:title "Evaluate Measure"
    :panels
    [{:title "Phase Durations $quantile Quantile"
-     :description "Durations of the individual phases of $evaluate-measure: resolve-library, translate (CQL to ELM), compile, eval-unfiltered, resolve-refs, optimize and attach-cache prepare the evaluation on a single thread, evaluate evaluates the groups one after another, each over all subjects in parallel, and persist stores the MeasureReport. Expect evaluate to dominate on large datasets, the preparation phases to take milliseconds up to a few seconds and attach-cache to be absent without the CQL expression cache."
+     :description "Durations of the individual phases of $evaluate-measure: resolve-library, translate (CQL to ELM), parse (ELM to forms), compile (forms to expressions), eval-unfiltered, resolve-refs, optimize and attach-cache prepare the evaluation on a single thread, evaluate evaluates the groups one after another, each over all subjects in parallel, and persist stores the MeasureReport. Expect evaluate to dominate on large datasets, the preparation phases to take milliseconds up to a few seconds and attach-cache to be absent without the CQL expression cache."
      :unit "s"
      :width 24
      :min nil

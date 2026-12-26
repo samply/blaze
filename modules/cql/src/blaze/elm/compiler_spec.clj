@@ -14,9 +14,13 @@
    [clojure.spec.alpha :as s]
    [cognitect.anomalies :as anom]))
 
+(s/fdef c/parse
+  :args (s/cat :context :elm/parse-context :expression :elm/expression)
+  :ret (s/or :form ::c/form :anomaly ::anom/anomaly))
+
 (s/fdef c/compile
-  :args (s/cat :context :elm/compile-context :expression :elm/expression)
-  :ret core/expr?)
+  :args (s/cat :context :elm/compile-context :form ::c/form)
+  :ret (s/or :expression core/expr? :anomaly ::anom/anomaly))
 
 (s/fdef c/attach-cache
   :args (s/cat :expression core/expr? :cache ::expr/cache)
@@ -26,18 +30,14 @@
   :args (s/cat :expression core/expr? :expression-defs ::c/expression-defs)
   :ret core/expr?)
 
-(s/fdef c/resolve-params
-  :args (s/cat :expression core/expr? :parameters ::c/parameters)
-  :ret core/expr?)
-
 (s/fdef c/optimize
   :args (s/cat :expression core/expr? :db :blaze.db/db)
   :ret core/expr?)
 
 (s/fdef c/form
   :args (s/cat :expression core/expr?)
-  :ret list?)
+  :ret ::c/form)
 
 (s/fdef c/display-form
   :args (s/cat :expression core/expr?)
-  :ret any?)
+  :ret ::c/form)

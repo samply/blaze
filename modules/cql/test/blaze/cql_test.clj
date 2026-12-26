@@ -2,10 +2,11 @@
   "https://cql.hl7.org/2019May/tests.html"
   (:refer-clojure :exclude [compile eval])
   (:require
-   [blaze.anomaly :refer [if-ok]]
+   [blaze.anomaly :as ba :refer [if-ok]]
    [blaze.cql.translator :refer [translate]]
    [blaze.cql.translator-spec]
-   [blaze.elm.compiler :refer [compile]]
+   [blaze.elm.compiler :as c]
+   [blaze.elm.compiler-spec]
    [blaze.elm.expression :as expr]
    [blaze.elm.expression-spec]
    [blaze.elm.normalizer :as normalizer]
@@ -22,11 +23,17 @@
 (defn- fixture [f]
   (st/instrument)
   (st/instrument
-   `compile
+   `c/parse
    {:spec
-    {`compile
+    {`c/parse
      (s/fspec
       :args (s/cat :context any? :expression :elm/expression))}})
+  (st/instrument
+   `c/compile
+   {:spec
+    {`c/compile
+     (s/fspec
+      :args (s/cat :context any? :form :blaze.elm.compiler/form))}})
   (st/instrument
    `expr/eval
    {:spec
@@ -67,8 +74,11 @@
         :statements :def first :expression)
     #(throw (ex-info "CQL-to-ELM translation error" %))))
 
+(defn- compile [elm]
+  (ba/throw-when (c/compile {} (ba/throw-when (c/parse {} elm)))))
+
 (defn eval-elm [now elm]
-  (expr/eval {:now now} (compile {} elm) nil))
+  (expr/eval {:now now} (compile elm) nil))
 
 (defn eval [now cql]
   (eval-elm now (to-elm cql)))
