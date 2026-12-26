@@ -1475,15 +1475,34 @@
 
 (defn- resource-handlers
   "Returns a map of resource type names to the type-handlers of `type-handlers`
-  of all resources in `structure-definitions`."
-  [structure-definitions type-handlers]
+  of all resources in `structure-definitions`.
+
+  The type-handlers are looked up under the keyword returned by `type-key` for
+  a resource type name."
+  [structure-definitions type-handlers type-key]
   (into
    {}
    (keep
     (fn [{:keys [kind type]}]
       (when (= "resource" kind)
-        [type (get type-handlers (keyword type))])))
+        [type (get type-handlers (type-key type))])))
    structure-definitions))
+
+(defn- summary-type-key [type]
+  (keyword "summary" type))
+
+(defn- assoc-resource-handlers
+  "Associates the special type-handler `:Resource` and, with
+  `include-summary-only`, `:summary/Resource` to `type-handlers`.
+
+  `:summary/Resource` delegates to the summary type-handlers, so that resources
+  in summary elements, like `Bundle.entry.resource`, are parsed as summary."
+  [type-handlers structure-definitions include-summary-only]
+  (cond-> (assoc type-handlers :Resource
+                 (resource-handler (resource-handlers structure-definitions type-handlers keyword)))
+    include-summary-only
+    (assoc :summary/Resource
+           (resource-handler (resource-handlers structure-definitions type-handlers summary-type-key)))))
 
 (defn- link-type-handlers!
   "Links all references in `refs` to the type-handlers of `type-handlers`.
@@ -1499,7 +1518,8 @@
 (defn create-type-handlers
   "Creates a map of keyword type names to type-handlers from the snapshots of
   `structure-definitions`. Additionally contains the special type-handler
-  `:Resource` which works for all resources.
+  `:Resource` which works for all resources (and `:summary/Resource` with
+  `:include-summary-only true`).
 
   The type-handlers are linked to each other on creation. So replacing a
   type-handler in the returned map doesn't affect the other type-handlers.
@@ -1527,9 +1547,8 @@
                    reduced))
                {}
                structure-definitions)]
-      (let [resource-handlers (resource-handlers structure-definitions type-handlers)
-            resource-handler (resource-handler resource-handlers)
-            type-handlers (assoc type-handlers :Resource resource-handler)]
+      (let [type-handlers (assoc-resource-handlers type-handlers structure-definitions
+                                                   (:include-summary-only opts))]
         (link-type-handlers! @refs type-handlers)
         type-handlers))))
 
