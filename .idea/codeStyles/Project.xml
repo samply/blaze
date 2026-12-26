@@ -26,6 +26,7 @@
           <entry key="blaze.fhir.spec-test/size-test" value="-1" />
           <entry key="blaze.fhir.spec-test/testing-all-fhir-versions" value="-1" />
           <entry key="blaze.fhir.spec.resource-test/given-parse-cbor" value="-1" />
+          <entry key="blaze.fhir.spec.resource-test/given-parse-cbor-summary" value="-1" />
           <entry key="blaze.fhir.spec.resource-test/given-parse-error" value="-1" />
           <entry key="blaze.fhir.spec.resource-test/given-parse-json" value="-1" />
           <entry key="blaze.fhir.spec.resource/cond-next-token" value="-1" />

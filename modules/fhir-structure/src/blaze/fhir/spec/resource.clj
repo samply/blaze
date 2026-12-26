@@ -76,7 +76,6 @@
    [com.fasterxml.jackson.databind.util TokenBuffer]
    [com.fasterxml.jackson.dataformat.cbor CBORFactory]
    [java.io CharConversionException InputStream OutputStream Reader]
-   [java.time OffsetDateTime]
    [java.util ArrayList HashMap List]))
 
 (set! *warn-on-reflection* true)
@@ -971,18 +970,6 @@
 (def ^:private check-instant
   (pattern-check-string #"([0-9]([0-9]([0-9][1-9]|[1-9]0)|[1-9]00)|[1-9]000)-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])T([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\.[0-9]+)?(Z|(\+|-)((0[0-9]|1[0-3]):[0-5][0-9]|14:00))"))
 
-(defn- parse-instant
-  "Parses `s` into an OffsetDateTime.
-
-  Returns an anomaly if `s` isn't a valid System.DateTime or has no offset. The
-  latter can only happen in internal mode, because `check-instant` is skipped
-  there."
-  [s]
-  (when-ok [date-time (system/parse-date-time s)]
-    (if (instance? OffsetDateTime date-time)
-      date-time
-      (ba/incorrect "The date-time has no offset."))))
-
 (def ^:private check-oid
   (pattern-check-string #"urn:oid:[0-2](\.(0|[1-9][0-9]*))+"))
 
@@ -1119,7 +1106,7 @@
                                          "base64Binary" check-base64)
 
       :primitive/instant
-      (checking-primitive-string-handler def type/instant parse-instant
+      (checking-primitive-string-handler def type/instant system/parse-date-time
                                          "instant" check-instant)
 
       :primitive/date
@@ -1488,15 +1475,34 @@
 
 (defn- resource-handlers
   "Returns a map of resource type names to the type-handlers of `type-handlers`
-  of all resources in `structure-definitions`."
-  [structure-definitions type-handlers]
+  of all resources in `structure-definitions`.
+
+  The type-handlers are looked up under the keyword returned by `type-key` for
+  a resource type name."
+  [structure-definitions type-handlers type-key]
   (into
    {}
    (keep
     (fn [{:keys [kind type]}]
       (when (= "resource" kind)
-        [type (get type-handlers (keyword type))])))
+        [type (get type-handlers (type-key type))])))
    structure-definitions))
+
+(defn- summary-type-key [type]
+  (keyword "summary" type))
+
+(defn- assoc-resource-handlers
+  "Associates the special type-handler `:Resource` and, with
+  `include-summary-only`, `:summary/Resource` to `type-handlers`.
+
+  `:summary/Resource` delegates to the summary type-handlers, so that resources
+  in summary elements, like `Bundle.entry.resource`, are parsed as summary."
+  [type-handlers structure-definitions include-summary-only]
+  (cond-> (assoc type-handlers :Resource
+                 (resource-handler (resource-handlers structure-definitions type-handlers keyword)))
+    include-summary-only
+    (assoc :summary/Resource
+           (resource-handler (resource-handlers structure-definitions type-handlers summary-type-key)))))
 
 (defn- link-type-handlers!
   "Links all references in `refs` to the type-handlers of `type-handlers`.
@@ -1512,7 +1518,8 @@
 (defn create-type-handlers
   "Creates a map of keyword type names to type-handlers from the snapshots of
   `structure-definitions`. Additionally contains the special type-handler
-  `:Resource` which works for all resources.
+  `:Resource` which works for all resources (and `:summary/Resource` with
+  `:include-summary-only true`).
 
   The type-handlers are linked to each other on creation. So replacing a
   type-handler in the returned map doesn't affect the other type-handlers.
@@ -1540,9 +1547,8 @@
                    reduced))
                {}
                structure-definitions)]
-      (let [resource-handlers (resource-handlers structure-definitions type-handlers)
-            resource-handler (resource-handler resource-handlers)
-            type-handlers (assoc type-handlers :Resource resource-handler)]
+      (let [type-handlers (assoc-resource-handlers type-handlers structure-definitions
+                                                   (:include-summary-only opts))]
         (link-type-handlers! @refs type-handlers)
         type-handlers))))
 

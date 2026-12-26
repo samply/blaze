@@ -2123,6 +2123,9 @@ jobs:
     - name: Binary Summary (via read and vread)
       run: .github/scripts/read-binary-summary.sh
 
+    - name: Summary of Nested Resources (via read, search and history)
+      run: .github/scripts/summary-nested-resource.sh
+
     - name: Read Binary with Max Binary Size
       run: .github/scripts/read-binary-with-max-binary-size.sh
 
