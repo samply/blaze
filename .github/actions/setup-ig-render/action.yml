@@ -19,7 +19,7 @@ runs:
     # modules/ig/vendor/bundle, cached by the lockfile. `make publish` finds them
     # there and puts Jekyll on the publisher's PATH.
     - name: Setup Ruby
-      uses: ruby/setup-ruby@c04864c8440636611d91260c6d4f607989d5d39e # v1.351.0
+      uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
       with:
         ruby-version: '4.0'
         bundler-cache: true
