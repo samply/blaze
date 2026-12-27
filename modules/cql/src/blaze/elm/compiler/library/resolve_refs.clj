@@ -25,8 +25,16 @@
    [{} {}]
    expression-defs))
 
-(defn resolve-refs* [expr-def without-refs]
-  (update expr-def :expression c/resolve-refs without-refs))
+(defn resolve-refs*
+  "Resolves the references in the :expression of `expr-def` and in its
+  :leftover, if it has one.
+
+  The :leftover is a part of the :expression, so it doesn't have any references
+  that the :expression doesn't have."
+  [expr-def without-refs]
+  (cond-> (update expr-def :expression c/resolve-refs without-refs)
+    (contains? expr-def :leftover)
+    (update :leftover c/resolve-refs without-refs)))
 
 (defn unresolvable-msg [with-refs]
   (format "The following expression definitions contain unresolvable references: %s."

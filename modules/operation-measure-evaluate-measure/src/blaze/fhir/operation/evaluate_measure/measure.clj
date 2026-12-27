@@ -47,6 +47,9 @@
    * `parse` - parses the ELM into forms
    * `compile` - resolves the parameters in the forms and compiles them
    * `eval-unfiltered` - evaluates the expressions in the Unfiltered context
+   * `optimize-patient-criteria` - adds type queries for the parts of the
+     population criteria that the database can search for, unless a single
+     subject is evaluated
    * `resolve-refs` - resolves expression references and removes unused
      expressions
    * `optimize` - optimizes the expressions against the database
@@ -238,6 +241,15 @@
   [expression-defs measure]
   (into {} (filter (comp (measure-util/expression-names measure) key)) expression-defs))
 
+(defn- compile-context
+  "Returns the context for compiling expressions using the node of `db`, the
+  `value-set-expander` and the optional `terminology-service`."
+  [db terminology-service value-set-expander]
+  (cond-> {:node (d/node db)
+           :value-set-expander value-set-expander}
+    terminology-service
+    (assoc :terminology-service terminology-service)))
+
 (defn- compile-primary-library
   "Compiles the CQL code from the first library resource which is referenced
   from `measure` with the `parameters` of the request.
@@ -251,11 +263,9 @@
   [db {:keys [terminology-service value-set-expander]} measure parameters]
   (if-let [library-ref (-> measure :library first :value)]
     (do-sync [library (resolve-library db measure library-ref)]
-      (let [context (cond-> {:node (d/node db)
-                             :value-set-expander value-set-expander}
-                      terminology-service
-                      (assoc :terminology-service terminology-service))]
-        (compile-library context library parameters)))
+      (compile-library
+       (compile-context db terminology-service value-set-expander)
+       library parameters))
     (ac/completed-future
      (ba/unsupported
       "Missing primary library. Currently only CQL expressions together with one primary library are supported."
@@ -375,6 +385,7 @@
        context
        :reduce-op (fn [_db] ((map (constantly 1)) +))
        :combine-op +
+       :count-only? true
        :group/combine-op (group/combine-op-count luid-generator code)))))
 
 (defn- evaluate-group [context group]
@@ -517,10 +528,37 @@
 (defn- eval-unfiltered [context expression-defs]
   (observe "eval-unfiltered" library/eval-unfiltered context expression-defs))
 
+(defn- optimize-patient-criteria*
+  [{:keys [db terminology-service value-set-expander]} expression-defs measure]
+  (library/optimize-patient-criteria
+   (compile-context db terminology-service value-set-expander)
+   expression-defs
+   (measure-util/population-expression-names measure)))
+
+(defn- optimize-patient-criteria
+  "Adds type queries for the parts of the population criteria of `measure` that
+  the database can search for.
+
+  Returns an anomaly on errors."
+  [context expression-defs measure]
+  (observe "optimize-patient-criteria" optimize-patient-criteria*
+           context expression-defs measure))
+
+(defn- attach-cache-leftover
+  "Attaches `cache` to the :leftover of `expression-def`.
+
+  Its Bloom filters aren't returned, because they are among those of the
+  :expression, which the :leftover is a part of."
+  [cache expression-def]
+  (update expression-def :leftover (comp first #(c/attach-cache % cache))))
+
 (defn- attach-cache-expr
-  [cache context [name {:keys [expression] :as expr}]]
-  (let [[expression bloom-filters] (c/attach-cache expression cache)]
-    (-> (assoc-in context [:expression-defs name] (assoc expr :expression expression))
+  [cache context [name {:keys [expression] :as expression-def}]]
+  (let [[expression bloom-filters] (c/attach-cache expression cache)
+        expression-def (cond->> (assoc expression-def :expression expression)
+                         (contains? expression-def :leftover)
+                         (attach-cache-leftover cache))]
+    (-> (assoc-in context [:expression-defs name] expression-def)
         (update :bloom-filters into bloom-filters))))
 
 (defn- attach-cache* [{:keys [expression-defs] :as context} cache]
@@ -579,6 +617,9 @@
                 function-defs
                 (assoc :function-defs function-defs))]
           (when-ok [expression-defs (eval-unfiltered context expression-defs)
+                    expression-defs (if subject-handle
+                                      expression-defs
+                                      (optimize-patient-criteria context expression-defs measure))
                     expression-defs (resolve-refs expression-defs measure)]
             (cond-> (assoc
                      context

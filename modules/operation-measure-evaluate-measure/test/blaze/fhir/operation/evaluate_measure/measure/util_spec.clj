@@ -12,3 +12,7 @@
 (s/fdef u/expression-names
   :args (s/cat :measure :fhir/Measure)
   :ret (s/coll-of string?))
+
+(s/fdef u/population-expression-names
+  :args (s/cat :measure :fhir/Measure)
+  :ret (s/coll-of string? :kind set?))

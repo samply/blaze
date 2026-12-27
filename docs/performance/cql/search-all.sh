@@ -7,6 +7,18 @@ script_dir="$(dirname "$(readlink -f "$0")")"
 compose_file="$1"
 
 restart "$compose_file"
+profile "$compose_file" "patient-gender-male" search-repeatedly patient-gender 2 --parameter Gender=male
+
+restart "$compose_file"
+profile "$compose_file" "patient-gender-female" search-repeatedly patient-gender 2 --parameter Gender=female
+
+restart "$compose_file"
+profile "$compose_file" "patient-gender-male-observation-8310-5" search-repeatedly patient-gender-observation-8310-5 2 --parameter Gender=male
+
+restart "$compose_file"
+profile "$compose_file" "patient-gender-female-observation-8310-5" search-repeatedly patient-gender-observation-8310-5 2 --parameter Gender=female
+
+restart "$compose_file"
 profile "$compose_file" "observation-17861-6" search-repeatedly observation-17861-6 2
 
 restart "$compose_file"
@@ -53,6 +65,9 @@ profile "$compose_file" "condition-ten-rare-vs" search-repeatedly condition-ten-
 
 restart "$compose_file"
 profile "$compose_file" "condition-all" search-repeatedly condition-all 2
+
+restart "$compose_file"
+profile "$compose_file" "condition-all-vs" search-repeatedly condition-all-vs 2
 
 restart "$compose_file"
 profile "$compose_file" "inpatient-stress" search-repeatedly inpatient-stress 2

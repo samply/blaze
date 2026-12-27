@@ -8,14 +8,18 @@
   * compile-library: resolves the parameters in the forms and compiles them
       into expressions
   * evaluate the expressions in the Unfiltered context
+  * optimize-patient-criteria: adds type queries for the parts of the criteria
+      on Patients that the database can search for
   * resolve-all-refs: resolve all the expression references so that expressions
       are self contained and all expressions from Unfiltered context are already
       evaluated"
   (:require
-   [blaze.anomaly :as ba :refer [throw-anom when-ok]]
+   [blaze.anomaly :as ba :refer [if-ok throw-anom when-ok]]
+   [blaze.db.api :as d]
    [blaze.elm.compiler :as c]
    [blaze.elm.compiler.core :as core]
    [blaze.elm.compiler.function :as function]
+   [blaze.elm.compiler.library.patient-criteria :as patient-criteria]
    [blaze.elm.compiler.library.resolve-refs :refer [resolve-refs]]
    [blaze.elm.expression :as expr]
    [blaze.elm.normalizer :as normalizer])
@@ -231,10 +235,56 @@
              (completing (fn [r [k v]] (assoc r k v)))
              expression-defs expression-defs))
 
-(defn- optimize-xf [db]
-  (map
-   (fn [[name expr-def]]
-     [name (update expr-def :expression c/optimize db)])))
+(defn- optimize-patient-criterion
+  "Splits the expression of `expression-def` into a type query and the leftover.
+
+  Returns `expression-def` with the compiled query under :type-query and the
+  compiled leftover under :leftover, `expression-def` itself if there is nothing
+  to query or an anomaly in case of errors."
+  {:arglists '([context expression-def])}
+  [{:keys [node] :as context} {:keys [expression] :as expression-def}]
+  (let [{:keys [clauses leftover]} (patient-criteria/split (c/form expression))]
+    (if (seq clauses)
+      (when-ok [type-query (d/compile-type-query node "Patient" clauses)
+                leftover (c/compile (assoc context :eval-context "Patient") leftover)]
+        (assoc expression-def :type-query type-query :leftover leftover))
+      expression-def)))
+
+(defn optimize-patient-criteria
+  "Adds type queries to those of the `expression-defs` in the Patient context
+  with a name in `names` whose expression tests the gender of the Patient, so
+  that the Patients don't have to be loaded if only those for which the
+  expression is true are needed.
+
+  Such a definition gets the type query under :type-query and the rest of its
+  expression, which is `true` if nothing is left, under :leftover. The
+  expression is true for exactly the Patients found by the query for which the
+  leftover is true. For all other Patients, it's false or null. The :expression
+  itself doesn't change, because its value on every Patient can be needed too.
+
+  Has to be called before `resolve-all-refs`, because the values of the
+  expressions in the Unfiltered context can't be compiled.
+
+  Returns the updated `expression-defs` or an anomaly in case of errors."
+  [context expression-defs names]
+  (transduce
+   (comp (keep expression-defs)
+         (filter (comp #{"Patient"} :context)))
+   (completing
+    (fn [expression-defs {:keys [name] :as expression-def}]
+      (if-ok [expression-def (optimize-patient-criterion context expression-def)]
+        (assoc expression-defs name expression-def)
+        reduced)))
+   expression-defs
+   names))
+
+(defn- optimize-expression-def
+  "Optimizes the :expression of `expression-def` and its :leftover, if it has
+  one."
+  [db expression-def]
+  (cond-> (update expression-def :expression c/optimize db)
+    (contains? expression-def :leftover)
+    (update :leftover c/optimize db)))
 
 (defn optimize
   "Runs optimizations on expressions from `expression-defs` returning new
@@ -244,4 +294,4 @@
   The expressions should be already self contained. So all refs and params
   should be resolved."
   [db expression-defs]
-  (into {} (optimize-xf db) expression-defs))
+  (update-vals expression-defs (partial optimize-expression-def db)))

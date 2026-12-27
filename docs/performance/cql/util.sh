@@ -44,20 +44,22 @@ calc-cql-print-stats() {
 
 # Evaluates the measure of the CQL file with the given name and prints one
 # line of statistics. Prints a header with the Bloom filter ratio unless the
-# second argument is `false`.
+# second argument is `false`. Passes all further arguments to blazectl, like
+# `--parameter Gender=male`.
 search() {
   local file="$1"
   local output_header="${2:-true}"
+  shift "$(($# < 2 ? $# : 2))"
   local base="http://localhost:8080/fhir"
 
   local patient_total
   patient_total="$(curl -sH 'Accept: application/fhir+json' "$base/Patient?_summary=count" | jq -r .total)"
 
   if [ "true" = "$output_header" ]; then
-    echo "Counting Patients with criteria from $file..."
+    echo "Counting Patients with criteria from $file${*:+ $*}..."
   fi
   local report
-  report="$(blazectl --server "$base" evaluate-measure --force-sync "$script_dir/$file.yml" 2> /dev/null)"
+  report="$(blazectl --server "$base" evaluate-measure --force-sync "$@" "$script_dir/$file.yml" 2> /dev/null)"
 
   if [ "true" = "$output_header" ]; then
     echo "Bloom filter ratio: $(echo "$report" | jq -rf "$script_dir/bloom-filter-ratio.jq")"
@@ -75,7 +77,7 @@ search() {
   repeats="$(repeats 3)"
   for ((i = 0; i <= repeats; i++)); do
     sleep 1
-    blazectl --server "$base" evaluate-measure --force-sync "$script_dir/$file.yml" 2> /dev/null |\
+    blazectl --server "$base" evaluate-measure --force-sync "$@" "$script_dir/$file.yml" 2> /dev/null |\
       jq -rf "$script_dir/duration.jq" >> "$times_file"
     start-profiling-after-warmup "$i"
   done
@@ -85,14 +87,16 @@ search() {
 }
 
 # Runs `search` for the CQL file with the given name the given number of times.
-# Prints the header only the first time.
+# Prints the header only the first time. Passes all further arguments to
+# blazectl.
 search-repeatedly() {
   local file="$1"
   local times="$2"
+  shift 2
 
-  search "$file"
+  search "$file" true "$@"
   local i
   for ((i = 1; i < times; i++)); do
-    search "$file" false
+    search "$file" false "$@"
   done
 }

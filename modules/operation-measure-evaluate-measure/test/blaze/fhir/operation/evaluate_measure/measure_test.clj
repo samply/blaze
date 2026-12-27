@@ -30,6 +30,7 @@
    [integrant.core :as ig]
    [java-time.api :as time]
    [juxt.iota :refer [given]]
+   [prometheus.alpha :as prom]
    [reitit.core :as reitit]
    [taoensso.timbre :as log])
   (:import
@@ -916,7 +917,8 @@
 
 (def ^:private measure-ops
   ["resolve-library" "translate" "parse" "compile" "eval-unfiltered"
-   "resolve-refs" "optimize" "attach-cache" "evaluate"])
+   "optimize-patient-criteria" "resolve-refs" "optimize" "attach-cache"
+   "evaluate"])
 
 (defn- duration-counts []
   (into {} (map (juxt identity em-tu/duration-count)) measure-ops))
@@ -955,6 +957,7 @@
                 "parse" := 1
                 "compile" := 1
                 "eval-unfiltered" := 1
+                "optimize-patient-criteria" := 1
                 "resolve-refs" := 1
                 "optimize" := 1
                 "attach-cache" := 1
@@ -967,6 +970,17 @@
               (given (duration-count-increments counts)
                 "optimize" := 1
                 "attach-cache" := 0
+                "evaluate" := 1)))
+
+          (testing "for a single subject"
+            (let [params (assoc params :report-type "subject" :subject-ref "0")
+                  counts (duration-counts)]
+              @(measure/evaluate-measure context measure params)
+
+              (given (duration-count-increments counts)
+                "eval-unfiltered" := 1
+                "optimize-patient-criteria" := 0
+                "resolve-refs" := 1
                 "evaluate" := 1)))
 
           (testing "also if the library isn't found"
@@ -1036,6 +1050,227 @@
                 "parse" := 1
                 "compile" := 0
                 "evaluate" := 0))))))))
+
+(def library-patient-criteria
+  "library Retrieve
+  using FHIR version '4.0.0'
+  include FHIRHelpers version '4.0.0'
+
+  parameter GenderParam String default 'other'
+
+  context Patient
+
+  define FemaleOrMale:
+    Patient.gender = 'female' or Patient.gender = 'male'
+
+  define Parameter:
+    Patient.gender = GenderParam
+
+  define FemaleOrMaleWithCondition:
+    FemaleOrMale and exists [Condition]
+
+  define NotFemale:
+    not (Patient.gender = 'female')
+
+  define FemaleAndMale:
+    Patient.gender = 'female' and Patient.gender = 'male'
+
+  define Gender:
+    Patient.gender
+
+  define Everyone:
+    true
+
+  define AllConditions:
+    [Condition]
+
+  define function IsFemaleOrMale(condition Condition):
+    FemaleOrMale
+
+  context Unfiltered
+
+  define Matches:
+    FemaleOrMale
+
+  define NumMatches:
+    Count(Matches M where M return all M)
+
+  context Patient
+
+  define FemaleIfThreeMatches:
+    Patient.gender = 'female' and NumMatches = 3")
+
+(defn- population-measure
+  "Measure with one group with an initial population with the criterion
+  `population` and stratifiers with the criteria `stratifiers`."
+  [population & stratifiers]
+  (cond-> (assoc-in (initial-population-measure "0")
+                    [:group 0 :population 0 :criteria]
+                    (cql-expression population))
+    stratifiers
+    (assoc-in [:group 0 :stratifier]
+              (mapv
+               (fn [name]
+                 {:fhir/type :fhir.Measure.group/stratifier
+                  :code (type/codeable-concept {:text (type/string name)})
+                  :criteria (cql-expression name)})
+               stratifiers))))
+
+(defn- strata-counts [stratifier]
+  (into {}
+        (map (fn [{:keys [value population]}]
+               [(-> value :text :value) (-> population first :count :value)]))
+        (:stratum stratifier)))
+
+(defn- component-strata-counts
+  "Returns a map of the value of the first component to the count of the first
+  population of each stratum of `stratifier`."
+  [stratifier]
+  (into {}
+        (map (fn [{:keys [component population]}]
+               [(-> component first :value :text :value)
+                (-> population first :count :value)]))
+        (:stratum stratifier)))
+
+(defn- population-basis [type]
+  (type/extension
+   {:url "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-populationBasis"
+    :value (type/code type)}))
+
+(deftest evaluate-measure-patient-criteria-test
+  (with-system-data
+    [{:blaze.db/keys [node] :blaze.test/keys [fixed-clock fixed-rng-fn executor]
+      ::ts/keys [local] :blaze/keys [value-set-expander]} config]
+    [[[:put {:fhir/type :fhir/Patient :id "0" :gender #fhir/code "female"}]
+      [:put {:fhir/type :fhir/Patient :id "1" :gender #fhir/code "male"}]
+      [:put {:fhir/type :fhir/Patient :id "2" :gender #fhir/code "other"}]
+      [:put {:fhir/type :fhir/Patient :id "3" :gender #fhir/code "unknown"}]
+      [:put {:fhir/type :fhir/Patient :id "4"}]
+      [:put {:fhir/type :fhir/Patient :id "5"
+             :gender #fhir/code{:extension [#fhir/Extension{:url "foo" :value #fhir/string "bar"}]}}]
+      [:put {:fhir/type :fhir/Patient :id "6" :gender #fhir/code "male"}]
+      [:put {:fhir/type :fhir/Condition :id "0" :subject #fhir/Reference{:reference #fhir/string "Patient/1"}}]
+      [:put {:fhir/type :fhir/Condition :id "1" :subject #fhir/Reference{:reference #fhir/string "Patient/2"}}]]
+     [[:put {:fhir/type :fhir/Library :id "0" :url #fhir/uri "0"
+             :content [(library-content library-patient-criteria)]}]]]
+
+    (with-db [db node]
+      (let [context {:clock fixed-clock :rng-fn fixed-rng-fn :db db
+                     :executor executor :terminology-service local :value-set-expander value-set-expander
+                     :blaze/base-url "" ::reitit/router router}
+            evaluate (fn [measure params]
+                       @(measure/evaluate-measure
+                         context measure
+                         (merge {:period [#system/date "2000" #system/date "2020"]
+                                 :report-type "population"}
+                                params)))
+            population-count #(-> (first-population %) :count :value)]
+
+        (doseq [[expression ids]
+                {"FemaleOrMale" ["0" "1" "6"]
+                 "Parameter" ["2"]
+                 "FemaleOrMaleWithCondition" ["1"]
+                 "NotFemale" ["1" "2" "3" "6"]
+                 "FemaleAndMale" []
+                 "FemaleIfThreeMatches" ["0"]}]
+          (testing expression
+            (testing "population report"
+              (is (= (count ids)
+                     (population-count (evaluate (population-measure expression) {})))))
+
+            (testing "subject-list report"
+              (let [{[[_ {:keys [entry]}]] :tx-ops :as result}
+                    (evaluate (population-measure expression) {:report-type "subject-list"})]
+                (is (= (count ids) (population-count result)))
+                (is (= (mapv (partial str "Patient/") ids)
+                       (mapv (comp :value :reference :item) entry)))))
+
+            (testing "subject report"
+              (doseq [id (map str (range 7))]
+                (is (= (if (some #{id} ids) 1 0)
+                       (population-count
+                        (evaluate (population-measure expression)
+                                  {:report-type "subject" :subject-ref id}))))))))
+
+        (testing "with stratifier"
+          (testing "with another expression"
+            (let [result (evaluate (population-measure "FemaleOrMale" "Gender") {})]
+              (is (= 3 (population-count result)))
+              (is (= {"female" 1 "male" 2} (strata-counts (first-stratifier result))))))
+
+          (testing "with an expression containing the criterion of the population"
+            (let [result (evaluate (population-measure "FemaleOrMale" "FemaleOrMaleWithCondition") {})]
+              (is (= 3 (population-count result)))
+              (is (= {"false" 2 "true" 1} (strata-counts (first-stratifier result))))))
+
+          (testing "with a criterion that is also the criterion of another population"
+            (let [measure (-> (population-measure "NotFemale" "FemaleOrMale")
+                              (update :group conj (-> (population-measure "FemaleOrMale") :group first)))
+                  result (evaluate measure {})]
+              (is (= 4 (population-count result)))
+              (is (= {"true" 2 "false" 2} (strata-counts (first-stratifier result))))
+              (is (= 3 (-> result :resource :group second :population first :count :value)))))
+
+          (testing "with a component that is also the criterion of a population"
+            (let [measure (-> (population-measure "Everyone" "Everyone")
+                              (assoc-in [:group 0 :stratifier 0 :component]
+                                        [{:fhir/type :fhir.Measure.group.stratifier/component
+                                          :code #fhir/CodeableConcept{:text #fhir/string "FemaleOrMale"}
+                                          :criteria (cql-expression "FemaleOrMale")}])
+                              (update :group conj (-> (population-measure "FemaleOrMale") :group first)))
+                  result (evaluate measure {})]
+              (is (= 7 (population-count result)))
+              (is (= {"true" 3 "false" 2 "null" 2}
+                     (component-strata-counts (first-stratifier result))))))
+
+          (testing "with a function that refers to the criterion of a population"
+            (let [measure (-> (population-measure "AllConditions" "IsFemaleOrMale")
+                              (assoc-in [:group 0 :extension] [(population-basis "Condition")])
+                              (update :group conj (-> (population-measure "FemaleOrMale") :group first)))
+                  result (evaluate measure {})]
+              (is (= 2 (population-count result)))
+              (is (= {"true" 1 "false" 1} (strata-counts (first-stratifier result))))
+              (is (= 3 (-> result :resource :group second :population first :count :value))))))))))
+
+(deftest evaluate-measure-count-only-test
+  (testing "the database counts the Patients if only their number is needed"
+    (with-system-data
+      [{:blaze.db/keys [node] :blaze.test/keys [fixed-clock fixed-rng-fn executor]
+        ::ts/keys [local] :blaze/keys [value-set-expander]} config]
+      [[[:put {:fhir/type :fhir/Patient :id "0" :gender #fhir/code "female"}]
+        [:put {:fhir/type :fhir/Patient :id "1" :gender #fhir/code "male"}]
+        [:put {:fhir/type :fhir/Patient :id "2" :gender #fhir/code "male"}]
+        [:put {:fhir/type :fhir/Library :id "0" :url #fhir/uri "0"
+               :content [(library-content (library-gender "Patient.gender = 'male'"))]}]]]
+
+      (with-db [db node]
+        (let [context {:clock fixed-clock :rng-fn fixed-rng-fn :db db
+                       :executor executor :terminology-service local :value-set-expander value-set-expander
+                       :blaze/base-url "" ::reitit/router router}
+              params {:period [#system/date "2000" #system/date "2020"]
+                      :report-type "population"}]
+
+          (with-redefs [d/type-list (em-tu/unexpected-call "type-list")
+                        d/execute-query (em-tu/unexpected-call "execute-query")]
+            (given (first-population @(measure/evaluate-measure context (initial-population-measure "0") params))
+              :count := #fhir/integer 2)))))))
+
+(def library-gender-medication
+  "library Retrieve
+  using FHIR version '4.0.0'
+  include FHIRHelpers version '4.0.0'
+
+  context Patient
+
+  define InInitialPopulation:
+    Patient.gender = 'female' and exists [MedicationStatement]")
+
+(defn- bloom-filter-checks
+  "Returns the number of times a Bloom filter of an `exists` expression was
+  checked, no matter whether that avoided the evaluation of the expression."
+  []
+  (+ (prom/get ec/bloom-filter-useful-total "exists")
+     (prom/get ec/bloom-filter-not-useful-total "exists")))
 
 (deftest evaluate-measure-cache-test
   (testing "Condition"
@@ -1143,6 +1378,51 @@
             (given (into [] (ec/list-by-t cache))
               count := 1
               [0 ::bloom-filter/expr-form] := "(exists (eduction-query (matcher [[\"medication\" \"Medication/0\"]]) (retrieve-related \"Patient\" (context-resource) \"MedicationStatement\")))"))))))
+
+  (testing "criterion with a type query and a leftover"
+    (with-system-data
+      [{:blaze.db/keys [node]
+        ::expr/keys [cache]
+        :blaze.test/keys [fixed-clock fixed-rng-fn executor]
+        manual-executor :blaze.test/manual-executor
+        ::ts/keys [local] :blaze/keys [value-set-expander]} config]
+      [[[:put {:fhir/type :fhir/Medication :id "0"}]]
+       (into [] (mapcat patient-medication-tx-ops) (range 40))
+       [[:put {:fhir/type :fhir/Library :id "0" :url #fhir/uri "0"
+               :content [(library-content library-gender-medication)]}]]]
+
+      (with-db [db node]
+        (let [context {:clock fixed-clock :rng-fn fixed-rng-fn :db db
+                       ::expr/cache cache :executor executor
+                       :terminology-service local :value-set-expander value-set-expander
+                       :blaze/base-url "" ::reitit/router router}
+              params {:period [#system/date "2000" #system/date "2100"]
+                      :report-type "population"}
+              evaluate #(:resource @(measure/evaluate-measure context % params))
+              measure (population-measure "InInitialPopulation")]
+
+          (testing "the Bloom filter is requested only once"
+            (given (evaluate measure)
+              [:extension bloom-filter-ratio :value :numerator :value] := #fhir/decimal 0M
+              [:extension bloom-filter-ratio :value :denominator :value] := #fhir/decimal 1M
+              [:group 0 :population 0 :count] := #fhir/integer 10))
+
+          (run-all! manual-executor)
+
+          (testing "the leftover uses the Bloom filter on each of the female Patients"
+            (let [previous (bloom-filter-checks)]
+              (given (evaluate measure)
+                [:extension bloom-filter-ratio :value :numerator :value] := #fhir/decimal 1M
+                [:extension bloom-filter-ratio :value :denominator :value] := #fhir/decimal 1M
+                [:group 0 :population 0 :count] := #fhir/integer 10)
+              (is (= 20.0 (- (bloom-filter-checks) previous)))))
+
+          (testing "a stratifier with the same criterion uses the Bloom filter on each of the Patients in the population"
+            (let [previous (bloom-filter-checks)]
+              (given (evaluate (population-measure "InInitialPopulation" "InInitialPopulation"))
+                [:group 0 :population 0 :count] := #fhir/integer 10
+                [:group 0 :stratifier 0 strata-counts] := {"true" 10})
+              (is (= 30.0 (- (bloom-filter-checks) previous)))))))))
 
   (testing "Query over an Unfiltered expression with each evaluation in its own database scope"
     (with-system-data
@@ -1355,6 +1635,14 @@
   (testing-query "q69-encounter-during-study-period" 2)
 
   (testing-query "q70-period-without-end-overlaps" 2)
+
+  (testing-query "q71-gender-condition-exclusion" 2)
+
+  (testing-query "q72-gender-age-bmi" 2)
+
+  (testing-query "q73-gender-specific-hemoglobin" 2)
+
+  (testing-query "q74-gender-medication" 2)
 
   (let [result (evaluate "q1" "subject-list")]
     (testing "MeasureReport is valid"

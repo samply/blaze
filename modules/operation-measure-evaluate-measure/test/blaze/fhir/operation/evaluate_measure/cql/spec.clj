@@ -28,11 +28,14 @@
 (s/def ::cql/population-basis
   (s/nilable :fhir.resource/type))
 
+(s/def ::cql/count-only?
+  boolean?)
+
 (s/def ::cql/evaluate-expression-context
   (s/merge
    ::cql/context
    (s/keys :req-un [::evaluate-measure/executor ::cql/reduce-op ::cql/combine-op]
-           :opt-un [::cql/population-basis])))
+           :opt-un [::cql/population-basis ::cql/count-only?])))
 
 (s/def ::cql/subject-handle
   cr/resource?)

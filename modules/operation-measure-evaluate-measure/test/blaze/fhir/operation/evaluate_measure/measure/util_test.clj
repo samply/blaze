@@ -94,3 +94,27 @@
     #{"InInitialPopulation"
       "AgeClass"
       "Gender"}))
+
+(defn- population [name]
+  {:fhir/type :fhir.Measure.group/population
+   :criteria (cql-expression name)})
+
+(deftest population-expression-names-test
+  (are [groups names]
+       (= names (u/population-expression-names
+                 {:fhir/type :fhir/Measure :id "0" :group groups}))
+    [{:fhir/type :fhir.Measure/group
+      :population [(population "A") (population "B")]}
+     {:fhir/type :fhir.Measure/group
+      :population [(population "C")]}]
+    #{"A" "B" "C"}
+
+    ;; a criterion can also be used by a stratifier
+    [{:fhir/type :fhir.Measure/group
+      :population [(population "A")]
+      :stratifier
+      [{:fhir/type :fhir.Measure.group/stratifier
+        :criteria (cql-expression "A")}
+       {:fhir/type :fhir.Measure.group/stratifier
+        :criteria (cql-expression "Gender")}]}]
+    #{"A"}))
