@@ -24,6 +24,7 @@ jobs:
   render-ig:
     if: github.event.release.target_commitish == 'main'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
     outputs:
@@ -121,6 +122,7 @@ jobs:
     needs: render-ig
     if: needs.render-ig.outputs.publish == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       attestations: write
       contents: write
@@ -181,6 +183,7 @@ jobs:
   pages:
     if: github.event.release.target_commitish == 'main'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:

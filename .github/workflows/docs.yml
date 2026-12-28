@@ -19,6 +19,7 @@ permissions: read-all
 jobs:
   build-pages:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
     - name: Check out Git repository
       uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
@@ -126,6 +127,7 @@ jobs:
   deploy-pages:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     needs: [ build-pages ]
     permissions:
       pages: write
@@ -146,6 +148,7 @@ jobs:
   deploy-ig-resolver:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     needs: [ deploy-pages ]
     environment:
       name: github-pages
