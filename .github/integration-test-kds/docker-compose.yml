@@ -45,7 +45,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 30s
+      # loading LOINC and SNOMED CT can take more than a minute on a busy runner
+      start_period: 120s
 
   fhir-validator:
     image: "ghcr.io/medizininformatik-initiative/mii-fhir-validator:0.0.1-alpha.10@sha256:0f376471c724872ade465dde437a39c558656059e86c6904e9711d68102c67bd"
