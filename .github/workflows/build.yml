@@ -1419,6 +1419,30 @@ jobs:
     - name: Evaluate CQL Query 68 - Parameter other
       run: .github/scripts/evaluate-measure-param.sh q68-gender-parameter Gender other 0
 
+    - name: Evaluate CQL Query 71
+      run: .github/scripts/evaluate-measure.sh q71-gender-condition-exclusion 26
+
+    - name: Evaluate CQL Query 71 - Subject List
+      run: .github/scripts/evaluate-measure-subject-list.sh q71-gender-condition-exclusion 26
+
+    - name: Evaluate CQL Query 72
+      run: .github/scripts/evaluate-measure.sh q72-gender-age-bmi 10
+
+    - name: Evaluate CQL Query 72 - Subject List
+      run: .github/scripts/evaluate-measure-subject-list.sh q72-gender-age-bmi 10
+
+    - name: Evaluate CQL Query 73
+      run: .github/scripts/evaluate-measure.sh q73-gender-specific-hemoglobin 45
+
+    - name: Evaluate CQL Query 73 - Subject List
+      run: .github/scripts/evaluate-measure-subject-list.sh q73-gender-specific-hemoglobin 45
+
+    - name: Evaluate CQL Query 74
+      run: .github/scripts/evaluate-measure.sh q74-gender-medication 12
+
+    - name: Evaluate CQL Query 74 - Subject List
+      run: .github/scripts/evaluate-measure-subject-list.sh q74-gender-medication 12
+
   integration-test:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: [ build, dashboard ]
@@ -1935,6 +1959,30 @@ jobs:
 
     - name: Evaluate CQL Query 68 - Parameter other
       run: .github/scripts/evaluate-measure-param.sh q68-gender-parameter Gender other 0
+
+    - name: Evaluate CQL Query 71
+      run: .github/scripts/evaluate-measure.sh q71-gender-condition-exclusion 26
+
+    - name: Evaluate CQL Query 71 - Subject List
+      run: .github/scripts/evaluate-measure-subject-list.sh q71-gender-condition-exclusion 26
+
+    - name: Evaluate CQL Query 72
+      run: .github/scripts/evaluate-measure.sh q72-gender-age-bmi 10
+
+    - name: Evaluate CQL Query 72 - Subject List
+      run: .github/scripts/evaluate-measure-subject-list.sh q72-gender-age-bmi 10
+
+    - name: Evaluate CQL Query 73
+      run: .github/scripts/evaluate-measure.sh q73-gender-specific-hemoglobin 45
+
+    - name: Evaluate CQL Query 73 - Subject List
+      run: .github/scripts/evaluate-measure-subject-list.sh q73-gender-specific-hemoglobin 45
+
+    - name: Evaluate CQL Query 74
+      run: .github/scripts/evaluate-measure.sh q74-gender-medication 12
+
+    - name: Evaluate CQL Query 74 - Subject List
+      run: .github/scripts/evaluate-measure-subject-list.sh q74-gender-medication 12
 
     - name: Evaluate Measure - Extremely Large Decimal Parameter
       run: .github/scripts/evaluate-measure-param.sh decimal-parameter Value 1e30000000 0 Decimal

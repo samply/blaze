@@ -3,6 +3,7 @@
    [blaze.anomaly :as ba :refer [when-ok]]
    [blaze.anomaly-spec]
    [blaze.cql.translator :as cql-translator]
+   [blaze.db.api :as d]
    [blaze.db.api-stub :as api-stub :refer [with-db with-system-data]]
    [blaze.elm.compiler.library :as library]
    [blaze.elm.compiler.library-spec]
@@ -276,6 +277,89 @@
           (given-failed-future (cql/evaluate-expression context "InInitialPopulation" "Patient")
             ::anom/category := ::anom/interrupted
             ::anom/message := "msg-083943"))))))
+
+(def library-gender-condition
+  "library Retrieve
+  using FHIR version '4.0.0'
+  include FHIRHelpers version '4.0.0'
+
+  context Patient
+
+  define InInitialPopulation:
+    (Patient.gender = 'female' or Patient.gender = 'male') and
+    exists [Condition]")
+
+(defn- optimize-patient-criteria
+  [context {:blaze.db/keys [node] ::ts/keys [local] :blaze/keys [value-set-expander]}]
+  (update context :expression-defs
+          #(library/optimize-patient-criteria
+            {:node node :terminology-service local
+             :value-set-expander value-set-expander}
+            % #{"InInitialPopulation"})))
+
+(deftest evaluate-expression-type-query-test
+  (with-system-data [{:blaze.db/keys [node] :as system} config]
+    [[[:put {:fhir/type :fhir/Patient :id "0" :gender #fhir/code "female"}]
+      [:put {:fhir/type :fhir/Patient :id "1" :gender #fhir/code "male"}]
+      [:put {:fhir/type :fhir/Patient :id "2" :gender #fhir/code "male"}]
+      [:put {:fhir/type :fhir/Patient :id "3"}]
+      [:put {:fhir/type :fhir/Patient :id "4" :gender #fhir/code "female"}]
+      [:put {:fhir/type :fhir/Condition :id "0" :subject #fhir/Reference{:reference #fhir/string "Patient/0"}}]
+      [:put {:fhir/type :fhir/Condition :id "2" :subject #fhir/Reference{:reference #fhir/string "Patient/2"}}]
+      [:put {:fhir/type :fhir/Condition :id "3" :subject #fhir/Reference{:reference #fhir/string "Patient/3"}}]]]
+
+    (with-db [db node]
+      (testing "without leftover"
+        (let [context (-> (context system db library-gender)
+                          (optimize-patient-criteria system))]
+
+          (testing "only the Patients found by the type query are visited"
+            (with-redefs [d/type-list (em-tu/unexpected-call "type-list")]
+              (given @(cql/evaluate-expression (with-ops context conj-reduce-op into) "InInitialPopulation" "Patient")
+                count := 2
+                [0 :population-handle :id] := "1"
+                [0 :subject-handle :id] := "1"
+                [1 :population-handle :id] := "2"
+                [1 :subject-handle :id] := "2")
+
+              (is (= 2 @(cql/evaluate-expression (with-ops context count-reduce-op +) "InInitialPopulation" "Patient")))))
+
+          (testing "the Patients are not visited if only the count is needed"
+            (let [context (-> (with-ops context count-reduce-op +)
+                              (assoc :count-only? true))]
+              (with-redefs [d/type-list (em-tu/unexpected-call "type-list")
+                            d/execute-query (em-tu/unexpected-call "execute-query")]
+                (is (= 2 @(cql/evaluate-expression context "InInitialPopulation" "Patient"))))
+
+              (testing "interrupted"
+                (given-failed-future
+                 (cql/evaluate-expression
+                  (assoc context :interrupted? (constantly (ba/interrupted "msg-105312")))
+                  "InInitialPopulation" "Patient")
+                  ::anom/category := ::anom/interrupted
+                  ::anom/message := "msg-105312"))))))
+
+      (testing "with leftover"
+        (let [context (-> (context system db library-gender-condition)
+                          (optimize-patient-criteria system))]
+
+          (testing "the leftover is evaluated on the Patients found by the type query"
+            (with-redefs [d/type-list (em-tu/unexpected-call "type-list")]
+              (given @(cql/evaluate-expression (with-ops context conj-reduce-op into) "InInitialPopulation" "Patient")
+                count := 2
+                [0 :population-handle :id] := "0"
+                [1 :population-handle :id] := "2")
+
+              (testing "also if only the count is needed"
+                (is (= 2 @(cql/evaluate-expression
+                           (-> (with-ops context count-reduce-op +)
+                               (assoc :count-only? true))
+                           "InInitialPopulation" "Patient"))))))
+
+          (testing "a stratum uses the whole expression"
+            (let [evaluator (cql/stratum-expression-evaluator context "InInitialPopulation")
+                  evaluate #(evaluator context {:subject-handle (em-tu/resource db "Patient" %)})]
+              (is (= [true false true nil] (mapv evaluate ["0" "1" "2" "3"]))))))))))
 
 (deftest evaluate-individual-expression-test
   (testing "counting"

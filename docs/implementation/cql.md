@@ -20,6 +20,10 @@
 │      Evaluation       │
 ╰───────────┬───────────╯
 ╭───────────┴───────────╮
+│   Patient Criteria    │
+│     Optimization      │
+╰───────────┬───────────╯
+╭───────────┴───────────╮
 │ Reference Resolution  │
 ╰───────────┬───────────╯
 ╭───────────┴───────────╮
@@ -62,6 +66,25 @@ The references to parameters in the forms are replaced by the forms of their val
 The forms are compiled into instances of the `blaze.elm.compiler.core/Expression` protocol. During this compilation, most operators with static operands are evaluated, value sets are expanded and database queries are compiled. The database node is used during that compilation. The function used is `blaze.elm.compiler.library/compile-library`.
 
 ### Unfiltered Context Evaluation
+
+The expressions in the Unfiltered context are evaluated once and replaced by their results. The function used is `blaze.elm.compiler.library/eval-unfiltered`.
+
+### Patient Criteria Optimization
+
+A criterion of a population is evaluated on all Patients. If it tests a property of the Patient itself, every Patient resource has to be loaded. So the parts of a criterion that the database can search for are put into a type query, whose results are the Patients the rest of the criterion, the leftover, is evaluated on.
+
+The form of the criterion is split into search clauses and the leftover by these rules:
+
+| Form                                  | Clauses                                              | Leftover                    |
+|---------------------------------------|------------------------------------------------------|-----------------------------|
+| `Patient.gender` equal to a string    | `["gender" "female"]`                                | `true`                      |
+| `or` of such comparisons              | one clause with all values, like `["gender" "female" "male"]` | `true`             |
+| `and`                                 | the clauses of both operands without duplicates      | `and` of both leftovers     |
+| everything else                       | none                                                 | the form itself             |
+
+For example, the criterion `Patient.gender = 'female' and exists [Condition]` is evaluated by searching for female Patients and evaluating `exists [Condition]` on them. If the leftover is `true` and only the number of Patients is needed, the database counts the Patients without visiting them.
+
+The type query and the leftover only tell for which Patients a criterion is true, and not whether it is false or null for the others. So only the evaluation of populations uses them, and only the criteria of populations are split. The definition also keeps its full expression, which is used by stratifiers and functions. If the measure is evaluated on a single subject, no criterion is split. The function used is `blaze.elm.compiler.library/optimize-patient-criteria`.
 
 ## Expression Cache
 

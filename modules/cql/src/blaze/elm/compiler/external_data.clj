@@ -167,6 +167,18 @@
 
 ;; ---- Form Compiler ---------------------------------------------------------
 
+(defn- display-clauses
+  "Returns the clauses shown in the display form instead of `query-clauses`, the
+  clauses of a query compiled from `clauses`, or nil if they don't differ.
+
+  They differ if `clauses` hold the codes of expanded value sets, either because
+  they were just expanded or because they come from the form of an already
+  compiled retrieve, which has its display form attached."
+  [clauses query-clauses]
+  (if (vse/expanded? clauses)
+    (vse/original-clauses clauses query-clauses)
+    (core/attached-display-form clauses)))
+
 (defn- form-clauses
   "Returns the clauses of `query`, compiled from `clauses`, as they appear in
   forms.
@@ -176,10 +188,11 @@
   changes. Otherwise Bloom filters created with an outdated expansion would be
   used. For display, the value sets are shown unexpanded."
   [clauses query]
-  (let [query-clauses (d/query-clauses query)]
+  (let [query-clauses (d/query-clauses query)
+        display-clauses (display-clauses clauses query-clauses)]
     (cond-> query-clauses
-      (vse/expanded? clauses)
-      (core/with-display-form (vse/original-clauses clauses query-clauses)))))
+      display-clauses
+      (core/with-display-form display-clauses))))
 
 (defn- value-set-clause? [[param]]
   (str/ends-with? param ":in"))

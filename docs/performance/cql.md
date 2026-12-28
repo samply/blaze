@@ -2,7 +2,11 @@
 
 ## TL;DR
 
-For the CQL queries analyzed here, the relative performance of query evaluation in patients/s stays the same for datasets with 1 million patients compared to datasets with 100 thousand patients if the system resources are sufficient and Blaze performs equally or better for datasets with more patient history. In all cases the performance increases with rising system resources.
+With 1 million patients, Blaze answers most of the CQL queries analyzed here in less than 0.4 seconds on the two fastest systems, LEA79 and A5N46. These queries need so few resources that a system larger than A5N46 hardly makes them faster. A5N46 is even slightly ahead in some of them, because of its higher CPU and memory clock.
+
+Queries that have to load and compare many resources per patient benefit a lot from more system resources. [Cardiometabolic Risk](#cardiometabolic-risk) takes 46 seconds on A5N46 with 24 cores and 96 GiB of RAM, but only 0.94 seconds on LEA79 with 128 cores and 512 GiB.
+
+The number of patients processed per second stays the same or increases from 100 thousand to 1 million patients, if the system has enough resources. More patient history doesn't slow down searches for a single code, but it does slow down queries that have to look at more resources per patient.
 
 ## Systems
 
@@ -22,6 +26,8 @@ All systems were configured according to the [Production Configuration](../produ
 On all systems, the heap memory and the block cache were each configured to use 1/4 of the total available RAM. Consequently, the Blaze process itself uses about half of the available system memory, leaving the remainder for the file system cache.
 
 On A5N46, the measurements were done with [direct reads](../deployment/environment-variables.md#resource-db-direct-reads) in the resource database (`RESOURCE_DB_DIRECT_READS=true` and `DB_RESOURCE_STORE_KV_THREADS=64`), because its RAM is too small to keep both the index and the resource contents in the page cache. In addition, the heap was fixed with `-Xms24g`, so that the memory left for the page cache doesn't change while the JVM grows and shrinks its heap.
+
+The measurements on LEA79 and A5N46, except those of the two stratifications, were done with the [block cache type](../deployment/environment-variables.md#db-block-cache-type) `hyper-clock` (`DB_BLOCK_CACHE_TYPE=hyper-clock`).
 
 ## Datasets
 
@@ -49,11 +55,53 @@ With a given patients per second value, its always possible to calculate the to 
 
 Measurements are taken by using [blazectl][1]'s `evaluate-measure` subcommand. That subcommand first creates both a Measure and a Library resource and evaluates the Measure afterwards. By creating resources on every run, there is a slight performance impact due to the way LSM trees used by RocksDB work. The measure evaluation returns a MeasureReport that contains the evaluation duration in an extension which ensures that external timing effects play no role.
 
-Before each measurement Blaze is restarted. After that multiple runs are taken. The first run is used to obtain the number of hits and print the Bloom filter usage. It's duration isn't used. After this run the script waits for 10 seconds in order to give Blaze time to settle. During this time the Java just-in-time compiler and garbage collector and to some work. After that 9 runs are done were the duration for the first two runs are discarded. From the remaining 7 durations, the average and standard deviation are calculated. From the average and the total number of patients the final metric patients per second is calculated.
+The evaluation duration includes the preparation of the evaluation, like translating, compiling and optimizing the CQL query. Until 25 December 2026, it only covered the evaluation itself. The measurements on LEA25, LEA36, LEA47 and LEA58 were taken before that change, as were those of the two stratifications on LEA79 and A5N46. So their durations don't include the preparation and can't be compared directly with the other durations on LEA79 and A5N46.
+
+Before each measurement Blaze is restarted. After that multiple runs are taken. The first run is used to obtain the number of hits and print the Bloom filter usage. Its duration isn't used. After this run the script waits for 10 seconds in order to give Blaze time to settle. During this time the Java just-in-time compiler and garbage collector can do some work. After that 4 runs are done, where the duration of the first run is discarded, because it's the warmup. From the remaining 3 durations, the average and standard deviation are calculated. From the average and the total number of patients the final metric patients per second is calculated.
+
+Measurements before November 2025, which are most of those on LEA25, LEA36, LEA47 and LEA58, were taken with 9 runs, where the durations of the first two runs were discarded.
 
 ### Systems
 
 All measurements are taken on the same VM that has the size of LEA58. The OS is Ubuntu 22.04.4 LTS. Docker version is 26.1.4. 
+
+## Gender Search
+
+In this section, a CQL query for selecting patients by their gender is analyzed. The gender is given as parameter. The query is answered from the search index, without loading the Patient resources (see [Patient Criteria Optimization](../implementation/cql.md#patient-criteria-optimization)).
+
+### Data
+
+| Dataset | System | Gender | # Hits | Time (s) | StdDev |   Pat./s |
+|---------|--------|--------|-------:|---------:|-------:|---------:|
+| 1M      | LEA79  | male   |  485 k |     0.10 |  0.001 | 10.308 M |
+| 1M      | LEA79  | female |  515 k |     0.10 |  0.000 |  9.985 M |
+| 1M      | A5N46  | male   |  485 k |     0.08 |  0.003 | 12.573 M |
+| 1M      | A5N46  | female |  515 k |     0.08 |  0.001 | 12.506 M |
+
+### CQL Query
+
+```text
+library "patient-gender"
+using FHIR version '4.0.0'
+include FHIRHelpers version '4.0.0'
+
+parameter Gender String
+
+context Patient
+
+define Criterion:
+  Patient.gender = Gender
+
+define InInitialPopulation:
+  Criterion
+```
+
+The CQL query is executed with the following commands:
+
+```sh
+cql/search.sh patient-gender true --parameter Gender=male
+cql/search.sh patient-gender true --parameter Gender=female
+```
 
 ## Simple Code Search
 
@@ -123,12 +171,12 @@ The third bar chart shows the results for the 1M dataset. For the two bigger sys
 | 1M      | LEA58  | 17861-6 |   25 k |     0.44 |  0.009 | 2.252 M |
 | 1M      | LEA58  | 8310-5  |  603 k |     0.48 |  0.012 | 2.092 M | 
 | 1M      | LEA58  | 72514-3 |  998 k |     0.57 |  0.014 | 1.741 M |
-| 1M      | LEA79  | 17861-6 |   25 k |     0.23 |  0.003 | 4.290 M |
-| 1M      | LEA79  | 8310-5  |  603 k |     0.26 |  0.009 | 3.782 M |
-| 1M      | LEA79  | 72514-3 |  998 k |     0.29 |  0.006 | 3.491 M |
-| 1M      | A5N46  | 17861-6 |   25 k |     0.25 |  0.008 | 4.007 M |
-| 1M      | A5N46  | 8310-5  |  603 k |     0.29 |  0.003 | 3.395 M |
-| 1M      | A5N46  | 72514-3 |  998 k |     0.38 |  0.017 | 2.666 M |
+| 1M      | LEA79  | 17861-6 |   25 k |     0.30 |  0.001 | 3.286 M |
+| 1M      | LEA79  | 8310-5  |  603 k |     0.27 |  0.010 | 3.649 M |
+| 1M      | LEA79  | 72514-3 |  998 k |     0.29 |  0.001 | 3.477 M |
+| 1M      | A5N46  | 17861-6 |   25 k |     0.27 |  0.009 | 3.746 M |
+| 1M      | A5N46  | 8310-5  |  603 k |     0.29 |  0.020 | 3.500 M |
+| 1M      | A5N46  | 72514-3 |  998 k |     0.34 |  0.002 | 2.941 M |
 
 ### Example CQL Query
 
@@ -155,6 +203,44 @@ cql/search.sh observation-788-0
 cql/search.sh observation-44261-6
 ```
 
+## Gender and Code Search
+
+In this section, a CQL query for selecting patients of a certain gender which have observations with a certain code is analyzed. The gender is given as parameter. The observations are only searched for the patients with that gender, which are found by using the search index (see [Patient Criteria Optimization](../implementation/cql.md#patient-criteria-optimization)).
+
+### Data
+
+| Dataset | System | Gender | Code   | # Hits | Time (s) | StdDev |  Pat./s |
+|---------|--------|--------|--------|-------:|---------:|-------:|--------:|
+| 1M      | LEA79  | male   | 8310-5 |  293 k |     0.33 |  0.001 | 3.068 M |
+| 1M      | LEA79  | female | 8310-5 |  311 k |     0.34 |  0.019 | 2.980 M |
+| 1M      | A5N46  | male   | 8310-5 |  293 k |     0.24 |  0.010 | 4.139 M |
+| 1M      | A5N46  | female | 8310-5 |  311 k |     0.23 |  0.007 | 4.382 M |
+
+### CQL Query
+
+```text
+library "patient-gender-observation-8310-5"
+using FHIR version '4.0.0'
+include FHIRHelpers version '4.0.0'
+
+codesystem loinc: 'http://loinc.org'
+
+parameter Gender String
+
+context Patient
+
+define InInitialPopulation:
+  Patient.gender = Gender and
+  exists [Observation: Code '8310-5' from loinc]
+```
+
+The CQL query is executed with the following commands:
+
+```sh
+cql/search.sh patient-gender-observation-8310-5 true --parameter Gender=male
+cql/search.sh patient-gender-observation-8310-5 true --parameter Gender=female
+```
+
 ## Code and Value Search
 
 In this section, CQL Queries for selecting patients which have observations with a certain code and value are analyzed. The values were chosen to produce a wide range of hits (number of matching patients). The hits are 10 %, 50 % and 100 %.
@@ -170,7 +256,7 @@ The first chart shows the results for the 100k dataset. It shows the number of p
 <BarChart src="cql/code-value-search-1M.txt"
   title="Code Value Search - Dataset 1M"
   x-label="System" :x-col="3"
-  y-label="Patients/s" :y-col="9" :y-max="4500"
+  y-label="Patients/s" :y-col="9" :y-max="4800"
   :series="['10 % hits', '50 % hits', '100 % hits']" />
 
 The second chart shows the results for the 1M dataset. Here the performance of the 10 % hits query is identical to that of the the 100k dataset. That can be explained because Bloom filter don't need much memory. However, the two smaller systems LEA25 and LEA36 show a degradation in the performance of the queries with larger number of hits. Here the memory limitations show while going into the actual database storage layer. 
@@ -203,12 +289,12 @@ The second chart shows the results for the 1M dataset. Here the performance of t
 | 1M      | LEA58  | 29463-7 | 13.6 kg |   99 k |     0.42 |  0.008 | 2.371 M |  
 | 1M      | LEA58  | 29463-7 | 75.3 kg |  500 k |     0.50 |  0.020 | 2.005 M | 
 | 1M      | LEA58  | 29463-7 |  185 kg |  998 k |     0.65 |  0.036 | 1.545 M |
-| 1M      | LEA79  | 29463-7 | 13.6 kg |   99 k |     0.24 |  0.001 | 4.247 M |
-| 1M      | LEA79  | 29463-7 | 75.3 kg |  500 k |     0.23 |  0.003 | 4.306 M |
-| 1M      | LEA79  | 29463-7 |  185 kg |  998 k |     0.28 |  0.017 | 3.559 M |
-| 1M      | A5N46  | 29463-7 | 13.6 kg |   99 k |     0.27 |  0.010 | 3.709 M |
-| 1M      | A5N46  | 29463-7 | 75.3 kg |  500 k |     0.30 |  0.003 | 3.302 M |
-| 1M      | A5N46  | 29463-7 |  185 kg |  998 k |     0.39 |  0.011 | 2.565 M |
+| 1M      | LEA79  | 29463-7 | 13.6 kg |   99 k |     0.35 |  0.003 | 2.870 M |
+| 1M      | LEA79  | 29463-7 | 75.3 kg |  500 k |     0.28 |  0.026 | 3.632 M |
+| 1M      | LEA79  | 29463-7 |  185 kg |  998 k |     0.26 |  0.022 | 3.826 M |
+| 1M      | A5N46  | 29463-7 | 13.6 kg |   99 k |     0.22 |  0.005 | 4.596 M |
+| 1M      | A5N46  | 29463-7 | 75.3 kg |  500 k |     0.31 |  0.024 | 3.222 M |
+| 1M      | A5N46  | 29463-7 |  185 kg |  998 k |     0.39 |  0.022 | 2.573 M |
 
 ### CQL Query
 
@@ -290,10 +376,10 @@ The third chart shows the results for the 1M dataset. As with the Code Value Sea
 | 1M      | LEA47  |  954 k |     0.83 |  0.009 | 1.204 M |
 | 1M      | LEA58  |    4 k |     0.41 |  0.006 | 2.420 M |
 | 1M      | LEA58  |  954 k |     0.53 |  0.015 | 1.897 M |
-| 1M      | LEA79  |    4 k |     0.23 |  0.003 | 4.367 M |
-| 1M      | LEA79  |  954 k |     0.28 |  0.011 | 3.535 M |
-| 1M      | A5N46  |    4 k |     0.23 |  0.003 | 4.291 M |
-| 1M      | A5N46  |  954 k |     0.40 |  0.000 | 2.472 M |
+| 1M      | LEA79  |    4 k |     0.30 |  0.001 | 3.283 M |
+| 1M      | LEA79  |  954 k |     0.29 |  0.006 | 3.395 M |
+| 1M      | A5N46  |    4 k |     0.25 |  0.007 | 4.005 M |
+| 1M      | A5N46  |  954 k |     0.34 |  0.002 | 2.957 M |
 
 ### CQL Query Frequent
 
@@ -367,10 +453,10 @@ In this section, CQL queries for selecting patients which have conditions with o
 |---------|--------|-------:|---------:|-------:|--------:|
 | 1M      | LEA47  |    4 k |     0.45 |  0.005 | 2.227 M |
 | 1M      | LEA47  |  954 k |     2.53 |  0.007 | 394.9 k |
-| 1M      | LEA79  |    4 k |     0.25 |  0.001 | 4.052 M |
-| 1M      | LEA79  |  954 k |     0.41 |  0.004 | 2.416 M |
-| 1M      | A5N46  |    4 k |     0.22 |  0.009 | 4.565 M |
-| 1M      | A5N46  |  954 k |     1.40 |  0.002 | 714.6 k |
+| 1M      | LEA79  |    4 k |     0.29 |  0.001 | 3.476 M |
+| 1M      | LEA79  |  954 k |     0.38 |  0.046 | 2.644 M |
+| 1M      | A5N46  |    4 k |     0.24 |  0.007 | 4.178 M |
+| 1M      | A5N46  |  954 k |     0.82 |  0.020 | 1.223 M |
 
 ### CQL Query Frequent
 
@@ -434,8 +520,8 @@ cql/search.sh condition-ten-rare-vs
 | 1M      | LEA36  |  995 k |     5.96 |  0.015 | 167.7 k |
 | 1M      | LEA47  |  995 k |     0.89 |  0.011 | 1.120 M |
 | 1M      | LEA58  |  995 k |     0.60 |  0.018 | 1.674 M |
-| 1M      | LEA79  |  995 k |     0.29 |  0.016 | 3.411 M |
-| 1M      | A5N46  |  995 k |     0.46 |  0.002 | 2.188 M |
+| 1M      | LEA79  |  995 k |     0.34 |  0.041 | 2.960 M |
+| 1M      | A5N46  |  995 k |     0.39 |  0.027 | 2.562 M |
 
 ### CQL Query
 
@@ -450,11 +536,13 @@ cql/search.sh condition-all
 | Dataset | System | # Hits | Time (s) | StdDev |  Pat./s |
 |---------|--------|-------:|---------:|-------:|--------:|
 | 1M      | LEA47  |  995 k |    37.31 |  0.387 |  26.8 k |
+| 1M      | LEA79  |  995 k |     0.58 |  0.050 | 1.726 M |
+| 1M      | A5N46  |  995 k |     2.08 |  0.004 | 481.5 k |
 
 ### CQL Query
 
 ```sh
-cql/search.sh condition-all
+cql/search.sh condition-all-vs
 ```
 
 ## Inpatient Stress Search
@@ -481,8 +569,8 @@ cql/search.sh condition-all
 | 1M      | LEA36  |   16 k |     3.90 |  0.041 | 256.7 k |
 | 1M      | LEA47  |   16 k |     1.24 |  0.008 | 805.0 k |
 | 1M      | LEA58  |   16 k |     0.68 |  0.018 | 1.478 M |
-| 1M      | LEA79  |   16 k |     0.29 |  0.001 | 3.508 M |
-| 1M      | A5N46  |   16 k |     0.62 |  0.006 | 1.613 M |
+| 1M      | LEA79  |   16 k |     0.28 |  0.026 | 3.564 M |
+| 1M      | A5N46  |   16 k |     0.32 |  0.033 | 3.101 M |
 
 ### CQL Query
 
@@ -495,15 +583,15 @@ cql/search.sh inpatient-stress
 <BarChart src="cql/medication-search-1M.txt"
   title="Medication Search - Dataset 1M"
   x-label="System" :x-col="3"
-  y-label="Patients/s" :y-col="7" :y-max="2800"
+  y-label="Patients/s" :y-col="7" :y-max="2200"
   :series="['1 % hits', '7 % hits']" />
 
 | Dataset | System | # Hits | Time (s) | StdDev |  Pat./s |
 |---------|--------|-------:|---------:|-------:|--------:|
-| 1M      | LEA79  |   10 k |     0.38 |  0.033 | 2.612 M |
-| 1M      | LEA79  |   66 k |     0.46 |  0.038 | 2.191 M |
-| 1M      | A5N46  |   10 k |     0.90 |  0.024 | 1.108 M |
-| 1M      | A5N46  |   66 k |     0.99 |  0.020 | 1.014 M |
+| 1M      | LEA79  |   10 k |     0.53 |  0.081 | 1.890 M |
+| 1M      | LEA79  |   66 k |     0.61 |  0.030 | 1.634 M |
+| 1M      | A5N46  |   10 k |     0.71 |  0.016 | 1.401 M |
+| 1M      | A5N46  |   66 k |     0.81 |  0.031 | 1.239 M |
 
 ### CQL Queries
 
@@ -522,8 +610,8 @@ cql/search.sh medication-7
 
 | Dataset | System | # Hits | Time (s) | StdDev |  Pat./s |
 |---------|--------|-------:|---------:|-------:|--------:|
-| 1M      | LEA79  |  149 k |     2.16 |  0.008 | 462.8 k |
-| 1M      | A5N46  |  149 k |     7.76 |  0.069 | 128.8 k |
+| 1M      | LEA79  |  149 k |     3.34 |  0.026 | 299.7 k |
+| 1M      | A5N46  |  149 k |     5.92 |  0.073 | 169.0 k |
 
 ## Medication Ten – List
 
@@ -532,13 +620,13 @@ In this section, the same ten medications as in section Medication Ten are selec
 <BarChart src="cql/medication-ten-list-search-1M.txt"
   title="Medication Ten – List Search - Dataset 1M"
   x-label="System" :x-col="3"
-  y-label="Patients/s" :y-col="7" :y-max="2800"
+  y-label="Patients/s" :y-col="7" :y-max="500"
   :series="['15 % hits']" />
 
 | Dataset | System | # Hits | Time (s) | StdDev |  Pat./s |
 |---------|--------|-------:|---------:|-------:|--------:|
-| 1M      | LEA79  |  149 k |     0.38 |  0.022 | 2.641 M |
-| 1M      | A5N46  |  149 k |     0.94 |  0.001 | 1.060 M |
+| 1M      | LEA79  |  149 k |     3.20 |  0.311 | 312.9 k |
+| 1M      | A5N46  |  149 k |     2.49 |  0.037 | 401.9 k |
 
 ### CQL Query
 
@@ -558,7 +646,7 @@ In this section, a CQL query combining multiple criteria with time dependencies 
 
 Because every criterion relates to the same diagnosis, all conditions, observations and encounters involved have to be loaded and compared to its onset for every patient that has such a diagnosis.
 
-The measurement was done with the [CQL expression cache](../deployment/environment-variables.md#cql-expr-cache-size) disabled. With the cache enabled, the duration drops to 0.21 seconds on A5N46, as soon as the Bloom filter of the `exists` expression is built, because only the patients in the Bloom filter have to be evaluated.
+The measurement was done with the [CQL expression cache](../deployment/environment-variables.md#cql-expr-cache-size) disabled. With the cache enabled, the duration drops to 0.25 seconds on A5N46, as soon as the Bloom filter of the `exists` expression is built, because only the patients in the Bloom filter have to be evaluated.
 
 <BarChart src="cql/cardiometabolic-risk-1M.txt"
   title="Cardiometabolic Risk - Dataset 1M"
@@ -571,8 +659,8 @@ The measurement was done with the [CQL expression cache](../deployment/environme
 | Dataset | System | # Hits | Time (s) | StdDev |  Pat./s |
 |---------|--------|-------:|---------:|-------:|--------:|
 | 1M      | LEA47  |    1 k |   196.60 | 54.510 |   5.1 k |
-| 1M      | LEA79  |    1 k |     0.84 |  0.019 | 1.194 M |
-| 1M      | A5N46  |    1 k |    47.63 |  0.798 |  21.0 k |
+| 1M      | LEA79  |    1 k |     0.94 |  0.026 | 1.061 M |
+| 1M      | A5N46  |    1 k |    45.68 |  0.092 |  21.9 k |
 
 ### CQL Query
 

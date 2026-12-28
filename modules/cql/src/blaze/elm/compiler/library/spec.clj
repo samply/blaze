@@ -1,5 +1,6 @@
 (ns blaze.elm.compiler.library.spec
   (:require
+   [blaze.db.spec]
    [blaze.elm.compiler :as-alias c]
    [blaze.elm.compiler.expression-def :as-alias expression-def]
    [blaze.elm.compiler.function-def :as-alias function-def]
@@ -18,8 +19,15 @@
 (s/def ::expression-def/context
   ::c/eval-context)
 
+(s/def ::expression-def/type-query
+  :blaze.db/query)
+
+(s/def ::expression-def/leftover
+  ::c/expression)
+
 (s/def ::c/expression-def
-  (s/keys :req-un [::expression-def/name ::expression-def/context ::c/expression]))
+  (s/keys :req-un [::expression-def/name ::expression-def/context ::c/expression]
+          :opt-un [::expression-def/type-query ::expression-def/leftover]))
 
 (s/def ::c/expression-defs
   (s/map-of :elm/name ::c/expression-def))

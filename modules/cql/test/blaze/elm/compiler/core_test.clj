@@ -150,6 +150,15 @@
     (is (= 1 (core/display-form 1)))
     (is (= 'nil (core/display-form nil)))))
 
+(deftest attached-display-form-test
+  (testing "returns the attached display form"
+    (is (= [["code:in" "url-1"]]
+           (core/attached-display-form
+            (core/with-display-form [["code" "system|code"]] [["code:in" "url-1"]])))))
+
+  (testing "returns nil without an attached display form"
+    (is (nil? (core/attached-display-form [["code" "system|code"]])))))
+
 (deftest to-chrono-unit-test
   (are [precision chrono-unit] (= chrono-unit (core/to-chrono-unit precision))
     "year" ChronoUnit/YEARS

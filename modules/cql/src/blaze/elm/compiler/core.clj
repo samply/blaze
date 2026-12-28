@@ -139,6 +139,12 @@
   [form display-form]
   (vary-meta form assoc ::display-form display-form))
 
+(defn attached-display-form
+  "Returns the display form `with-display-form` attached to `form` or nil if
+  there is none."
+  [form]
+  (::display-form (meta form)))
+
 (defn- display-form* [form]
   (cond
     (contains? (meta form) ::display-form)

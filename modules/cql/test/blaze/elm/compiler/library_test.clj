@@ -1,6 +1,6 @@
 (ns blaze.elm.compiler.library-test
   (:require
-   [blaze.anomaly :refer [when-ok]]
+   [blaze.anomaly :as ba :refer [when-ok]]
    [blaze.async.comp :as ac]
    [blaze.cql.translator :as t]
    [blaze.db.api :as d]
@@ -430,6 +430,20 @@
             (given (library/resolve-all-refs expression-defs)
               ["B" :expression] := 1))))))
 
+  (testing "references to expressions that are false or null"
+    (doseq [[cql form] [["false" false] ["null as Boolean" nil]]]
+      (let [library (t/translate (format "library Test
+          using FHIR version '4.0.0'
+
+          context Patient
+
+          define A: %s
+
+          define B: A" cql))]
+        (with-system [system api-stub/mem-node-config]
+          (given (:expression-defs (compile-library system library))
+            ["B" expr-form] := form)))))
+
   (testing "Unfiltered expression referencing a Patient expression"
     (let [library (t/translate "library Test
         using FHIR version '4.0.0'
@@ -457,6 +471,31 @@
                                                :expression-defs expression-defs}
                                               expression-defs)
                 ["B" :expression] := ["0" "1"])))))))
+
+  (testing "Unfiltered expression referencing a Patient expression that needs the content of the Patients"
+    (let [library (t/translate "library Test
+        using FHIR version '4.0.0'
+        include FHIRHelpers version '4.0.0'
+
+        context Patient
+
+        define A: Patient.gender = 'female'
+
+        context Unfiltered
+
+        define B: A")]
+      (with-system-data [{:blaze.db/keys [node] :as system} api-stub/mem-node-config]
+        [[[:put {:fhir/type :fhir/Patient :id "0" :gender #fhir/code "female"}]
+          [:put {:fhir/type :fhir/Patient :id "1" :gender #fhir/code "male"}]
+          [:put {:fhir/type :fhir/Patient :id "2"}]]]
+
+        (let [{:keys [expression-defs]} (compile-library system library)]
+          (with-db [db node]
+            (given (library/eval-unfiltered {:db db
+                                             :now (bt/offset-date-time)
+                                             :expression-defs expression-defs}
+                                            expression-defs)
+              ["B" :expression] := [true false nil]))))))
 
   (testing "expressions from Unfiltered context are not resolved"
     (let [library (t/translate "library Test
@@ -1746,3 +1785,180 @@
               (is (= num-filters (count bloom-filters)))
               (is (true? (expr/eval context expr patient)))
               (is (true? (expr/eval context cached-expr patient))))))))))
+
+(def ^:private library-patient-criteria
+  "library Retrieve
+  using FHIR version '4.0.0'
+  include FHIRHelpers version '4.0.0'
+
+  valueset vs: 'http://fhir.org/VCL?v1=(http://system-115910)*'
+
+  parameter Gender String default 'other'
+
+  context Unfiltered
+
+  define HasOrganization:
+    exists [Organization]
+
+  context Patient
+
+  define Criterion:
+    Patient.gender = 'female' or
+    Patient.gender = 'male'
+
+  define Reference:
+    Criterion
+
+  define Parameter:
+    Patient.gender = Gender
+
+  define Leftover:
+    Criterion and
+    HasOrganization and
+    exists [Observation: vs]
+
+  define NoGender:
+    exists [Observation]")
+
+(def ^:private type-query-clauses
+  (comp d/query-clauses :type-query))
+
+(def ^:private leftover-form
+  (comp c/form :leftover))
+
+(deftest optimize-patient-criteria-test
+  (with-system-data [{:blaze.db/keys [node] :as system} api-stub/mem-node-config]
+    [[[:put {:fhir/type :fhir/CodeSystem :id "0"
+             :url #fhir/uri "http://system-115910"
+             :content #fhir/code "complete"
+             :concept
+             [{:fhir/type :fhir.CodeSystem/concept
+               :code #fhir/code "code-115927"}]}]]
+     [[:put {:fhir/type :fhir/Observation :id "0"
+             :code
+             #fhir/CodeableConcept
+              {:coding
+               [#fhir/Coding
+                 {:system #fhir/uri "http://system-115910"
+                  :code #fhir/code "code-115927"}]}}]]]
+
+    (let [context (compile-context system)
+          optimize (partial library/optimize-patient-criteria context)
+          {:keys [expression-defs]} (compile-library system (t/translate library-patient-criteria))]
+
+      (testing "a criterion consisting of gender comparisons is covered by a type query"
+        (given (optimize expression-defs #{"Criterion"})
+          ["Criterion" :name] := "Criterion"
+          ["Criterion" :context] := "Patient"
+          ["Criterion" type-query-clauses] := [["gender" "female" "male"]]
+          ["Criterion" leftover-form] := true))
+
+      (testing "references to other definitions are already resolved"
+        (given (optimize expression-defs #{"Reference"})
+          ["Reference" type-query-clauses] := [["gender" "female" "male"]]
+          ["Reference" leftover-form] := true))
+
+      (testing "the value of a parameter is used"
+        (testing "the default"
+          (given (optimize expression-defs #{"Parameter"})
+            ["Parameter" type-query-clauses] := [["gender" "other"]]
+            ["Parameter" leftover-form] := true))
+
+        (testing "the supplied value"
+          (given (optimize (:expression-defs (compile-library system (t/translate library-patient-criteria)
+                                                              {"Gender" "unknown"}))
+                           #{"Parameter"})
+            ["Parameter" type-query-clauses] := [["gender" "unknown"]]
+            ["Parameter" leftover-form] := true)))
+
+      (testing "with other conditions"
+        (let [optimized-defs (optimize expression-defs #{"Leftover"})]
+          (given optimized-defs
+            ["Leftover" type-query-clauses] := [["gender" "female" "male"]]
+            ["Leftover" leftover-form] :=
+            '(and
+              (expr-ref "HasOrganization")
+              (exists
+               (retrieve-related "Patient" (context-resource) "Observation"
+                                 [["code" "http://system-115910|code-115927"]]))))
+
+          (testing "the leftover shows the value set"
+            (given optimized-defs
+              ["Leftover" :leftover c/display-form] :=
+              '(and
+                (expr-ref "HasOrganization")
+                (exists
+                 (retrieve-related "Patient" (context-resource) "Observation"
+                                   [["code:in" "http://fhir.org/VCL?v1=(http://system-115910)*"]])))))
+
+          (testing "the references of both the expression and the leftover can be resolved"
+            (with-db [db node]
+              (let [resolved-defs (-> (library/eval-unfiltered {:db db
+                                                                :now (bt/offset-date-time)
+                                                                :expression-defs expression-defs}
+                                                               expression-defs)
+                                      (optimize #{"Leftover"})
+                                      (library/resolve-all-refs))]
+                (given resolved-defs
+                  ["Leftover" type-query-clauses] := [["gender" "female" "male"]]
+                  ["Leftover" expr-form] :=
+                  '(and
+                    (and
+                     (or
+                      (equal (call "ToString" (:gender (singleton-from (retrieve-resource)))) "female")
+                      (equal (call "ToString" (:gender (singleton-from (retrieve-resource)))) "male"))
+                     false)
+                    (exists
+                     (retrieve-related "Patient" (context-resource) "Observation"
+                                       [["code" "http://system-115910|code-115927"]])))
+                  ["Leftover" leftover-form] :=
+                  '(and
+                    false
+                    (exists
+                     (retrieve-related "Patient" (context-resource) "Observation"
+                                       [["code" "http://system-115910|code-115927"]]))))
+
+                (testing "and both can be optimized"
+                  (given (library/optimize db resolved-defs)
+                    ["Leftover" type-query-clauses] := [["gender" "female" "male"]]
+                    ["Leftover" expr-form] := false
+                    ["Leftover" leftover-form] := false)))))))
+
+      (testing "the expression stays as it is"
+        (is (= (get-in expression-defs ["Criterion" :expression])
+               (get-in (optimize expression-defs #{"Criterion"}) ["Criterion" :expression]))))
+
+      (testing "a definition without gender comparison stays as it is"
+        (is (= expression-defs (optimize expression-defs #{"NoGender"}))))
+
+      (testing "a definition in the Unfiltered context stays as it is"
+        (is (= expression-defs (optimize expression-defs #{"HasOrganization"}))))
+
+      (testing "only definitions with the given names are changed"
+        (is (= (dissoc expression-defs "Reference")
+               (dissoc (optimize expression-defs #{"Reference"}) "Reference")))
+        (is (= expression-defs (optimize expression-defs #{}))))
+
+      (testing "names without definition are ignored"
+        (is (= expression-defs (optimize expression-defs #{"Unknown"}))))
+
+      (testing "an anomaly of the query compilation is returned"
+        (with-redefs [d/compile-type-query (fn [_ _ _] (ba/fault "msg-101652"))]
+          (given (optimize expression-defs #{"Criterion"})
+            ::anom/category := ::anom/fault
+            ::anom/message := "msg-101652")))))
+
+  (testing "definitions in other contexts stay as they are"
+    (with-system [system api-stub/mem-node-config]
+      (let [{:keys [expression-defs]}
+            (compile-library system (t/translate "library Retrieve
+              using FHIR version '4.0.0'
+              include FHIRHelpers version '4.0.0'
+
+              context Practitioner
+
+              define InInitialPopulation:
+                Practitioner.gender = 'female'"))]
+        (is (= expression-defs
+               (library/optimize-patient-criteria
+                (compile-context system) expression-defs #{"InInitialPopulation"})))))))

@@ -8,6 +8,8 @@
    [blaze.handler.util :as handler-util]
    [prometheus.alpha :as prom]))
 
+(set! *warn-on-reflection* true)
+
 (defn wrap-error [handler]
   (fn [request]
     (-> (handler request)
@@ -27,3 +29,9 @@
   $evaluate-measure."
   [op]
   (long (peek (:histogram/buckets (prom/get measure/duration-seconds op)))))
+
+(defn unexpected-call
+  "Returns a function that throws an exception on every call, stating that the
+  function with `name` was called."
+  [name]
+  (fn [& _] (throw (Exception. (str "unexpected call of " name)))))

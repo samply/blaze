@@ -65,6 +65,10 @@
   :args (s/cat :form ::core/form :display-form ::c/form)
   :ret ::core/form)
 
+(s/fdef core/attached-display-form
+  :args (s/cat :form ::c/form)
+  :ret (s/nilable ::c/form))
+
 (s/fdef core/display-form
   :args (s/cat :expression core/expr?)
   :ret ::c/form)

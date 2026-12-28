@@ -19,6 +19,11 @@
                :parameters ::c/parameters)
   :ret (s/or :library ::c/library :anomaly ::anom/anomaly))
 
+(s/fdef library/optimize-patient-criteria
+  :args (s/cat :context ::c/context :expression-defs ::c/expression-defs
+               :names (s/coll-of :elm/name :kind set?))
+  :ret (s/or :expression-defs ::c/expression-defs :anomaly ::anom/anomaly))
+
 (s/fdef library/resolve-all-refs
   :args (s/cat :expression-defs ::c/expression-defs)
   :ret (s/or :expression-defs ::c/expression-defs :anomaly ::anom/anomaly))

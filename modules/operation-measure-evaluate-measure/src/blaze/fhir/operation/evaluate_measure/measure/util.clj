@@ -91,3 +91,10 @@
   {:arglists '([measure])}
   [{:keys [group]}]
   (into #{} (mapcat expression-names-of-group) group))
+
+(defn population-expression-names
+  "Returns a set of the names of all CQL expressions that are criteria of
+  populations of `measure`."
+  {:arglists '([measure])}
+  [{:keys [group]}]
+  (into #{} (comp (mapcat :population) (keep expression-name-of-population)) group))

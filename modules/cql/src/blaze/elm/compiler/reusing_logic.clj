@@ -15,6 +15,7 @@
    [blaze.elm.interval :as interval]
    [blaze.elm.protocols :as p]
    [blaze.elm.quantity :as quantity]
+   [blaze.elm.resource :as cr]
    [blaze.fhir.spec :as fhir-spec])
   (:import
    [blaze.fhir.spec.type Period Quantity]))
@@ -32,7 +33,9 @@
 (defn- expr-ref [name]
   (reify-expr core/Expression
     (-resolve-refs [expr expression-defs]
-      (or (:expression (get expression-defs name)) expr))
+      (if-let [{:keys [expression]} (get expression-defs name)]
+        expression
+        expr))
     (-eval [_ {:keys [expression-defs] :as context} resource _]
       (if-let [{:keys [expression]} (get expression-defs name)]
         (core/-eval expression context resource nil)
@@ -52,8 +55,10 @@
   (reify-expr core/Expression
     (-eval [_ {:keys [db expression-defs] :as context} _ _]
       (if-some [{:keys [expression]} (get expression-defs name)]
-        (mapv
-         #(core/-eval expression context % nil)
+        (into
+         []
+         (comp (cr/resource-mapper db)
+               (map #(core/-eval expression context % nil)))
          (d/type-list db def-eval-context))
         (throw-anom (expression-def-not-found-anom name))))
     (-form [_]

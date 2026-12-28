@@ -93,6 +93,19 @@
    #(evaluate-expression*** context expression-def mapper subject-handles)
    executor))
 
+(defn- subject-handles
+  "Returns a reducible collection of the handles of all subjects of
+  `subject-type` on which the expression of `expression-def` has to be
+  evaluated.
+
+  Those are the subjects found by the type query of `expression-def`, if it has
+  one, or all subjects otherwise."
+  {:arglists '([db expression-def subject-type])}
+  [db {:keys [type-query]} subject-type]
+  (if type-query
+    (d/execute-query db type-query)
+    (d/type-list db subject-type)))
+
 (defn- evaluate-expression-futures
   [{:keys [db] :as context} expression-def subject-type]
   (into
@@ -103,13 +116,42 @@
                   (if (= "Patient" subject-type)
                     cr/patient-mapper
                     cr/resource-mapper))))
-   (d/type-list db subject-type)))
+   (subject-handles db expression-def subject-type)))
 
-(defn- evaluate-expression* [context expression-def subject-type]
-  (log/trace "Evaluate expression" (c/display-form (:expression expression-def)))
+(defn- evaluate-expression-on-subjects [context expression-def subject-type]
   (let [futures (evaluate-expression-futures context expression-def subject-type)]
     (do-sync [_ (ac/all-of futures)]
       (transduce (map ac/join) (completing (:combine-op context)) futures))))
+
+(defn- count-suffices?
+  "Returns true if the number of subjects found by the type query of
+  `expression-def` is the result of the evaluation."
+  {:arglists '([context expression-def])}
+  [{:keys [count-only?]} {:keys [type-query expression]}]
+  (and count-only? (some? type-query) (true? expression)))
+
+(defn- count-subjects
+  "Returns a CompletableFuture that will complete with the number of subjects
+  found by the type query of `expression-def` or will complete exceptionally
+  with an anomaly in case of errors or if the evaluation is interrupted before
+  counting starts."
+  {:arglists '([context expression-def])}
+  [{:keys [db interrupted?]} {:keys [type-query]}]
+  (if-ok [_ (interrupted?)]
+    (d/count-query db type-query)
+    ac/completed-future))
+
+(defn- trace-evaluation [{:keys [type-query expression]}]
+  (if type-query
+    (log/trace "Evaluate expression" (c/display-form expression)
+               "on the subjects found by" (d/query-clauses type-query))
+    (log/trace "Evaluate expression" (c/display-form expression))))
+
+(defn- evaluate-expression* [context expression-def subject-type]
+  (trace-evaluation expression-def)
+  (if (count-suffices? context expression-def)
+    (count-subjects context expression-def)
+    (evaluate-expression-on-subjects context expression-def subject-type)))
 
 (defn- check-context
   "Returns an anomaly if `subject-type` differs from :context of
@@ -166,6 +208,13 @@
 (defn- expression-def [{:keys [expression-defs]} name]
   (or (get expression-defs name) (missing-expression-anom name)))
 
+(defn- use-leftover
+  "Replaces the expression of `expression-def` by its leftover if it has a type
+  query, so that it is evaluated on the subjects found by the query."
+  {:arglists '([expression-def])}
+  [{:keys [type-query leftover] :as expression-def}]
+  (cond-> expression-def type-query (assoc :expression leftover)))
+
 (defn evaluate-expression
   "Evaluates the expression with `name` on each subject of `subject-type`
   available in :db of `context`.
@@ -185,6 +234,13 @@
    * :combine-op       - a combine function that gets two already reduced
                          results and returns a new one
    * :population-basis - an optional population basis of a type like `Encounter`
+   * :count-only?      - an optional flag stating that :reduce-op and
+                         :combine-op only count the subjects, so that the
+                         subjects don't have to be visited if the database can
+                         count them
+
+  If the expression definition has a :type-query, its :leftover is evaluated
+  instead of its :expression and only on the subjects found by the query.
 
   The context of the expression has to match `subject-type`. The result type of
   the expression has to match the `population-basis`.
@@ -195,7 +251,7 @@
   (if-ok [expression-def (expression-def context name)
           _ (check-context subject-type expression-def)
           _ (check-result-type population-basis expression-def)]
-    (evaluate-expression* context expression-def subject-type)
+    (evaluate-expression* context (use-leftover expression-def) subject-type)
     ac/completed-future))
 
 (defn evaluate-individual-expression

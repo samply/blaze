@@ -439,7 +439,12 @@
                                             "Observation"
                                             [["code:in"
                                               "http://fhir.org/VCL?v1=(http://system-115910)*"]])
-                         (core/display-form (c/compile context (ctu/parse context elm)))))))))))
+                         (core/display-form (c/compile context (ctu/parse context elm)))))
+
+                  (testing "is kept when compiling the form again"
+                    (let [expr (c/compile context (ctu/parse context elm))]
+                      (is (= (core/display-form expr)
+                             (core/display-form (c/compile context (c/form expr)))))))))))))
 
       (testing "unknown code property"
         (with-system [{:blaze.db/keys [node] terminology-service ::ts/local :blaze/keys [value-set-expander]} api-stub/mem-node-config]
@@ -727,7 +732,12 @@
                          "Observation"
                          [["code:in"
                            "http://fhir.org/VCL?v1=(http://system-115910)*"]])
-                       (core/display-form (c/compile context (ctu/parse context elm)))))))))))
+                       (core/display-form (c/compile context (ctu/parse context elm)))))
+
+                (testing "is kept when compiling the form again"
+                  (let [expr (c/compile context (ctu/parse context elm))]
+                    (is (= (core/display-form expr)
+                           (core/display-form (c/compile context (c/form expr)))))))))))))
 
     (testing "unknown code property"
       (with-system [{:blaze.db/keys [node] terminology-service ::ts/local :blaze/keys [value-set-expander]} api-stub/mem-node-config]
@@ -933,7 +943,12 @@
               (testing "display form"
                 (is (= '(retrieve-related "Patient" (singleton-from (retrieve-resource)) "Observation"
                                           [["code:in" "http://fhir.org/VCL?v1=(http://system-133620)*"]])
-                       (core/display-form expr)))))))))
+                       (core/display-form expr)))
+
+                (testing "is kept when compiling the form again"
+                  (let [context (assoc context :eval-context "Patient")]
+                    (is (= (core/display-form expr)
+                           (core/display-form (c/compile context (c/form expr)))))))))))))
 
     (testing "unknown code property"
       (with-system [{:blaze.db/keys [node] terminology-service ::ts/local :blaze/keys [value-set-expander]} api-stub/mem-node-config]
