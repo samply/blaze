@@ -8,6 +8,7 @@
 /httpRequests/
 /dictionaries/
 # Cursive-generated, derived from deps.edn — regenerated on sync
+/buildSystemProperties.xml
 /libraries/
 /modules.xml
 # Machine-specific SDK names
