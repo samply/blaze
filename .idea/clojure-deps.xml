@@ -134,6 +134,10 @@
           <option name="type" value="TEST_SOURCE" />
         </FolderState>
         <FolderState>
+          <option name="dirUrl" value="file://$PROJECT_DIR$/modules/fhir-structure/fuzz/clj" />
+          <option name="type" value="TEST_SOURCE" />
+        </FolderState>
+        <FolderState>
           <option name="dirUrl" value="file://$PROJECT_DIR$/modules/fhir-structure/resources" />
           <option name="type" value="RESOURCE" />
         </FolderState>
