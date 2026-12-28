@@ -1794,7 +1794,17 @@ The table comes from a search for uses of database internals, not from a review 
 * The v2 image is tagged as experimental and never gets a tag a v1 deployment follows, like `latest` or a 1.x version.
 * Until 2.0 is released, the v2 schema can change without a migration between experimental versions.
 
-How the build and the configuration select the version is open, see [Q25](#q25-build-alias-or-runtime-toggle).
+#### Build
+
+An alias in the root `deps.edn` selects the version when Blaze is built. Without it, the build is v1. With it, the v2 modules take the place of their v1 counterparts on the classpath.
+
+* v1 and v2 of a database module are never on the same classpath. So the v1 image contains no v2 storage code, apart from the state sync server handler.
+* The alias names the v2 module under the library name of the v1 module, with `:override-deps` or `:extra-deps`. Both also replace the module for the modules depending on it. `:replace-deps` doesn't fit, because it drops all other dependencies of the project.
+* An alias can replace a dependency, but not remove it. `db-resource-store-cassandra` is a direct dependency of the root project and has no v2 counterpart, so it needs a place only the v1 build uses.
+* Aliases of a dependency aren't used. So each shared module needs the alias in its own `deps.edn` to run its tests against v2.
+* `build.clj` creates its basis without aliases and lists the namespaces to compile, including those of the resource stores. Both have to depend on the version.
+
+How the system configuration is split between the versions is open, see [Q25](#q25-system-configuration-of-v2).
 
 #### Integration Tests
 
@@ -1851,6 +1861,7 @@ v2 replaces v1 when all applicable integration tests are on the list, the [verif
 * **Multi-compartment types on every node.** Placing `Communication`, `AuditEvent` and similar types on exactly the involved compartments would save storage, but needs a set of shards per version.
 * **State sync over the network** instead of replaying the v1 transaction log or copying files. One protocol covers migration, joining and shard moves.
 * **Two database versions on `main` instead of a long-lived branch.** A branch would drift away from `main` for as long as the work takes and would end in one merge too large to review. On `main`, every part is reviewed on its own and the integration tests show how far v2 is.
+* **An alias in `deps.edn` instead of a toggle at runtime.** With a toggle, one image could run both versions. But both would be on one classpath, so the v2 modules would need other namespaces and Integrant keys, the shared modules an indirection between the two, and every v1 deployment would carry the unfinished v2 code. In return for the alias, one REPL or test run sees only one version. See [Build](#build).
 
 ## Prior Art
 
@@ -2004,14 +2015,21 @@ These parts have to be brought in line with the current state of Blaze:
 * **Bloom filter keys.** The keys are derived from the forms of [Compiling CQL Expressions from Forms](2026-12-16-cql-forms-design.md).
 * **Page store.** The page store has a Cassandra backend as well. Removing Cassandra completely needs a decision for it, too.
 
-### Q25. Build Alias or Runtime Toggle
+### Q25. System Configuration of v2
 
-It's open how a build becomes v1 or v2:
+The [alias](#build) puts either the v1 or the v2 modules on the classpath, but the system configuration has to match them. Today there is a single `blaze.edn`, in the resources of the root project. No module brings a configuration of its own, and the system reads only that one file. The database components and their storage variants make up a large part of it, and v2 needs others.
 
-* **An alias in `deps.edn` with a system configuration of its own (proposed).** The alias replaces the v1 database modules by their v2 counterparts on the classpath, and v2 gets its own Integrant configuration next to `blaze.edn`. The v1 image then can't contain v2 storage code, so there is no risk for v1 deployments. The v2 modules can keep the namespaces of v1, like `blaze.db.api`, so the shared modules need no indirection. In return, one REPL or test run sees only one version, and the shared modules have to be tested once per alias.
-* **A toggle at runtime.** One image could run both versions, and a single build would be enough. But both versions would be on one classpath, so the v2 modules would need other namespaces and Integrant keys, and the shared modules an indirection between the two. Every v1 deployment would also carry the unfinished v2 code, and two images would only differ in a default setting.
+The proposal is:
 
-For the alias, it has to be checked that `:override-deps` replaces the database modules for all modules depending on them, and how much of `blaze.edn` the two configurations can share instead of repeating it. This question doesn't block accepting the design, but has to be answered before the first v2 module is merged.
+* **Components the shared modules refer to keep their keys.** These are `:blaze.db.main/node`, `:blaze.db.admin/node` and `:blaze.db/search-param-registry`. So the configuration of the interactions, operations and jobs doesn't notice the version. Integrant derives the namespaces to load from a key, so a component that keeps its key also keeps its namespace, like `blaze.db.node`. That works only because v1 and v2 are never on one classpath.
+* **Components only v2 has get keys and namespaces of their own**, like the internal-id allocator and the `BlobStore`.
+* **The database part moves out of `blaze.edn` into the database module**, including the storage variants. v1 and v2 ship it under the same resource path, so the one on the classpath is used. The path has to differ from `blaze.edn`, because only one file per path ends up in the uberjar. The system merges the part into `blaze.edn` when it starts, which is new code.
+
+Some shared components refer to databases and caches directly and not only to the node. `:blaze.job/compact` and `:blaze/admin-api` use the index, transaction and resource databases, `:blaze/cache-collector` the transaction and resource cache. v2 has no transaction and no resource database, so these entries belong into the database part as well.
+
+The alternative is a second complete configuration file for v2. It needs no merging, but repeats everything that doesn't concern the database, and each change has to be made twice until the switch.
+
+This question doesn't block accepting the design, but has to be answered before the first v2 build runs.
 
 ### Questions from the Drafts
 
