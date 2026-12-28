@@ -24,6 +24,7 @@ env:
 jobs:
   dry-run:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     steps:
     - name: Check out Git repository

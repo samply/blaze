@@ -35,6 +35,7 @@ jobs:
   fmt:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Setup Clojure
@@ -54,6 +55,7 @@ jobs:
   lint:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Setup Clojure
@@ -79,6 +81,7 @@ jobs:
 
   ig:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -110,6 +113,7 @@ jobs:
   # pages rather than as a diff.
   ig-render:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     steps:
     - name: Check out Git repository
@@ -133,6 +137,7 @@ jobs:
 
   prep-deps:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     steps:
     - name: Setup Java
@@ -169,6 +174,7 @@ jobs:
   dashboard:
     needs: prep-deps
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Setup Java
@@ -296,6 +302,7 @@ jobs:
 
     needs: [ ig, prep-deps ]
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
     - name: Setup Java
@@ -381,6 +388,7 @@ jobs:
 
     needs: [ ig, prep-deps ]
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     steps:
     - name: Setup Java
@@ -449,6 +457,7 @@ jobs:
 
     needs: prep-deps
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Setup Java
@@ -503,6 +512,7 @@ jobs:
 
     needs: [ ig, prep-deps ]
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
     - name: Setup Java
@@ -583,6 +593,7 @@ jobs:
 
     needs: [ ig, prep-deps ]
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     steps:
     - name: Setup Java
@@ -644,6 +655,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: [ test, test-coverage-db ]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -665,6 +677,7 @@ jobs:
   build:
     needs: [ ig, prep-deps ]
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     permissions:
       contents: read
@@ -780,6 +793,7 @@ jobs:
   build-frontend:
     needs: prep-deps
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     permissions:
       contents: read
@@ -846,6 +860,7 @@ jobs:
   build-frontend-image:
     needs: build-frontend
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     permissions:
       contents: read
@@ -906,6 +921,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: [ build, build-frontend-image ]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       security-events: write
     strategy:
@@ -989,6 +1005,7 @@ jobs:
   vex-document-test:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     env:
       VEX_DOCUMENT: .vex/blaze.openvex.json
 
@@ -1025,6 +1042,7 @@ jobs:
     name: vex-subcomponents-test (${{ matrix.image.name }})
     if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     strategy:
       matrix:
         image:
@@ -1079,6 +1097,7 @@ jobs:
     name: vex-test (${{ matrix.check.image }} ${{ matrix.check.version }})
     if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       matrix:
         check:
@@ -1161,6 +1180,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: [ build, build-frontend-image ]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     strategy:
       matrix:
         image:
@@ -1207,6 +1227,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -1402,6 +1423,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: [ build, dashboard ]
     runs-on: ${{ matrix.variant == 'distributed' && 'ubicloud-standard-8-ubuntu-2404' || 'ubuntu-24.04' }}
+    timeout-minutes: 20
 
     strategy:
       matrix:
@@ -2270,6 +2292,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     steps:
     - name: Check out Git repository
@@ -2522,6 +2545,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
     - name: Check out Git repository
@@ -2629,6 +2653,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     strategy:
       matrix:
@@ -2731,6 +2756,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -2797,6 +2823,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
     - name: Check out Git repository
@@ -2882,6 +2909,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     steps:
     - name: Setup Java
@@ -2982,6 +3010,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Setup Java
@@ -3068,6 +3097,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -3122,6 +3152,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -3174,6 +3205,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     steps:
     - name: Check out Git repository
@@ -3225,6 +3257,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -3270,6 +3303,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -3318,6 +3352,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -3349,6 +3384,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -3382,6 +3418,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -3549,6 +3586,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -3616,6 +3654,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     env:
       OPENID_AUTH_LIMITS_DIR: /tmp/openid-auth-limits
 
@@ -3653,6 +3692,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -3687,6 +3727,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
     - name: Check out Git repository
@@ -3735,6 +3776,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     strategy:
       matrix:
@@ -3783,6 +3825,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: [ build, build-frontend-image ]
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
 
     steps:
     - name: Check out Git repository
@@ -3874,6 +3917,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: [ build, build-frontend-image ]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -3939,6 +3983,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -3992,6 +4037,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Check out Git repository
@@ -4178,6 +4224,7 @@ jobs:
     - custom-search-parameters-test
     - build-patient-last-change-index-test
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     if: always()
     steps:
     - name: Check if any job failed
@@ -4197,6 +4244,7 @@ jobs:
     - build-frontend-image
     - pre-push-image
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       packages: write
       id-token: write
@@ -4280,6 +4328,7 @@ jobs:
     - dashboard
     - push-image
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       attestations: write
       contents: write
