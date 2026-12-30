@@ -4,13 +4,13 @@
 
   ;; exclude parts of jepsen's tree that Blaze's tests never load
   jepsen/jepsen
-  {:mvn/version "0.3.16"
+  {:mvn/version "0.3.17"
    :exclusions
    [;; ring-core extras not needed by ring.util.response
     crypto-equality/crypto-equality
     crypto-random/crypto-random
-    ;; only used for SSH agent authentication; the tests never SSH
-    net.java.dev.jna/jna
+    ;; only used for SSH agent authentication; the tests never SSH. JNA itself
+    ;; has to stay, because clj-ssh.agent doesn't compile without it
     net.java.dev.jna/jna-platform
     org.apache.commons/commons-fileupload2-core
     ;; old duplicate of bcprov-jdk18on which comes with sshj
