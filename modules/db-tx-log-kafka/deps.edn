@@ -25,7 +25,7 @@
   ;; pinned to fix CVE-2026-93451, CVE-2026-108106 and CVE-2026-116590, can be
   ;; removed if kafka-clients depends on at least this version
   org.xerial.snappy/snappy-java
-  {:mvn/version "1.1.10.12"}}
+  {:mvn/version "1.1.10.13"}}
 
  :aliases
  {:test
