@@ -19,3 +19,15 @@
 (s/fdef checker/checker
   :args (s/cat :kinds ::checker/kinds)
   :ret ::checker/checker)
+
+(s/fdef checker/versions
+  :args (s/cat)
+  :ret ::checker/checker)
+
+(s/fdef checker/strict-serializability
+  :args (s/cat)
+  :ret ::checker/checker)
+
+(s/fdef checker/transactions-checker
+  :args (s/cat :kinds ::checker/kinds)
+  :ret ::checker/checker)

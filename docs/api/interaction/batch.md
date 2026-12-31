@@ -1,6 +1,6 @@
 # Batch
 
-The batch interaction allows submitting a set of actions to be performed as a single HTTP request. The semantics of the individual actions described in the `batch` Bundle are identical of the semantics of the corresponding individual request. The actions are performed in order but can be interleaved by other individual requests or actions from other batch interactions.
+The batch interaction allows submitting a set of actions to be performed as a single HTTP request. The semantics of the individual actions described in the `batch` Bundle are identical of the semantics of the corresponding individual request. The actions are performed in order, but the write actions can be interleaved by other individual requests or actions from other batch interactions. The reads, searches and history reads of a batch all see the same database state, as described under [Reads](#reads).
 
 ```
 POST [base]
@@ -19,6 +19,20 @@ The request body has to be a Bundle of type `batch`. The following methods are s
 | `DELETE` | [delete](delete.md) by id, [conditional delete](delete-type.md) via `DELETE [type]?[search parameters]`, [delete history](delete-history.md) and [delete history version](delete-history-version.md). |
 
 The methods `HEAD` and `PATCH` are not supported and will result in an error entry with status `422`, unknown methods in an error entry with status `400`.
+
+## Reads
+
+The [reads](read.md), [versioned reads](vread.md), [searches](search-type.md) and history reads of a batch return resources from the same database state. It's the state that is current when Blaze starts to process the batch, before its first entry.
+
+* That state contains every transaction that completed before the client sent the batch. A transaction that was still running at that time may or may not be part of it. Either way, all of these reads agree: they see all of its changes or none.
+* The resources returned don't contain changes made by the write actions of the same batch, regardless of the order of the entries. To read what was written, use a [transaction](transaction.md) bundle, whose `GET` entries see the state after its writes, or a separate request after the batch.
+
+For example, if `Patient/0` exists, a batch with the entries `PUT Patient/0` and `GET Patient/0` updates the patient, but returns its version before the update. The same entries in a transaction bundle return the updated version.
+
+These rules are specific to Blaze. The FHIR specification doesn't define which state the reads of a batch see, so don't rely on them with other servers.
+
+> [!WARNING]
+> We don't recommend sending batches that read resources they also write, like the one above. FHIR R4 only forbids dependencies between entries that change something on the server, but FHIR R6 advises against all dependencies between the entries of a batch. Use a [transaction](transaction.md) bundle or separate requests instead.
 
 ## Response
 

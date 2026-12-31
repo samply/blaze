@@ -1,12 +1,13 @@
 (ns blaze.jepsen.checker
-  "Checks that concurrent operations on one patient are linearizable.
+  "Checks that concurrent operations on one patient are linearizable and that
+  transactions over several patients are strictly serializable.
 
   Blaze orders all transactions by their logical time `t`, which is also the
   version of the patient they write. So the results of the operations contain the
   order in which they took effect. The checker verifies that this order fits
   real time and explains all results, without searching for another one.
 
-  The following operations are supported. Their results contain:
+  The following operations on one patient are supported. Their results contain:
 
    * :write - the :version written and its :value
    * :read  - either the newest :version, which is 0 if there is no patient, and
@@ -15,10 +16,17 @@
    * :reset - the :version, which is the `t` of the last change of the history
               after its old versions were deleted, or 0 if there is no patient
 
-  The values of all writes have to be different."
+  The values of all writes have to be different.
+
+  Operations on several patients have the format of `elle.rw-register`. Their
+  :value is a vector of `[:w patient value]` or `[:r patient value]` tuples. In
+  their results, :versions contains the version of each of these patients, which
+  is 0 if there is no patient. Such an operation either only writes or only
+  reads."
   (:require
    [jepsen.checker :as checker]
-   [jepsen.history :as h]))
+   [jepsen.history :as h]
+   [jepsen.tests.cycle.wr :as wr]))
 
 (def ^:private max-num-examples
   "The maximum number of errors and failed operations in a result."
@@ -34,6 +42,15 @@
   "Returns true if every invocation in `client-ops` has a successful completion."
   [client-ops]
   (= (count (filterv h/invoke? client-ops)) (count (ok-ops client-ops))))
+
+(def ^:private failed-requests-result
+  {:valid? :unknown
+   :error "Can't check the order because of failed requests."})
+
+(defn- errors-result [errors]
+  (cond-> {:valid? (empty? errors)}
+    (seq errors)
+    (assoc :error-count (count errors) :errors (examples errors))))
 
 ;; ---- States ----------------------------------------------------------------
 
@@ -180,12 +197,8 @@
   (check [_ _ history _]
     (let [client-ops (h/client-ops history)]
       (if (all-ok? client-ops)
-        (let [errors (errors client-ops)]
-          (cond-> {:valid? (empty? errors)}
-            (seq errors)
-            (assoc :error-count (count errors) :errors (examples errors))))
-        {:valid? :unknown
-         :error "Can't check the order because of failed requests."}))))
+        (errors-result (errors client-ops))
+        failed-requests-result))))
 
 (defn version-order
   "Returns a checker that is valid if the operations on one patient are
@@ -271,6 +284,117 @@
   []
   (->FailingWrites))
 
+;; ---- Transactions ----------------------------------------------------------
+
+(defn- write-txn? [{[[f]] :value}]
+  (= :w f))
+
+(defn- write-txns [ok-ops]
+  (filterv write-txn? ok-ops))
+
+(defn- different-versions-errors [write-txns]
+  (for [{:keys [versions] :as op} write-txns
+        :when (not (apply = versions))]
+    {:type :different-versions :op op}))
+
+(defn- written-versions
+  "Returns a map of `[patient value]` tuples to the version of their write."
+  [write-txns]
+  (into {}
+        (mapcat (fn [{:keys [versions value]}]
+                  (map (fn [version [_ patient value]] [[patient value] version])
+                       versions value)))
+        write-txns))
+
+(defn- no-matching-write-errors
+  "Returns an error for each patient read by `read-txns` with a value nobody wrote
+  or with another version than the one of its write.
+
+  A missing patient has no value and version 0."
+  [write-txns read-txns]
+  (let [written-versions (written-versions write-txns)]
+    (for [{:keys [versions value] :as op} read-txns
+          [version [_ patient value]] (map vector versions value)
+          :when (not= version (if (nil? value) 0 (written-versions [patient value])))]
+      {:type :no-matching-write :op op :patient patient :version version
+       :value value})))
+
+(defn- outdated-version-errors
+  "Returns an error for each write with a version that isn't greater than all
+  versions returned by operations completed before it was invoked."
+  [client-ops]
+  (->> client-ops
+       (reduce
+        (fn [{:keys [current running] :as ret} {:keys [type process versions] :as op}]
+          (if (= :invoke type)
+            (assoc-in ret [:running process] current)
+            (let [min-version (running process)]
+              (cond-> (update ret :current #(apply max % versions))
+                (and (write-txn? op) (<= (apply min versions) min-version))
+                (update :errors conj {:type :outdated-version :op op
+                                      :min-version min-version})))))
+        {:current 0 :running {} :errors []})
+       :errors))
+
+(defn- version-errors [client-ops]
+  (let [ok-ops (ok-ops client-ops)
+        write-txns (write-txns ok-ops)]
+    (-> (into [] (different-versions-errors write-txns))
+        (into (duplicate-version-errors (group-by (comp first :versions) write-txns)))
+        (into (no-matching-write-errors write-txns (remove write-txn? ok-ops)))
+        (into (outdated-version-errors client-ops)))))
+
+(defrecord Versions []
+  checker/Checker
+  (check [_ _ history _]
+    (let [client-ops (h/client-ops history)]
+      (if (all-ok? client-ops)
+        (errors-result (version-errors client-ops))
+        failed-requests-result))))
+
+(defn versions
+  "Returns a checker that is valid if the versions returned by operations on
+  several patients fit their values and real time.
+
+  It complements `strict-serializability`, which relies on the versions of the
+  writes and ignores the ones of the reads. The result is unknown if a request
+  failed."
+  []
+  (->Versions))
+
+(defn- transaction-order
+  "Returns a map of the index of the completion of each write to its `t`."
+  [client-ops]
+  (into {} (map (fn [{:keys [index] [t] :versions}] [index t]))
+        (write-txns (ok-ops client-ops))))
+
+(defn- elle-checker
+  "Returns the checker of Elle using `transaction-order`.
+
+  Disables plots, because without Graphviz they let the whole check fail."
+  [transaction-order]
+  (wr/checker
+   {:consistency-models [:strict-serializable]
+    :transaction-order transaction-order
+    :max-plot-bytes 0}))
+
+(defrecord StrictSerializability []
+  checker/Checker
+  (check [_ test history opts]
+    (let [client-ops (h/client-ops history)]
+      (if (all-ok? client-ops)
+        (checker/check (elle-checker (transaction-order client-ops)) test history opts)
+        failed-requests-result))))
+
+(defn strict-serializability
+  "Returns a checker that is valid if Elle finds no cycle in the dependencies
+  between the operations on several patients, given the order of the writes by
+  their `t`.
+
+  The result is unknown if a request failed."
+  []
+  (->StrictSerializability))
+
 ;; ---- Checker ---------------------------------------------------------------
 
 (defn checker
@@ -279,4 +403,13 @@
   [kinds]
   (checker/compose
    {:version-order (version-order)
+    :operations (operations kinds)}))
+
+(defn transactions-checker
+  "Returns a checker of operations on several patients, combining `versions`,
+  `strict-serializability` and `operations` with `kinds`."
+  [kinds]
+  (checker/compose
+   {:versions (versions)
+    :strict-serializability (strict-serializability)
     :operations (operations kinds)}))
