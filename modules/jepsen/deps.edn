@@ -41,13 +41,19 @@
    :releases {:update :never}
    :snapshots {:update :never}}}
 
+ ;; The checker of all tests loads Elle, which also loads AWT. That fails on a
+ ;; machine without a display, unless AWT runs in headless mode.
  :aliases
  {:test
   {:extra-paths ["test"]
 
    :extra-deps
    {blaze/test-util
-    {:local/root "../test-util"}}}
+    {:local/root "../test-util"
+     ;; Elle configures Logback when it's loaded, so it has to be the only provider
+     :exclusions [org.slf4j/slf4j-nop]}}
+
+   :jvm-opts ["-Djava.awt.headless=true"]}
 
   :kaocha
   {:extra-deps
@@ -57,10 +63,17 @@
    :main-opts ["-m" "kaocha.runner"]}
 
   :register
-  {:main-opts ["-m" "blaze.jepsen.register"]}
+  {:main-opts ["-m" "blaze.jepsen.register"]
+   :jvm-opts ["-Djava.awt.headless=true"]}
 
   :independent-register
-  {:main-opts ["-m" "blaze.jepsen.independent-register"]}
+  {:main-opts ["-m" "blaze.jepsen.independent-register"]
+   :jvm-opts ["-Djava.awt.headless=true"]}
 
   :resource-history
-  {:main-opts ["-m" "blaze.jepsen.resource-history"]}}}
+  {:main-opts ["-m" "blaze.jepsen.resource-history"]
+   :jvm-opts ["-Djava.awt.headless=true"]}
+
+  :multi-patient
+  {:main-opts ["-m" "blaze.jepsen.multi-patient"]
+   :jvm-opts ["-Djava.awt.headless=true"]}}}

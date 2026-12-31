@@ -3,14 +3,19 @@
    [blaze.jepsen.checker :as checker]
    [blaze.jepsen.checker-spec]
    [blaze.jepsen.simulation :as sim]
+   [blaze.jepsen.transaction-simulation :as txn-sim]
    [blaze.test-util :as tu]
    [clojure.spec.test.alpha :as st]
    [clojure.test :as test :refer [are deftest is testing]]
    [jepsen.checker :as jc]
    [jepsen.history :as h]
+   [jepsen.store :as store]
    [juxt.iota :refer [given]]
    [knossos.history :as kh]
-   [knossos.linear :as linear]))
+   [knossos.linear :as linear])
+  (:import
+   [java.nio.file Files]
+   [java.nio.file.attribute FileAttribute]))
 
 (set! *warn-on-reflection* true)
 (st/instrument)
@@ -518,3 +523,239 @@
             start (System/nanoTime)]
         (is (true? (:valid? (check (checker/version-order) history))))
         (is (< (/ (- (System/nanoTime) start) 1e9) 10))))))
+
+;; ---- Transactions over Several Patients -------------------------------------
+
+(defn- temp-dir [& _]
+  (.toFile (Files/createTempDirectory "jepsen" (make-array FileAttribute 0))))
+
+(defn- write-patients
+  "Creates a write of `value` to patients, given `versions`, a map of patient to
+  the version returned."
+  [process value versions]
+  (let [mops (mapv (fn [patient] [:w patient value]) (keys versions))]
+    [[process :invoke :write {:value mops}]
+     [process :ok :write {:value mops :versions (vec (vals versions))}]]))
+
+(defn- read-patients
+  "Creates a read of patients, given `results`, a map of patient to a tuple of
+  the version and value returned."
+  [process results]
+  [[process :invoke :read {:value (mapv (fn [patient] [:r patient nil]) (keys results))}]
+   [process :ok :read {:value (mapv (fn [[patient [_ value]]] [:r patient value]) results)
+                       :versions (mapv first (vals results))}]])
+
+(defn- overlap
+  "Interleaves operations so that all of them run at the same time."
+  [& ops]
+  (concat (map first ops) (map second ops)))
+
+(defn- check-versions [& ops]
+  (check (checker/versions) (apply history (apply concat ops))))
+
+(defn- check-strict-serializability [& ops]
+  (with-redefs [store/path! temp-dir]
+    (check (checker/strict-serializability) (apply history (apply concat ops)))))
+
+(deftest versions-test
+  (testing "valid"
+    (given (check-versions (write-patients 0 1 {:a 1 :b 1})
+                           (write-patients 0 2 {:a 2})
+                           (read-patients 1 {:a [2 2] :b [1 1]}))
+      :valid? := true))
+
+  (testing "a missing patient has version 0"
+    (given (check-versions (read-patients 0 {:a [0 nil]}))
+      :valid? := true))
+
+  (testing "a missing patient can't have a version"
+    (given (check-versions (read-patients 0 {:a [1 nil]}))
+      :valid? := false
+      error-types := [:no-matching-write]))
+
+  (testing "all patients of a write have the same version"
+    (given (check-versions (write-patients 0 1 {:a 1 :b 2}))
+      :valid? := false
+      :error-count := 1
+      error-types := [:different-versions]
+      [:errors 0 :op :index] := 1))
+
+  (testing "two writes can't have the same version"
+    (given (check-versions (overlap (write-patients 0 1 {:a 1 :b 1})
+                                    (write-patients 1 2 {:c 1 :d 1})))
+      :valid? := false
+      error-types := [:duplicate-version]
+      [:errors 0 :version] := 1
+      [:errors 0 :ops count] := 2))
+
+  (testing "a read"
+    (testing "can return a write that is still running"
+      (given (check-versions (overlap (write-patients 0 1 {:a 1 :b 1})
+                                      (read-patients 1 {:a [1 1]})))
+        :valid? := true))
+
+    (testing "can't return a value nobody wrote"
+      (given (check-versions (write-patients 0 1 {:a 1 :b 1})
+                             (read-patients 1 {:a [1 2]}))
+        :valid? := false
+        error-types := [:no-matching-write]
+        [:errors 0 :op :index] := 3
+        [:errors 0 :patient] := :a
+        [:errors 0 :version] := 1
+        [:errors 0 :value] := 2))
+
+    (testing "can't return a value written to another patient only"
+      (given (check-versions (write-patients 0 1 {:a 1 :b 1})
+                             (read-patients 1 {:c [1 1]}))
+        :valid? := false
+        error-types := [:no-matching-write]))
+
+    (testing "can't return the version of another write"
+      (given (check-versions (write-patients 0 1 {:a 1 :b 1})
+                             (write-patients 0 2 {:a 2 :b 2})
+                             (read-patients 1 {:a [2 2] :b [1 2]}))
+        :valid? := false
+        :error-count := 1
+        error-types := [:no-matching-write]
+        [:errors 0 :patient] := :b)))
+
+  (testing "a write"
+    (testing "can get a lower version than an overlapping one completed before"
+      (given (check-versions [[0 :invoke :write {:value [[:w :a 1]]}]]
+                             (write-patients 1 2 {:b 2})
+                             [[0 :ok :write {:value [[:w :a 1]] :versions [1]}]])
+        :valid? := true))
+
+    (testing "can't get a lower version than one completed before it was invoked"
+      (given (check-versions (write-patients 0 1 {:a 2})
+                             (write-patients 1 2 {:b 1}))
+        :valid? := false
+        error-types := [:outdated-version]
+        [:errors 0 :op :index] := 3
+        [:errors 0 :min-version] := 2))
+
+    (testing "can't get the version a read returned before it was invoked"
+      (given (check-versions (read-patients 0 {:a [1 1] :b [0 nil]})
+                             (write-patients 1 1 {:a 1}))
+        :valid? := false
+        error-types := [:outdated-version])))
+
+  (testing "a failed request makes the result unknown"
+    (given (check-versions (write-patients 0 1 {:a 1 :b 1})
+                           [[0 :invoke :write {:value [[:w :a 2]]}]
+                            [0 :info :write {:value [[:w :a 2]]}]])
+      :valid? := :unknown))
+
+  (testing "only the first errors are part of the result"
+    (given (apply check-versions (repeat 11 (read-patients 0 {:a [1 nil]})))
+      :error-count := 11
+      [:errors count] := 10)))
+
+(deftest strict-serializability-test
+  (testing "valid"
+    (given (check-strict-serializability
+            (write-patients 0 1 {0 1 1 1 2 1})
+            (write-patients 0 2 {0 2 1 2})
+            (read-patients 1 {0 [2 2] 1 [2 2] 2 [1 1]}))
+      :valid? := true))
+
+  (testing "torn read"
+    (doseq [results [{0 [2 2] 1 [1 1]} {0 [1 1] 1 [2 2]}]]
+      (given (check-strict-serializability
+              (write-patients 0 1 {0 1 1 1})
+              (overlap (write-patients 0 2 {0 2 1 2})
+                       (read-patients 1 results)))
+        :valid? := false
+        :anomaly-types := [:G-single-item])))
+
+  (testing "stale read"
+    (given (check-strict-serializability
+            (write-patients 0 1 {0 1 1 1})
+            (write-patients 0 2 {0 2 1 2})
+            (read-patients 1 {0 [1 1] 1 [1 1]}))
+      :valid? := false
+      :anomaly-types := [:G-single-item-realtime]))
+
+  (testing "partly visible write"
+    (given (check-strict-serializability
+            (write-patients 0 1 {0 1 1 1 2 1})
+            (overlap (write-patients 0 2 {0 2 1 2})
+                     (write-patients 1 3 {1 3 2 3})
+                     (read-patients 2 {0 [1 1] 1 [3 3] 2 [3 3]})))
+      :valid? := false))
+
+  (testing "reads seeing two independent writes in different orders"
+    (given (check-strict-serializability
+            (write-patients 0 1 {0 1 1 1})
+            (overlap (write-patients 0 2 {0 2})
+                     (write-patients 1 3 {1 3})
+                     (read-patients 2 {0 [2 2] 1 [1 1]})
+                     (read-patients 3 {0 [1 1] 1 [3 3]})))
+      :valid? := false))
+
+  (testing "missing patient after the first write"
+    (given (check-strict-serializability
+            (write-patients 0 1 {0 1 1 1})
+            (read-patients 1 {0 [1 1] 1 [0 nil]}))
+      :valid? := false))
+
+  (testing "a failed request makes the result unknown"
+    (given (check-strict-serializability
+            (write-patients 0 1 {0 1 1 1})
+            [[0 :invoke :read {:value [[:r 0 nil]]}]
+             [0 :fail :read {:value [[:r 0 nil]]}]])
+      :valid? := :unknown)))
+
+(defn- check-transactions [history]
+  (check (checker/transactions-checker #{:write :read}) history))
+
+(deftest transactions-checker-test
+  (with-redefs [store/path! temp-dir]
+    (testing "valid"
+      (given (check-transactions
+              (apply history (concat (write-patients 0 1 {0 1 1 1})
+                                     (read-patients 0 {0 [1 1] 1 [1 1]}))))
+        :valid? := true
+        [:operations :valid?] := true
+        [:versions :valid?] := true
+        [:strict-serializability :valid?] := true))
+
+    (testing "a missing kind of operation"
+      (given (check-transactions
+              (apply history (write-patients 0 1 {0 1 1 1})))
+        :valid? := :unknown
+        [:operations :missing] := #{:read}))))
+
+(defn- compare-with-replay
+  "Returns the frequencies of the results `[replay-valid? valid?]` of 100
+  simulated histories."
+  [bug]
+  (->> (range 100)
+       (pmap #(let [history (txn-sim/history {:bug bug :seed % :threads 8
+                                              :num-ops 60 :num-patients 4})]
+                [(txn-sim/replay-valid? history)
+                 (:valid? (check-transactions (h/history history)))]))
+       (frequencies)))
+
+(deftest replay-comparison-test
+  (with-redefs [store/path! temp-dir]
+    (testing "every history of a correct server is valid"
+      (is (= {[true true] 100} (compare-with-replay nil))))
+
+    (testing "every history rejected by the replay is invalid"
+      (doseq [bug [:stale-read :torn-read :partly-visible-write :lost-change
+                   :wrong-version :unknown-value]]
+        (testing (name bug)
+          (let [result (compare-with-replay bug)]
+            (is (nil? (result [false true])))
+            (is (nil? (result [true false])))
+            (is (< 50 (result [false false])))))))))
+
+(deftest large-transactions-test
+  (testing "60,000 operations of 32 threads are checked in a few seconds"
+    (with-redefs [store/path! temp-dir]
+      (let [history (h/history (txn-sim/history {:seed 0 :threads 32 :num-ops 60000
+                                                 :num-patients 5}))
+            start (System/nanoTime)]
+        (is (true? (:valid? (check-transactions history))))
+        (is (< (/ (- (System/nanoTime) start) 1e9) 30))))))

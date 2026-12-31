@@ -3600,6 +3600,10 @@ jobs:
       timeout-minutes: 4
       run: make -C modules/jepsen resource-history-test-fast
 
+    - name: Jepsen Multi Patient Test
+      timeout-minutes: 4
+      run: make -C modules/jepsen multi-patient-test
+
     - name: Stop Blaze and Remove its Data
       run: docker compose -f .github/jepsen-test/docker-compose.yml down -v
 
@@ -4208,6 +4212,10 @@ jobs:
     - name: Jepsen Resource History Test
       timeout-minutes: 4
       run: make -C modules/jepsen resource-history-test-slow
+
+    - name: Jepsen Multi Patient Test
+      timeout-minutes: 4
+      run: make -C modules/jepsen multi-patient-test
 
     # The log contains only the first errors, the store the whole history. It has
     # to be packed, because its directory names contain colons, which aren't
