@@ -11,6 +11,8 @@ PUT [base]/[type]/[id]
 
 The request body has to be a resource with an `id` element that matches the `[id]` in the URL. If the `id` is missing or doesn't match, Blaze returns a `400 Bad Request` with an `OperationOutcome`. Any `meta.versionId` and `meta.lastUpdated` values in the request body are ignored.
 
+A [choice element](https://hl7.org/fhir/R4/formats.html#choice) like `Observation.value[x]` can have a value of only one type. If the request body contains values of different types, like `valueQuantity` and `valueString`, Blaze returns a `400 Bad Request` with an `OperationOutcome`. <Badge type="warning" text="Since 1.15.0"/>
+
 On success, Blaze returns either a `200 OK` if an already existing resource was updated or a `201 Created` if a new resource was created. In both cases the response contains an `ETag` header with the version id of the resource and a `Last-Modified` header. On creation, a `Location` header with the version-specific URL of the resource is returned as well.
 
 By default, the response body contains the updated resource. This can be controlled with the [`Prefer`](../prefer.md) header:

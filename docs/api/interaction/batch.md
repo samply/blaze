@@ -20,6 +20,8 @@ The request body has to be a Bundle of type `batch`. The following methods are s
 
 The methods `HEAD` and `PATCH` are not supported and will result in an error entry with status `422`, unknown methods in an error entry with status `400`.
 
+A [choice element](https://hl7.org/fhir/R4/formats.html#choice) like `Observation.value[x]` can have a value of only one type. If a resource of any entry contains values of different types, like `valueQuantity` and `valueString`, Blaze rejects the whole batch with a `400 Bad Request` and an `OperationOutcome`. <Badge type="warning" text="Since 1.15.0"/>
+
 ## Reads
 
 The [reads](read.md), [versioned reads](vread.md), [searches](search-type.md) and history reads of a batch return resources from the same database state. It's the state that is current when Blaze starts to process the batch, before its first entry.

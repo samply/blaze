@@ -137,6 +137,23 @@
   (->> (drop 2 (conj (str/split (namespace key) #"\.") (name key)))
        (str/join ".")))
 
+(defn- single-choice-type-args
+  "Returns the arguments of the call of `impl/single-choice-type?` in `pred` or
+  nil if `pred` doesn't contain such a call."
+  [pred]
+  (when (sequential? pred)
+    (some
+     #(when (and (sequential? %) (= `impl/single-choice-type? (first %)))
+        (rest %))
+     pred)))
+
+(defn- choice-type-conflict-msg
+  {:arglists '([m single-choice-type-args])}
+  [m [_ typed-keys key]]
+  (let [tags (into [] (comp (filter m) (map #(format "`%s`" (name %)))) typed-keys)]
+    (format "Elements %s and %s conflict with each other. Only one value is allowed for `%s[x]`."
+            (str/join ", " (pop tags)) (peek tags) (name key))))
+
 (defn- diagnostics-from-problem
   "Returns a diagnostics message from the given arguments `pred`, `val` and `via`.
 
@@ -160,7 +177,10 @@
 (defn- issue [pred val via]
   {:fhir.issues/severity "error"
    :fhir.issues/code "invariant"
-   :fhir.issues/diagnostics (diagnostics-from-problem pred val via)})
+   :fhir.issues/diagnostics
+   (if-let [args (single-choice-type-args pred)]
+     (choice-type-conflict-msg val args)
+     (diagnostics-from-problem pred val via))})
 
 (defn- generate-issue
   "Returns an issue of type map for the given arguments."

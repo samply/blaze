@@ -20,6 +20,8 @@ The request body has to be a Bundle of type `transaction`. The following methods
 
 The methods `HEAD` and `PATCH` are not supported and will result in a `422 Unprocessable Entity`, unknown methods in a `400 Bad Request`, each with an `OperationOutcome`. Other writes, like operations, searches via `POST` or [delete history](delete-history.md), are only supported in [batches](batch.md) and will result in a `422 Unprocessable Entity` in transactions.
 
+A [choice element](https://hl7.org/fhir/R4/formats.html#choice) like `Observation.value[x]` can have a value of only one type. If a resource of any entry contains values of different types, like `valueQuantity` and `valueString`, Blaze rejects the whole transaction with a `400 Bad Request` and an `OperationOutcome`. <Badge type="warning" text="Since 1.15.0"/>
+
 ## Processing Rules 
 
 References in transaction bundles are resolved according to [Resolving references in Bundles][1]. Especially absolute URIs like URNs and URLs can be used as well as relative references in entries with absolute RESTful fullUrls.

@@ -395,6 +395,7 @@
    * key - the key of the internal representation
    * type - a keyword of the FHIR element type
    * cardinality - :single or :many
+   * polymorphic - whether the element is a choice element like `value[x]`
    * summary - whether the element is marked `isSummary`"
   {:arglists '([parent-type summary-only element-definition])}
   [parent-type summary-only
@@ -417,6 +418,7 @@
               :key (keyword base-field-name)
               :type element-type
               :cardinality (if (= "*" max) :many :single)
+              :polymorphic polymorphic
               :summary summary}))
          element-types)))))
 
@@ -1147,6 +1149,40 @@
         (create-complex-property-handler opts def)
         (unsupported-type-anom (name type))))))
 
+(defn- conflicting-type-anom [field-name key existing-value locator]
+  (let [msg (format "Property `%s` conflicts with the existing value of type `%s`. Only one value is allowed for `%s[x]`."
+                    field-name (name (:fhir/type existing-value)) (name key))]
+    (ba/incorrect msg :fhir/issues [(fhir-issue msg locator)])))
+
+(defn- check-choice-type
+  "Wraps the property-handler `handler` of `field-name` of a choice element so
+  that it returns an anomaly if the element already has a value of another type.
+
+  The properties of all types of a choice element, like `valueQuantity` and
+  `valueString`, share the same slot. Without that check, the handler would
+  update or replace the value of the other type."
+  {:arglists '([property-handler-definition field-name handler])}
+  [{:keys [key slot type]} field-name handler]
+  (let [slot (long slot)
+        fhir-type (keyword "fhir" (name type))]
+    (fn choice-property-handler [parser locator m]
+      (let [existing-value (get-value m slot)]
+        (if (or (nil? existing-value)
+                (identical? fhir-type (:fhir/type existing-value)))
+          (handler parser locator m)
+          (conflicting-type-anom field-name key existing-value locator))))))
+
+(defn- check-choice-types
+  "Applies `check-choice-type` to all `property-handlers` of
+  `property-handler-definition`, a map of JSON property names to handlers."
+  [property-handler-definition property-handlers]
+  (into
+   {}
+   (map
+    (fn [[field-name handler]]
+      [field-name (check-choice-type property-handler-definition field-name handler)]))
+   property-handlers))
+
 (defn- assoc-slots
   "Associates the index of its key in `keys` as :slot to each of the
   property-handler `definitions`."
@@ -1170,9 +1206,11 @@
           (run! (fn [[field-name handler]] (.put handlers (.intern ^String field-name) handler)) m)
           (fn find-property-handler [field-name]
             (.get handlers field-name)))))
-     ([handlers property-handler-definition]
-      (if-ok [handler (create-property-handlers* opts property-handler-definition)]
-        (into handlers handler)
+     ([handlers {:keys [polymorphic] :as property-handler-definition}]
+      (if-ok [new-handlers (create-property-handlers* opts property-handler-definition)]
+        (into handlers
+              (cond->> new-handlers
+                polymorphic (check-choice-types property-handler-definition)))
         reduced)))
    {}
    definitions))

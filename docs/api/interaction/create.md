@@ -11,6 +11,8 @@ POST [base]/[type]
 
 The request body has to be a resource of the same type as the `[type]` in the URL. If the types don't match or the body is missing, Blaze returns a `400 Bad Request` with an `OperationOutcome`. Any `id`, `meta.versionId` and `meta.lastUpdated` values in the request body are ignored. All other elements of `meta` like `meta.source` are preserved.
 
+A [choice element](https://hl7.org/fhir/R4/formats.html#choice) like `Observation.value[x]` can have a value of only one type. If the request body contains values of different types, like `valueQuantity` and `valueString`, Blaze returns a `400 Bad Request` with an `OperationOutcome`. <Badge type="warning" text="Since 1.15.0"/>
+
 On success, Blaze returns a `201 Created` with an `ETag` header containing the version id of the resource, a `Last-Modified` header and a `Location` header with the version-specific URL of the newly created resource:
 
 ```
