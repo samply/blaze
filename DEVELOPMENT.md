@@ -149,6 +149,9 @@ This project uses a CI pipeline, which checks:
 * unit tests,
 * integration tests, and
 * code coverage (which should only increase on each commit).
+
+The end-to-end tests of the frontend run on pull requests and in the merge queue only if the frontend or a module forming the API of Blaze changed. The paths are listed in `.github/scripts/frontend-changed.sh`. The nightly run and releases always run them.
+
 For more details, see the  `.github/` directory.
 
 ### Configuration
