@@ -14,7 +14,7 @@ defineProps<{ curves: Curve[] }>();
       :stroke="curve.color"
     />
     <circle
-      v-for="(point, i) in curve.points"
+      v-for="(point, i) in (curve.marker ?? true) ? curve.points : []"
       :key="i"
       class="blaze-chart-marker"
       :cx="point.cx"

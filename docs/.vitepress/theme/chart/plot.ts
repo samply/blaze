@@ -184,6 +184,8 @@ export interface Curve {
    * version comparison, as the older of the two versions.
    */
   dashed?: boolean;
+  /** Whether the points are marked. Defaults to true. */
+  marker?: boolean;
   points: Point[];
 }
 

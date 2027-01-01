@@ -45,6 +45,8 @@ If-Match: W/"23"
 
 Blaze only performs the update if the current version id of the resource matches one of the version ids in the `If-Match` header. Otherwise it returns a `412 Precondition Failed`. A comma-separated list of version ids is supported, in which case the update succeeds if any of the version ids matches the current one.
 
+If the update is only allowed as long as a condition on several resources is met, see [Preserving Invariants Across Requests](../../consistency.md#preserving-invariants-across-requests).
+
 ## Read-Only Resources
 
 Some resources like base FHIR StructureDefinition resources are read-only and can't be updated. That resources contain two tags with code `read-only` — one with the system [`https://blaze-server.org/fhir/CodeSystem/AccessControl`](/fhir/en/CodeSystem-AccessControl.html){target="_self"} and one with the legacy system `https://samply.github.io/blaze/fhir/CodeSystem/AccessControl`. Blaze emits both so that downgrading to an older Blaze version, which enforces read-only via the legacy tag, keeps these resources protected; the legacy tag will be removed in the next major version (v2).

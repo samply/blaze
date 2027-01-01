@@ -15,6 +15,7 @@ const RAW = import.meta.glob<string>(
     "../../../performance/disk-perf/*.json",
     "../../../performance/fhir-search/chart-data/*.txt",
     "../../../performance/load-testing/data/*.csv",
+    "../../../performance/load-testing/data/on-call/*.csv",
     "../../../performance/load-testing/data/transaction/*/*.csv",
     "../../../performance/terminology-service/data/*.csv",
   ],

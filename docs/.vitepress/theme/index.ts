@@ -5,6 +5,7 @@ import BarChart from "./chart/BarChart.vue";
 import DiskPerfChart from "./chart/DiskPerfChart.vue";
 import DiskPerfStats from "./chart/DiskPerfStats.vue";
 import LineChart from "./chart/LineChart.vue";
+import OnCallChart from "./chart/OnCallChart.vue";
 import VersionedLineChart from "./chart/VersionedLineChart.vue";
 import SecurityWarning from "./SecurityWarning.vue";
 import "./custom.css";
@@ -25,6 +26,7 @@ export default {
     app.component("DiskPerfChart", DiskPerfChart);
     app.component("DiskPerfStats", DiskPerfStats);
     app.component("LineChart", LineChart);
+    app.component("OnCallChart", OnCallChart);
     app.component("VersionedLineChart", VersionedLineChart);
   },
 } satisfies Theme;
