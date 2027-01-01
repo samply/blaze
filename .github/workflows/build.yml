@@ -27,6 +27,11 @@ env:
   # renovate: datasource=github-releases depName=clojure/brew-install versioning=loose
   CLOJURE_CLI_VERSION: 1.12.8.1698
 
+  # The modules don't declare a Clojure version, so their tests run with the
+  # version of the root deps.edn of the Clojure CLI. The user deps.edn in this
+  # directory overrides it. Only needed while testing a Clojure pre-release.
+  CLJ_CONFIG: /home/runner/work/blaze/blaze/.github/clojure
+
   # renovate: datasource=github-release-attachments depName=hapifhir/org.hl7.fhir.core
   VALIDATOR_VERSION: 6.10.4
   VALIDATOR_CHECKSUM: 1106b9d58f9e363e47bea7c4fc065841e5fc91fe9d062775c3bfdd212bd653cc

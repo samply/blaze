@@ -31,6 +31,8 @@ concurrency:
 
 env:
   CLOJURE_CLI_VERSION: 1.12.7.1681
+  # See build.yml
+  CLJ_CONFIG: /home/runner/work/blaze/blaze/.github/clojure
 
 jobs:
   fuzz:

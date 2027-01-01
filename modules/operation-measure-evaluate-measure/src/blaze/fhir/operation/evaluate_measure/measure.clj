@@ -456,6 +456,14 @@
      :unit #fhir/string "s"
      :value (type/decimal duration)})))
 
+(defn- count-quantity-value
+  "Converts the integer `n` into a FHIR decimal without decimal places.
+
+  Doesn't use `bigdec`, because it converts integers through a double since
+  Clojure 1.13.0-alpha7, resulting in `1.0M` instead of `1M`."
+  [n]
+  (type/decimal (BigDecimal/valueOf (long n))))
+
 (defn- bloom-filter-ratio
   "Returns both the current and legacy extensions with a number of available
   Bloom filters over the total number of requested Bloom filters."
@@ -464,9 +472,9 @@
    "StructureDefinition/bloom-filter-ratio"
    (type/ratio
     {:numerator
-     (type/quantity {:value (type/decimal (bigdec (coll/count-reducible (coll/eduction (remove ba/anomaly?) bloom-filters))))})
+     (type/quantity {:value (count-quantity-value (coll/count-reducible (coll/eduction (remove ba/anomaly?) bloom-filters)))})
      :denominator
-     (type/quantity {:value (type/decimal (bigdec (count bloom-filters)))})})))
+     (type/quantity {:value (count-quantity-value (count bloom-filters))})})))
 
 (defn- local-ref [handle]
   (str (name (:fhir/type handle)) "/" (:id handle)))

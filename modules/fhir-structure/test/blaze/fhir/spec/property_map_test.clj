@@ -86,7 +86,7 @@
       [nil 1] {:k1 1 :fhir/type :fhir/Foo}
       [0 nil 2] {:k0 0 :k2 2 :fhir/type :fhir/Foo}))
 
-  (testing "maps with up to 8 entries are array maps, larger maps hash maps"
+  (testing "maps with up to 64 entries are array maps, larger maps hash maps"
     (are [n class] (let [values (range n)
                          m (.toPersistentMap ^PropertyMap (apply property-map values)
                                              (keys-of n) :fhir/Foo)]
@@ -95,8 +95,10 @@
       0 PersistentArrayMap
       1 PersistentArrayMap
       7 PersistentArrayMap
-      8 PersistentHashMap
-      20 PersistentHashMap)))
+      8 PersistentArrayMap
+      63 PersistentArrayMap
+      64 PersistentHashMap
+      100 PersistentHashMap)))
 
 (deftest first-null-element-test
   (testing "without marked slots there is no null element"
