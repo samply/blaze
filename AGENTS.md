@@ -133,6 +133,7 @@ After verification, when working on an issue:
    * The commit title should be the issue title. Both use the imperative mood, are written in title case, and fit within about 50 characters (e.g. `Fix Error Combining Composite Token-Token Params`).
    * The commit body should just contain: `Closes: #<issue-number>`
    * Do **not** add a `Co-Authored-By` trailer (or any other AI/tool attribution). The changes are authored by the human, who uses AI merely as a tool.
-   * AI assistants may commit and push to the branch of a pull request under their own identity. Before the merge, a human takes over the commit as author and committer, adds the `Signed-off-by` line, signs it and force-pushes it. AI assistants never do this on behalf of a human.
+   * AI assistants set the human they work for as the author (`git commit --author="<name> <email>"`, with the name and email of that human's commits on `main`) and themselves as the committer. When amending or rebasing, they keep the existing author and never use `--reset-author`.
+   * Before the merge, the human takes over as committer, adds the `Signed-off-by` line, signs the commit and force-pushes it (`git commit --amend --no-edit -s -S`). AI assistants never do this on behalf of a human.
    * Until then, the `commit-committers` check fails on commits of AI assistants. That's expected. Don't try to fix it and don't report it, nor a missing signature or `Signed-off-by` line, neither in the chat nor on the pull request. The human knows.
 2. There should be exactly one commit per issue. Multiple changes have to be ammended to the first commit.
