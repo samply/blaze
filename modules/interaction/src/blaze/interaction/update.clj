@@ -28,16 +28,15 @@
 (defn- instance-history [db type id]
   (into [] (take 2) (d/instance-history db (name type) id)))
 
-(defn- build-response [request db type id tx-op]
+(defn- build-response [request db type id]
   (let [[new-handle old-handle] (instance-history db type id)]
     (response/build-response
      (response-context request db)
-     tx-op
      old-handle
      new-handle)))
 
 (defn- transact [node request type id tx-op]
-  (d/transact-then node [tx-op] #(build-response request % type id tx-op)))
+  (d/transact-then node [tx-op] #(build-response request % type id)))
 
 (defn- update-resource
   [{:keys [node]}

@@ -35,7 +35,7 @@
         (testing "created"
           (testing "with no Prefer header"
             (let [{:keys [status headers body]}
-                  @(build-response context nil nil resource-handle)]
+                  @(build-response context nil resource-handle)]
 
               (testing "Returns 201"
                 (is (= 201 status)))
@@ -63,7 +63,7 @@
                   (assoc context
                          :blaze.preference/return :blaze.preference.return/minimal)
                   {:keys [headers body]}
-                  @(build-response context nil nil resource-handle)]
+                  @(build-response context nil resource-handle)]
 
               (testing "Lists the return preference as applied"
                 (is (= "return=minimal" (get headers "Preference-Applied"))))
@@ -76,7 +76,7 @@
                   (assoc context
                          :blaze.preference/return :blaze.preference.return/representation)
                   {:keys [headers body]}
-                  @(build-response context nil nil resource-handle)]
+                  @(build-response context nil resource-handle)]
 
               (testing "Lists the return preference as applied"
                 (is (= "return=representation" (get headers "Preference-Applied"))))
@@ -89,7 +89,7 @@
                   (assoc context
                          :blaze.preference/return :blaze.preference.return/OperationOutcome)
                   {:keys [headers body]}
-                  @(build-response context nil nil resource-handle)]
+                  @(build-response context nil resource-handle)]
 
               (testing "Lists the return preference as applied"
                 (is (= "return=OperationOutcome" (get headers "Preference-Applied"))))
@@ -100,7 +100,7 @@
         (testing "updated"
           (testing "with no Prefer header"
             (let [{:keys [status headers body]}
-                  @(build-response context nil resource-handle resource-handle)]
+                  @(build-response context resource-handle resource-handle)]
 
               (testing "Returns 200"
                 (is (= 200 status)))
@@ -124,7 +124,7 @@
                   (assoc context
                          :blaze.preference/return :blaze.preference.return/minimal)
                   {:keys [headers body]}
-                  @(build-response context nil resource-handle resource-handle)]
+                  @(build-response context resource-handle resource-handle)]
 
               (testing "Lists the return preference as applied"
                 (is (= "return=minimal" (get headers "Preference-Applied"))))
@@ -137,30 +137,37 @@
                   (assoc context
                          :blaze.preference/return :blaze.preference.return/representation)
                   {:keys [headers body]}
-                  @(build-response context nil resource-handle resource-handle)]
+                  @(build-response context resource-handle resource-handle)]
 
               (testing "Lists the return preference as applied"
                 (is (= "return=representation" (get headers "Preference-Applied"))))
 
               (testing "Contains the resource as body"
-                (is (= resource body))))))
+                (is (= resource body)))))))))
 
-        (testing "kept"
-          (testing "with no Prefer header"
-            (let [{:keys [status headers body]}
-                  @(build-response context [:keep "Patient" "0" #blaze/hash"C9ADE22457D5AD750735B6B166E3CE8D6878D09B64C2C2868DCB6DE4C9EFBD4F"] nil
-                                   resource-handle)]
+  (testing "current version created by an earlier transaction"
+    (with-system-data [{:blaze.db/keys [node]} api-stub/mem-node-config]
+      [[[:put {:fhir/type :fhir/Patient :id "0"}]]
+       [[:put {:fhir/type :fhir/Patient :id "0"}]]]
 
-              (testing "Returns 200"
-                (is (= 200 status)))
+      (with-db [db node]
+        (let [context (assoc context :blaze/db db)
+              resource-handle (d/resource-handle db "Patient" "0")
+              {:keys [status headers body]}
+              @(build-response context nil resource-handle)]
 
-              (testing "Transaction time in Last-Modified header"
-                (is (= "Thu, 01 Jan 1970 00:00:00 GMT"
-                       (get headers "Last-Modified"))))
+          (testing "Returns 200"
+            (is (= 200 status)))
 
-              (testing "Version in ETag header"
-              ;; 1 is the T of the transaction of the resource update
-                (is (= "W/\"1\"" (get headers "ETag"))))
+          (testing "Transaction time in Last-Modified header"
+            (is (= "Thu, 01 Jan 1970 00:00:00 GMT"
+                   (get headers "Last-Modified"))))
 
-              (testing "Contains the resource as body"
-                (is (= resource body))))))))))
+          (testing "Version in ETag header is the one of the earlier transaction"
+            (is (= "W/\"1\"" (get headers "ETag"))))
+
+          (testing "Contains no Location header"
+            (is (nil? (get headers "Location"))))
+
+          (testing "Contains the resource as body"
+            (is (= @(d/pull db resource-handle) body))))))))

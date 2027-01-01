@@ -31,6 +31,8 @@ Blaze allows a client to create a resource with a client-assigned id by updating
 
 Blaze keeps track over the history of all updates of each resource. However, if the content of the resource update is equal to the current version of the resource, no new history entry is created. Usually such identical content updates will only cost a very small amount of transaction handling storage but no additional resource or index storage.
 
+Such an update returns a `200 OK` with the version id of the current version in the `ETag` header. This also applies if several clients create the same resource with identical content at the same time. Only the client whose update created the resource gets a `201 Created`.
+
 ## Managing Resource Contention
 
 In order to prevent lost updates, a client can perform a version-aware update by sending an `If-Match` header with the version id of the resource it expects to update:
