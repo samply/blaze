@@ -547,6 +547,14 @@
        (record-spec-form "BundleEntrySearch" child-spec-defs)
        `(s/and ~(type-check-form key) ~(schema-spec-form nil child-spec-defs)))}))
 
+(defn single-choice-type?
+  "Returns true if `m` contains at most one of the `typed-keys` of a choice typed
+  data element.
+
+  The `key` of the data element itself is only used in error messages."
+  [m typed-keys _key]
+  (nil? (next (filter #(some? (get m %)) typed-keys))))
+
 (defn remove-choice-type
   "Removes the type suffix from the first key of a choice typed data element.
 
@@ -569,23 +577,26 @@
     (-> (dissoc m key) (assoc (choice-type-key key (:fhir/type v)) v))
     m))
 
-(defn- remap-choice-conformer-form
-  "Creates a conformer form which removes the type suffix of keys on conforming
-  and adds it back on uniforming."
+(defn- remap-choice-conformer-forms*
+  "Creates a predicate form which ensures that only one typed key exists and a
+  conformer form which removes the type suffix of keys on conforming and adds it
+  back on uniforming."
   [[internal-key child-spec-defs]]
-  `(s/conformer
-    (fn [~'m]
-      (remove-choice-type ~'m ~(mapv (comp keyword name :key) child-spec-defs)
-                          ~internal-key))
-    (fn [~'m]
-      (add-choice-type ~'m ~internal-key))))
+  (let [typed-keys (mapv (comp keyword name :key) child-spec-defs)]
+    [`(fn [~'m]
+        (single-choice-type? ~'m ~typed-keys ~internal-key))
+     `(s/conformer
+       (fn [~'m]
+         (remove-choice-type ~'m ~typed-keys ~internal-key))
+       (fn [~'m]
+         (add-choice-type ~'m ~internal-key)))]))
 
 (defn- remap-choice-conformer-forms [child-spec-defs]
   (into
    []
    (comp
     (remove (comp nil? first))
-    (map remap-choice-conformer-form))
+    (mapcat remap-choice-conformer-forms*))
    (group-by :choice-group child-spec-defs)))
 
 (defn- append-child [old element]

@@ -2039,6 +2039,9 @@ jobs:
     - name: Create and Transaction with Malformed JSON
       run: .github/scripts/malformed-json.sh
 
+    - name: Create, Update, Transaction and Batch with Malformed XML
+      run: .github/scripts/malformed-xml.sh
+
     - name: Conditional Create
       run: .github/scripts/conditional-create.sh
 

@@ -887,6 +887,65 @@
       (given-parse-error (res/parse-json lenient-json-context "Patient" (str "{\"foo\":" value))
         "Unexpected end of input while reading a string value." "Patient"))))
 
+(deftest parse-json-choice-element-test
+  (testing "values of different types"
+    (doseq [[type json field-name existing-type choice-element]
+            [["Patient"
+              "{\"_deceasedDateTime\":{\"extension\":[{\"url\":\"foo\"}]},\"deceasedBoolean\":false}"
+              "deceasedBoolean" "dateTime" "deceased[x]"]
+             ["Patient"
+              "{\"deceasedBoolean\":false,\"_deceasedDateTime\":{\"extension\":[{\"url\":\"foo\"}]}}"
+              "_deceasedDateTime" "boolean" "deceased[x]"]
+             ["Observation"
+              "{\"valueQuantity\":{},\"valueString\":\"foo\"}"
+              "valueString" "Quantity" "value[x]"]
+             ["Observation"
+              "{\"valueQuantity\":{\"value\":1},\"valueString\":\"foo\"}"
+              "valueString" "Quantity" "value[x]"]
+             ["Observation"
+              "{\"valueQuantity\":{\"value\":1},\"_valueString\":{\"id\":\"foo\"}}"
+              "_valueString" "Quantity" "value[x]"]
+             ["Observation"
+              "{\"valueCodeableConcept\":{\"text\":\"foo\"},\"valueString\":\"bar\"}"
+              "valueString" "CodeableConcept" "value[x]"]
+             ["Observation"
+              "{\"valueString\":\"foo\",\"valueQuantity\":{\"value\":1}}"
+              "valueQuantity" "string" "value[x]"]
+             ["Observation"
+              "{\"valueQuantity\":{\"value\":1},\"valueCodeableConcept\":{\"text\":\"foo\"}}"
+              "valueCodeableConcept" "Quantity" "value[x]"]
+             ["Observation"
+              "{\"valueInteger\":1,\"valueString\":\"foo\"}"
+              "valueString" "integer" "value[x]"]
+             ["Observation"
+              "{\"_valueDateTime\":{\"id\":\"foo\"},\"valueTime\":\"10:00:00\"}"
+              "valueTime" "dateTime" "value[x]"]
+             ["Extension"
+              "{\"url\":\"foo\",\"_valueCode\":{\"id\":\"foo\"},\"valueString\":\"bar\"}"
+              "valueString" "code" "value[x]"]]]
+      (given (parse-json type json)
+        ::anom/category := ::anom/incorrect
+        ::anom/message := (format "Invalid JSON representation of a resource. Property `%s` conflicts with the existing value of type `%s`. Only one value is allowed for `%s`."
+                                  field-name existing-type choice-element)
+        [:fhir/issues 0 :fhir.issues/code] := "invariant"
+        [:fhir/issues 0 :fhir.issues/expression] := type)))
+
+  (testing "the conflict is reported even if the second value is invalid"
+    (doseq [[json field-name existing-type]
+            [["{\"valueQuantity\":{\"value\":1},\"valueString\":1}" "valueString" "Quantity"]
+             ["{\"valueQuantity\":{\"value\":1},\"_valueString\":1}" "_valueString" "Quantity"]
+             ["{\"valueString\":\"foo\",\"valueQuantity\":1}" "valueQuantity" "string"]]]
+      (given (parse-json "Observation" json)
+        ::anom/category := ::anom/incorrect
+        ::anom/message := (format "Invalid JSON representation of a resource. Property `%s` conflicts with the existing value of type `%s`. Only one value is allowed for `value[x]`."
+                                  field-name existing-type))))
+
+  (testing "value and extended properties of the same type"
+    (doseq [json ["{\"deceasedDateTime\":\"2020\",\"_deceasedDateTime\":{\"id\":\"foo\"}}"
+                  "{\"_deceasedDateTime\":{\"id\":\"foo\"},\"deceasedDateTime\":\"2020\"}"]]
+      (given (parse-json "Patient" json)
+        :deceased := (type/dateTime {:id "foo" :value #system/date-time"2020"})))))
+
 (deftest parse-json-questionnaire-test
   (given-parse-json "Questionnaire"
     {:item {:linkId "id-130845"}}

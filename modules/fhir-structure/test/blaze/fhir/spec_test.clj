@@ -1143,6 +1143,51 @@
                [::f/type {:value "string"}]
                [::f/text {:value "foo"}]]]])))))
 
+(deftest conform-xml-choice-element-test
+  (testing "elements of different types"
+    (doseq [[element tags choice-element]
+            [[[::f/Patient
+               [::f/deceasedDateTime [::f/extension {:url "foo"}]]
+               [::f/deceasedBoolean {:value "false"}]]
+              "`deceasedBoolean` and `deceasedDateTime`" "deceased[x]"]
+             [[::f/Observation
+               [::f/valueQuantity [::f/value {:value "1"}]]
+               [::f/valueString {:value "foo"}]]
+              "`valueQuantity` and `valueString`" "value[x]"]
+             [[::f/Observation
+               [::f/valueString {:value "foo"}]
+               [::f/valueQuantity [::f/value {:value "1"}]]]
+              "`valueQuantity` and `valueString`" "value[x]"]
+             [[::f/Observation
+               [::f/valueString {:value "foo"}]
+               [::f/valueInteger {:value "1"}]
+               [::f/valueQuantity [::f/value {:value "1"}]]]
+              "`valueQuantity`, `valueString` and `valueInteger`" "value[x]"]
+             [[::f/Observation
+               [::f/component
+                [::f/valueString {:value "foo"}]
+                [::f/valueInteger {:value "1"}]]]
+              "`valueString` and `valueInteger`" "value[x]"]
+             [[::f/Patient
+               [::f/extension {:url "foo"}
+                [::f/valueCode {:value "foo"}]
+                [::f/valueString {:value "bar"}]]]
+              "`valueCode` and `valueString`" "value[x]"]
+             [[::f/Bundle
+               [::f/entry
+                [::f/resource
+                 [::f/Observation {:xmlns "http://hl7.org/fhir"}
+                  [::f/valueString {:value "foo"}]
+                  [::f/valueInteger {:value "1"}]]]]]
+              "`valueString` and `valueInteger`" "value[x]"]]]
+      (given (conform-xml element)
+        ::anom/category := ::anom/incorrect
+        ::anom/message := "Invalid XML representation of a resource."
+        [:fhir/issues count] := 1
+        [:fhir/issues 0 :fhir.issues/code] := "invariant"
+        [:fhir/issues 0 :fhir.issues/diagnostics] := (format "Elements %s conflict with each other. Only one value is allowed for `%s`."
+                                                             tags choice-element)))))
+
 (deftest unform-xml-test
   (testing "Patient with id"
     (let [xml (sexp [::f/Patient {:xmlns "http://hl7.org/fhir"} [::f/id {:value "0"}]])]
