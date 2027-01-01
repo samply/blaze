@@ -47,7 +47,6 @@
   (response/build-response
    (response-context request db)
    nil
-   nil
    (d/resource-handle db "MeasureReport" id)))
 
 (defn- persist-response

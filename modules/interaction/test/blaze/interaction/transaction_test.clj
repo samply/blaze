@@ -724,6 +724,38 @@
                       :etag := #fhir/string "W/\"4\""
                       :lastModified := #fhir/instant #system/date-time "1970-01-01T00:00:00Z")))))))))))
 
+(deftest handler-update-identical-content-of-other-transaction-test
+  (doseq [type ["transaction" "batch"]]
+    (testing (format "On %s bundle" type)
+      (with-handler [handler node]
+        []
+
+        ;; the transaction isn't indexed before the handler call, so that the
+        ;; handler doesn't see the patient
+        (with-tx-in-between [node [[:put {:fhir/type :fhir/Patient :id "0"}]]]
+          (let [{:keys [status] {[{:keys [response]}] :entry} :body}
+                @(handler
+                  {:body
+                   {:fhir/type :fhir/Bundle
+                    :type (type/code type)
+                    :entry
+                    [{:fhir/type :fhir.Bundle/entry
+                      :resource {:fhir/type :fhir/Patient :id "0"}
+                      :request
+                      {:fhir/type :fhir.Bundle.entry/request
+                       :method #fhir/code "PUT"
+                       :url #fhir/uri "Patient/0"}}]}})]
+
+            (testing "response status"
+              (is (= 200 status)))
+
+            (testing "entry response"
+              (given response
+                :status := #fhir/string "200"
+                :location := nil
+                :etag := #fhir/string "W/\"1\""
+                :lastModified := #fhir/instant #system/date-time "1970-01-01T00:00:00Z"))))))))
+
 (deftest handler-create-interaction-test
   (doseq [type ["transaction" "batch"]]
     (testing (format "On %s bundle" type)

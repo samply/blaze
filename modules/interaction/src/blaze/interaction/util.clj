@@ -96,12 +96,6 @@
       (dissoc resource :meta)
       (assoc resource :meta (type/meta meta)))))
 
-(defn keep?
-  "Determines whether `tx-op` is a keep operator."
-  {:arglists '([tx-op])}
-  [[op]]
-  (identical? :keep op))
-
 (defn summary-mode
   "Returns the summary mode out of `modes` requested by the `_summary` query
   param or nil if none is requested.

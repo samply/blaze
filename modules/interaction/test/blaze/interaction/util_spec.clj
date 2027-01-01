@@ -32,10 +32,6 @@
   :args (s/cat :resource :fhir/Resource)
   :ret :fhir/Resource)
 
-(s/fdef iu/keep?
-  :args (s/cat :tx-op (s/nilable :blaze.db/tx-op))
-  :ret boolean?)
-
 (s/fdef iu/summary-mode
   :args (s/cat :modes (s/coll-of string? :kind set?)
                :handling (s/nilable :blaze.preference/handling)

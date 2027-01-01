@@ -8,11 +8,11 @@
    [blaze.async.comp :as ac :refer [do-sync]]
    [blaze.coll.core :as coll]
    [blaze.db.api :as d]
+   [blaze.fhir.response.create :as response]
    [blaze.fhir.spec.type :as type]
    [blaze.handler.fhir.util :as fhir-util]
    [blaze.handler.util :as handler-util]
    [blaze.interaction.transaction.bundle :as bundle]
-   [blaze.interaction.util :as iu]
    [blaze.luid :as luid]
    [blaze.module :as m]
    [blaze.rest-api :as-alias rest-api]
@@ -186,11 +186,10 @@
         ac/completed-future))))
 
 (defn- update-entry
-  [{:blaze/keys [db] :as context} type tx-op old-handle {:keys [id] :as handle}]
+  [{:blaze/keys [db] :as context} type old-handle {:keys [id] :as handle}]
   (let [tx (d/tx db (:t handle))
         vid (str (:blaze.db/t tx))
-        created (and (not (iu/keep? tx-op))
-                     (or (nil? old-handle) (identical? :delete (:op old-handle))))]
+        created (response/created? db old-handle handle)]
     {:fhir/type :fhir.Bundle/entry
      :response
      (cond->
@@ -204,13 +203,13 @@
 (defmethod build-response-entry "PUT"
   [{:blaze/keys [db] return-preference :blaze.preference/return :as context}
    _
-   {{:fhir/keys [type] :keys [id]} :resource :keys [tx-op]}]
+   {{:fhir/keys [type] :keys [id]} :resource}]
   (let [type (name type)
         [new-handle old-handle] (into [] (take 2) (d/instance-history db type id))]
     (if (identical? :blaze.preference.return/representation return-preference)
       (do-sync [resource (pull db new-handle)]
-        (assoc (update-entry context type tx-op old-handle new-handle) :resource resource))
-      (ac/completed-future (update-entry context type tx-op old-handle new-handle)))))
+        (assoc (update-entry context type old-handle new-handle) :resource resource))
+      (ac/completed-future (update-entry context type old-handle new-handle)))))
 
 (defn- deleted-entry
   "Returns the response entry of a delete, which carries the version of the

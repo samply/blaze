@@ -8,6 +8,7 @@
    [blaze.anomaly :as ba]
    [blaze.anomaly-spec]
    [blaze.async.comp :as ac]
+   [blaze.db.api :as d]
    [blaze.db.api-stub :as api-stub :refer [with-system-data]]
    [blaze.db.resource-store :as rs]
    [blaze.db.spec]
@@ -673,6 +674,56 @@
 
               (testing "Returns 200"
                 (is (= 200 status))))))))))
+
+(deftest identical-content-of-other-transaction-test
+  (doseq [[case txs-before etag]
+          [["on newly created resource" [] "W/\"1\""]
+           ["on recreated, previously deleted resource"
+            [[[:put {:fhir/type :fhir/Patient :id "0"}]]
+             [[:delete "Patient" "0"]]]
+            "W/\"3\""]]]
+    (testing case
+      (with-handler [handler node]
+        []
+        (run! #(deref (d/transact node %)) txs-before)
+
+        ;; the transaction isn't indexed before the handler call, so that the
+        ;; handler doesn't see the patient
+        (with-tx-in-between [node [[:put {:fhir/type :fhir/Patient :id "0"}]]]
+          (let [{:keys [status headers]}
+                @(handler
+                  {:path-params {:id "0"}
+                   ::reitit/match patient-match
+                   :body {:fhir/type :fhir/Patient :id "0"}})]
+
+            (testing "Returns 200"
+              (is (= 200 status)))
+
+            (testing "VersionId in ETag header is the one of the other transaction"
+              (is (= etag (get headers "ETag"))))
+
+            (testing "Contains no Location header"
+              (is (nil? (get headers "Location")))))))))
+
+  (testing "with non-matching If-None-Match header"
+    (with-handler [handler]
+      [[[:create {:fhir/type :fhir/Patient :id "0"}]]]
+
+      (let [{:keys [status headers]}
+            @(handler
+              {:path-params {:id "0"}
+               ::reitit/match patient-match
+               :headers {"if-none-match" "W/\"2\""}
+               :body {:fhir/type :fhir/Patient :id "0"}})]
+
+        (testing "Returns 200"
+          (is (= 200 status)))
+
+        (testing "VersionId in ETag header is not incremented"
+          (is (= "W/\"1\"" (get headers "ETag"))))
+
+        (testing "Contains no Location header"
+          (is (nil? (get headers "Location"))))))))
 
 (defmethod ig/init-key ::tag-validator [_ _]
   (reify p/Validator

@@ -2106,6 +2106,9 @@ jobs:
     - name: Patient Identical Update
       run: .github/scripts/patient-identical-update.sh
 
+    - name: Update As Create Identical Content
+      run: .github/scripts/update-as-create-identical-content.sh
+
     - name: System History
       run: .github/scripts/system-history-paged.sh
 

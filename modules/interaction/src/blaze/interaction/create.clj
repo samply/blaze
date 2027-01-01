@@ -33,14 +33,14 @@
       return-preference
       (assoc :blaze.preference/return return-preference))))
 
-(defn- build-response [request db type id tx-op conditional-clauses]
+(defn- build-response [request db type id conditional-clauses]
   (if-let [handle (d/resource-handle db type id)]
     (response/build-response
-     (response-context request db) tx-op nil handle)
+     (response-context request db) nil handle)
     (if-ok [handles (d/type-query db type conditional-clauses)]
       (let [handle (coll/first handles)]
         (response/build-response
-         (response-context request db) tx-op handle handle))
+         (response-context request db) handle handle))
       ac/completed-future)))
 
 (defn- expand-value-sets
@@ -61,7 +61,7 @@
       (ac/then-compose
        (fn [clauses]
          (let [tx-op (create-op resource clauses)
-               build-response #(build-response request % type id tx-op clauses)]
+               build-response #(build-response request % type id clauses)]
            (d/transact-then node [tx-op] build-response))))))
 
 (defn- resource-content-not-found-msg [{:blaze.db/keys [resource-handle]}]

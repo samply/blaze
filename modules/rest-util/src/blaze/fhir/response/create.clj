@@ -23,20 +23,27 @@
     :else
     (d/pull db new-handle)))
 
-(defn- keep? [[op]]
-  (identical? :keep op))
+(defn created?
+  "Returns true if the transaction that created `db` also created the resource of
+  `new-handle`, its current version, with `old-handle` being the version before,
+  if any.
+
+  A put with the content of the current version creates no new version. So the
+  current version can be the first one, but created by another transaction."
+  [db old-handle new-handle]
+  (and (= (d/t db) (:t new-handle))
+       (or (nil? old-handle) (identical? :delete (:op old-handle)))))
 
 (defn build-response
   "Builds the response of a create or update of the resource of `new-handle`
   according to the return preference in `context`, which is listed as applied
   preference if present."
   [{:blaze/keys [db] return-preference :blaze.preference/return :as context}
-   tx-op old-handle
+   old-handle
    {:fhir/keys [type] :keys [id] :as new-handle}]
   (let [tx (d/tx db (:t new-handle))
         vid (str (:blaze.db/t tx))
-        created (and (not (keep? tx-op))
-                     (or (nil? old-handle) (identical? :delete (:op old-handle))))]
+        created (created? db old-handle new-handle)]
     (log/trace (format "build-response of %s/%s with vid = %s" (name type) id vid))
     (do-sync [body (body context new-handle)]
       (cond->
