@@ -4,3 +4,8 @@ source "https://rubygems.org"
 # through Gemfile.lock, so that a release render uses the same Jekyll and the
 # same transitive gems as the build that was reviewed.
 gem "jekyll", "4.4.1"
+
+# Liquid requires bigdecimal without declaring it as a dependency, and Ruby
+# doesn't ship it as a default gem anymore since 3.4. So it has to be listed here
+# instead of relying on another gem pulling it in.
+gem "bigdecimal"
