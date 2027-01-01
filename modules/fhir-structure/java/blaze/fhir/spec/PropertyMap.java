@@ -35,9 +35,10 @@ public final class PropertyMap {
     private static final Keyword FHIR_TYPE = Keyword.intern("fhir", "type");
 
     /**
-     * The maximum number of entries of maps created as array map, like Clojure itself does.
+     * The maximum number of entries of maps created as array map, like Clojure itself does since version 1.13 for maps
+     * with only keywords as keys.
      */
-    private static final int MAX_ARRAY_MAP_ENTRIES = 8;
+    private static final int MAX_ARRAY_MAP_ENTRIES = 64;
 
     private final Object[] slots;
     private int count;
@@ -134,8 +135,8 @@ public final class PropertyMap {
      * associates {@code fhirType} under {@code :fhir/type}.
      * <p>
      * Maps with up to {@link #MAX_ARRAY_MAP_ENTRIES} entries are array maps, which need far less memory than hash
-     * maps. Larger maps are hash maps, built through a transient without collecting the entries into an intermediate
-     * array first.
+     * maps and are faster to build. Larger maps are hash maps, built through a transient without collecting the
+     * entries into an intermediate array first.
      *
      * @param keys     the keys of the slots
      * @param fhirType the value to associate under {@code :fhir/type}
