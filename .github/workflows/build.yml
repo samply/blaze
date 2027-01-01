@@ -1258,6 +1258,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh  http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Check Capability Statement
@@ -2386,6 +2387,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Check Capability Statement
@@ -2838,6 +2840,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Check Capability Statement
@@ -3031,6 +3034,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Check Capability Statement
@@ -3179,6 +3183,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Check Capability Statement
@@ -3231,6 +3236,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Create Invalid Jobs
@@ -3287,6 +3293,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Check Capability Statement
@@ -3339,6 +3346,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Check Capability Statement
@@ -3385,6 +3393,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Check Capability Statement
@@ -3426,6 +3435,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Test Include
@@ -3458,6 +3468,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Test Chaining
@@ -3497,6 +3508,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Load Data
@@ -3863,6 +3875,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Large Binary Resource Test
@@ -4088,6 +4101,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Stop Blaze
@@ -4174,6 +4188,7 @@ jobs:
       run: .github/scripts/wait-for-url.sh  http://localhost:8080/health
 
     - name: Docker Logs
+      if: always()
       run: docker logs blaze
 
     - name: Ensure that the State of PatientLastChange Index is Current
