@@ -62,6 +62,11 @@
   [& ops]
   (apply check-order (apply concat ops)))
 
+(defn- overlap
+  "Interleaves operations so that all of them run at the same time."
+  [& ops]
+  (concat (map first ops) (map second ops)))
+
 (defn- error-types [{:keys [errors]}]
   (mapv :type errors))
 
@@ -524,6 +529,179 @@
         (is (true? (:valid? (check (checker/version-order) history))))
         (is (< (/ (- (System/nanoTime) start) 1e9) 10))))))
 
+;; ---- Preconditions -----------------------------------------------------------
+
+(def ^:private init-op
+  {:version 1 :outcome :applied :expected {} :changes {:a true :b true}})
+
+(defn- applied [version expected changes]
+  {:outcome :applied :version version :expected expected :changes changes})
+
+(defn- conflict [expected]
+  {:outcome :conflict :expected expected})
+
+(defn- execute [process result]
+  [[process :invoke :change]
+   [process :ok :change result]])
+
+(defn- check-preconditions
+  "Checks the history of `ops` after a write of :a and :b with version 1. One of
+  them always has to be true."
+  [& ops]
+  (check (checker/preconditions #(some true? (vals %)))
+         (apply history (apply concat (execute 0 init-op) ops))))
+
+(deftest preconditions-test
+  (testing "valid"
+    (given (check-preconditions
+            (execute 0 (applied 2 {:a 1 :b 1} {:a false}))
+            (execute 1 (conflict {:a 1 :b 1}))
+            (execute 1 {:outcome :refused})
+            (execute 1 (applied 3 {:a 2} {:a true}))
+            (execute 0 (applied 4 {:a 3 :b 1} {:b false})))
+      :valid? := true))
+
+  (testing "two writes can't have the same version"
+    (given (check-preconditions
+            (overlap (execute 0 (applied 2 {:a 1} {:a true}))
+                     (execute 1 (applied 2 {:b 1} {:b true}))))
+      :valid? := false
+      error-types := [:duplicate-version]
+      [:errors 0 :version] := 2))
+
+  (testing "a write expecting an outdated version has to be rejected"
+    (testing "also if the invariant still holds"
+      (given (check-preconditions
+              (execute 0 (applied 2 {:a 1} {:a true}))
+              (execute 1 (applied 3 {:a 1 :b 1} {:a false})))
+        :valid? := false
+        error-types := [:unmet-precondition]
+        [:errors 0 :op :version] := 3
+        [:errors 0 :current] := {:a 2 :b 1}))
+
+    (testing "the order of the versions counts, not the one of the responses"
+      (given (check-preconditions
+              (overlap (execute 0 (applied 3 {:b 2} {:b true}))
+                       (execute 1 (applied 2 {:b 1} {:b true}))))
+        :valid? := true)))
+
+  (testing "a write expecting an unknown version has to be rejected"
+    (given (check-preconditions (execute 0 (applied 2 {:c 1} {:c true})))
+      :valid? := false
+      error-types := [:unmet-precondition]
+      [:errors 0 :current] := {}))
+
+  (testing "the invariant has to hold in the state after each write"
+    (given (check-preconditions
+            (overlap (execute 0 (applied 2 {:a 1} {:a false}))
+                     (execute 1 (applied 3 {:b 1} {:b false})))
+            (execute 0 (applied 4 {:a 2} {:a true})))
+      :valid? := false
+      error-types := [:broken-invariant]
+      [:errors 0 :op :version] := 3
+      [:errors 0 :contents] := {:a false :b false}))
+
+  (testing "a write can't get a lower version than one completed before it was invoked"
+    (given (check-preconditions
+            (execute 0 (applied 3 {:a 1} {:a true}))
+            (execute 1 (applied 2 {:b 1} {:b true})))
+      :valid? := false
+      error-types := [:outdated-version]
+      [:errors 0 :op :version] := 2
+      [:errors 0 :min-version] := 3))
+
+  (testing "a write can't get a lower version than one a lookup returned before"
+    (given (check-preconditions
+            [[0 :invoke :change]]
+            (execute 1 (conflict {:a 3}))
+            (execute 1 (applied 2 {:b 1} {:b true}))
+            [[0 :ok :change (applied 3 {:a 1} {:a true})]]
+            (execute 0 (applied 4 {:a 3} {:a true})))
+      :valid? := false
+      error-types := [:outdated-version :needless-conflict]
+      [:errors 0 :op :version] := 2))
+
+  (testing "a conflict"
+    (testing "needs a newer version of one of the resources expected"
+      (given (check-preconditions (execute 0 (conflict {:a 1 :b 1})))
+        :valid? := false
+        error-types := [:needless-conflict]
+        [:errors 0 :op :outcome] := :conflict))
+
+    (testing "can't be caused by a write of another resource"
+      (given (check-preconditions
+              (execute 0 (applied 2 {:a 1} {:a true}))
+              (execute 1 (conflict {:b 1})))
+        :valid? := false
+        error-types := [:needless-conflict]))
+
+    (testing "can be caused by a write that is still running"
+      (given (check-preconditions
+              [[0 :invoke :change]]
+              (execute 1 (conflict {:a 1 :b 1}))
+              [[0 :ok :change (applied 2 {:b 1} {:b true})]])
+        :valid? := true))
+
+    (testing "can't be caused by a write invoked after it was returned"
+      (given (check-preconditions
+              (execute 1 (conflict {:a 1 :b 1}))
+              (execute 0 (applied 2 {:b 1} {:b true})))
+        :valid? := false
+        error-types := [:needless-conflict]))
+
+    (testing "any newer version counts, not only the next one"
+      (given (check-preconditions
+              [[0 :invoke :change]]
+              (execute 1 (conflict {:a 1}))
+              (execute 2 (applied 2 {:a 1} {:a true}))
+              [[0 :ok :change (applied 3 {:a 2} {:a true})]])
+        :valid? := true)))
+
+  (testing "a failed request makes the result unknown"
+    (given (check-preconditions [[0 :invoke :change] [0 :info :change]])
+      :valid? := :unknown))
+
+  (testing "only the first errors are part of the result"
+    (given (apply check-preconditions (repeat 11 (execute 0 (conflict {:a 1}))))
+      :error-count := 11
+      [:errors count] := 10)))
+
+(deftest outcomes-test
+  (let [check #(check (checker/outcomes #{:join :leave}) (apply history %&))]
+    (testing "applied and conflicting operations of all kinds"
+      (given (check [0 :ok :join {:outcome :applied}]
+                    [0 :ok :join {:outcome :conflict}]
+                    [0 :ok :join {:outcome :conflict}]
+                    [0 :ok :leave {:outcome :applied}]
+                    [0 :ok :leave {:outcome :conflict}]
+                    [0 :ok :leave {:outcome :refused}])
+        :valid? := true
+        :count := {:join {:applied 1 :conflict 2}
+                   :leave {:applied 1 :conflict 1 :refused 1}}
+        :missing := #{}))
+
+    (testing "without conflicts, the test proves nothing"
+      (given (check [0 :ok :join {:outcome :applied}]
+                    [0 :ok :join {:outcome :conflict}]
+                    [0 :ok :leave {:outcome :applied}])
+        :valid? := :unknown
+        :missing := #{[:leave :conflict]}))
+
+    (testing "no operations"
+      (given (check)
+        :valid? := :unknown
+        [:missing count] := 4))))
+
+(deftest large-preconditions-test
+  (testing "60,000 operations are checked in a few seconds"
+    (let [ops (mapcat (fn [n]
+                        (concat (execute 0 (applied (+ 2 n) {:a (inc n)} {:a true}))
+                                (execute 1 (conflict {:a (inc n) :b 1}))))
+                      (range 30000))
+          start (System/nanoTime)]
+      (is (true? (:valid? (check-preconditions ops))))
+      (is (< (/ (- (System/nanoTime) start) 1e9) 10)))))
+
 ;; ---- Transactions over Several Patients -------------------------------------
 
 (defn- temp-dir [& _]
@@ -544,11 +722,6 @@
   [[process :invoke :read {:value (mapv (fn [patient] [:r patient nil]) (keys results))}]
    [process :ok :read {:value (mapv (fn [[patient [_ value]]] [:r patient value]) results)
                        :versions (mapv first (vals results))}]])
-
-(defn- overlap
-  "Interleaves operations so that all of them run at the same time."
-  [& ops]
-  (concat (map first ops) (map second ops)))
 
 (defn- check-versions [& ops]
   (check (checker/versions) (apply history (apply concat ops))))

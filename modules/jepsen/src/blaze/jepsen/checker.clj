@@ -1,6 +1,7 @@
 (ns blaze.jepsen.checker
-  "Checks that concurrent operations on one patient are linearizable and that
-  transactions over several patients are strictly serializable.
+  "Checks that concurrent operations on one patient are linearizable, that
+  transactions over several patients are strictly serializable and that writes
+  are applied only if their preconditions are met.
 
   Blaze orders all transactions by their logical time `t`, which is also the
   version of the patient they write. So the results of the operations contain the
@@ -22,7 +23,16 @@
   :value is a vector of `[:w patient value]` or `[:r patient value]` tuples. In
   their results, :versions contains the version of each of these patients, which
   is 0 if there is no patient. Such an operation either only writes or only
-  reads."
+  reads.
+
+  Operations that look up resources and then write some of them, if the versions
+  found are still the current ones, contain in their results:
+
+   * :outcome  - :applied, :conflict if Blaze rejected the write, or :refused if
+                 the client didn't send it
+   * :expected - a map of resource to the version expected, unless refused
+   * :version  - the version of the write, if applied
+   * :changes  - a map of each resource changed to its new content, if applied"
   (:require
    [jepsen.checker :as checker]
    [jepsen.history :as h]
@@ -284,10 +294,38 @@
   []
   (->FailingWrites))
 
+;; ---- Outdated Versions -------------------------------------------------------
+
+(defn- outdated-version-errors
+  "Returns an error for each write with a version that isn't greater than all
+  versions returned by operations completed before it was invoked.
+
+  The function `write-version` returns the version of an operation that is a
+  write or nil otherwise. The function `returned-versions` returns all versions
+  the completion of an operation contains."
+  [write-version returned-versions client-ops]
+  (->> client-ops
+       (reduce
+        (fn [{:keys [current running] :as ret} {:keys [type process] :as op}]
+          (if (= :invoke type)
+            (assoc-in ret [:running process] current)
+            (let [min-version (running process)
+                  version (write-version op)]
+              (cond-> (update ret :current #(apply max % (returned-versions op)))
+                (and version (<= version min-version))
+                (update :errors conj {:type :outdated-version :op op
+                                      :min-version min-version})))))
+        {:current 0 :running {} :errors []})
+       :errors))
+
 ;; ---- Transactions ----------------------------------------------------------
 
 (defn- write-txn? [{[[f]] :value}]
   (= :w f))
+
+(defn- write-txn-version [{:keys [versions] :as op}]
+  (when (write-txn? op)
+    (apply min versions)))
 
 (defn- write-txns [ok-ops]
   (filterv write-txn? ok-ops))
@@ -319,30 +357,13 @@
       {:type :no-matching-write :op op :patient patient :version version
        :value value})))
 
-(defn- outdated-version-errors
-  "Returns an error for each write with a version that isn't greater than all
-  versions returned by operations completed before it was invoked."
-  [client-ops]
-  (->> client-ops
-       (reduce
-        (fn [{:keys [current running] :as ret} {:keys [type process versions] :as op}]
-          (if (= :invoke type)
-            (assoc-in ret [:running process] current)
-            (let [min-version (running process)]
-              (cond-> (update ret :current #(apply max % versions))
-                (and (write-txn? op) (<= (apply min versions) min-version))
-                (update :errors conj {:type :outdated-version :op op
-                                      :min-version min-version})))))
-        {:current 0 :running {} :errors []})
-       :errors))
-
 (defn- version-errors [client-ops]
   (let [ok-ops (ok-ops client-ops)
         write-txns (write-txns ok-ops)]
     (-> (into [] (different-versions-errors write-txns))
         (into (duplicate-version-errors (group-by (comp first :versions) write-txns)))
         (into (no-matching-write-errors write-txns (remove write-txn? ok-ops)))
-        (into (outdated-version-errors client-ops)))))
+        (into (outdated-version-errors write-txn-version :versions client-ops)))))
 
 (defrecord Versions []
   checker/Checker
@@ -395,6 +416,121 @@
   []
   (->StrictSerializability))
 
+;; ---- Preconditions -----------------------------------------------------------
+
+(defn- applied? [{:keys [outcome]}]
+  (= :applied outcome))
+
+(defn- unmet-precondition-error [versions {:keys [expected] :as op}]
+  (let [current (select-keys versions (keys expected))]
+    (when (not= expected current)
+      {:type :unmet-precondition :op op :current current})))
+
+(defn- broken-invariant-error [invariant contents op]
+  (when-not (invariant contents)
+    {:type :broken-invariant :op op :contents contents}))
+
+(defn- replay-errors
+  "Applies `applied-ops` in the order of their versions.
+
+  Returns an error for each of them that expected other versions than the current
+  ones in the state right before it and for each that results in a state in which
+  `invariant` doesn't hold."
+  [invariant applied-ops]
+  (->> (sort-by :version applied-ops)
+       (reduce
+        (fn [{:keys [versions] :as ret} {:keys [version changes] :as op}]
+          (let [contents (merge (:contents ret) changes)]
+            {:versions (into versions (map (fn [resource] [resource version])) (keys changes))
+             :contents contents
+             :errors (into (:errors ret)
+                           (remove nil?)
+                           [(unmet-precondition-error versions op)
+                            (broken-invariant-error invariant contents op)])}))
+        {:versions {} :contents {} :errors []})
+       :errors))
+
+(defn- invocation-indices
+  "Returns a map of resource to a sorted map of each of its versions to the index
+  of the invocation of the write that created it."
+  [client-ops]
+  (reduce
+   (fn [ret [{:keys [index]} {:keys [version changes]}]]
+     (reduce (fn [ret resource]
+               (update ret resource (fnil assoc (sorted-map)) version index))
+             ret (keys changes)))
+   {}
+   (filterv (comp applied? second) (pair-ops client-ops))))
+
+(defn- needless-conflict-errors
+  "Returns an error for each conflict without a reason.
+
+  The reason is a newer version of one of the resources expected, created by a
+  write that was invoked before the conflict was returned."
+  [client-ops]
+  (let [invocation-indices (invocation-indices client-ops)]
+    (for [{:keys [index outcome expected] :as op} client-ops
+          :when (and (= :conflict outcome)
+                     (not-any?
+                      (fn [[resource version]]
+                        (some (fn [[_ invocation-index]] (< invocation-index index))
+                              (some-> (invocation-indices resource) (subseq > version))))
+                      expected))]
+      {:type :needless-conflict :op op})))
+
+(defn- applied-version [{:keys [version] :as op}]
+  (when (applied? op)
+    version))
+
+(defn- seen-versions [{:keys [version expected]}]
+  (cond-> (vals expected) version (conj version)))
+
+(defn- precondition-errors [invariant client-ops]
+  (let [applied-ops (filterv applied? client-ops)]
+    (-> (into [] (duplicate-version-errors (group-by :version applied-ops)))
+        (into (replay-errors invariant applied-ops))
+        (into (outdated-version-errors applied-version seen-versions client-ops))
+        (into (needless-conflict-errors client-ops)))))
+
+(defrecord Preconditions [invariant]
+  checker/Checker
+  (check [_ _ history _]
+    (let [client-ops (h/client-ops history)]
+      (if (all-ok? client-ops)
+        (errors-result (precondition-errors invariant client-ops))
+        failed-requests-result))))
+
+(defn preconditions
+  "Returns a checker that is valid if each write was applied if and only if the
+  versions it expected were the current ones and if `invariant` holds in the
+  state after each write.
+
+  The function `invariant` is called with a map of resource to its content. The
+  result is unknown if a request failed."
+  [invariant]
+  (->Preconditions invariant))
+
+(defrecord Outcomes [kinds]
+  checker/Checker
+  (check [_ _ history _]
+    (let [count-by-kind (reduce (fn [ret {:keys [f outcome]}]
+                                  (update-in ret [f outcome] (fnil inc 0)))
+                                {} (filterv (comp kinds :f) (ok-ops history)))
+          missing (into #{}
+                        (remove (partial get-in count-by-kind))
+                        (for [kind kinds outcome [:applied :conflict]]
+                          [kind outcome]))]
+      {:valid? (if (empty? missing) true :unknown)
+       :count count-by-kind
+       :missing missing})))
+
+(defn outcomes
+  "Returns a checker that is valid if at least one operation of each of `kinds`
+  was applied and at least one had a conflict. Otherwise, the result is unknown,
+  because without conflicts the test proves nothing."
+  [kinds]
+  (->Outcomes kinds))
+
 ;; ---- Checker ---------------------------------------------------------------
 
 (defn checker
@@ -413,3 +549,13 @@
    {:versions (versions)
     :strict-serializability (strict-serializability)
     :operations (operations kinds)}))
+
+(defn preconditions-checker
+  "Returns a checker of writes with preconditions, combining `preconditions` with
+  `invariant`, `outcomes` with `kinds` and `operations` with `kinds` and
+  `init-kind`, the kind of the operation that creates the resources."
+  [kinds init-kind invariant]
+  (checker/compose
+   {:preconditions (preconditions invariant)
+    :outcomes (outcomes kinds)
+    :operations (operations (conj kinds init-kind))}))

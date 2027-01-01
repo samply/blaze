@@ -47,6 +47,10 @@ resource-history-test-slow: prep
 multi-patient-test: prep
 	clojure -M:multi-patient test --concurrency 32 --time-limit 60 -n localhost:8080 --delta-time 0.0002
 
+# keeps nearly all threads waiting for a response
+on-call-test: prep
+	clojure -M:on-call test --concurrency 32 --time-limit 60 -n localhost:8080 --delta-time 0.0002
+
 cloc-prod:
 	cloc src
 

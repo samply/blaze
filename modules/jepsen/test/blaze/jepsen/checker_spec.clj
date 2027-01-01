@@ -31,3 +31,15 @@
 (s/fdef checker/transactions-checker
   :args (s/cat :kinds ::checker/kinds)
   :ret ::checker/checker)
+
+(s/fdef checker/preconditions
+  :args (s/cat :invariant ifn?)
+  :ret ::checker/checker)
+
+(s/fdef checker/outcomes
+  :args (s/cat :kinds ::checker/kinds)
+  :ret ::checker/checker)
+
+(s/fdef checker/preconditions-checker
+  :args (s/cat :kinds ::checker/kinds :init-kind keyword? :invariant ifn?)
+  :ret ::checker/checker)

@@ -1,0 +1,40 @@
+# Blaze as it runs on A5N46-O1, which is A5N46 (24 cores, 96 GiB RAM) with the
+# write-ahead logs (WAL) of the transaction log and the resource store on one
+# separate Optane SSD. Everything else is the same as in docker-compose-A5N46.yml.
+#
+# The settings follow the production configuration guide: a quarter of the RAM
+# each for the JVM heap and the block cache. Deviating from it, the thread pools
+# of the resource store and the resource indexer match the highest concurrency
+# level of the sweep and the JVM heap is fixed at its maximum size.
+services:
+  blaze:
+    # the load test scripts set IMAGE to the image of the run; the default is the
+    # locally built development image blaze:latest, which need not match the
+    # checkout
+    image: "${IMAGE:-blaze:latest}"
+    # the user that owns the data directory, so that reset.sh can empty it
+    user: "1000:1000"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms24g -Xmx24g"
+      DB_BLOCK_CACHE_SIZE: "24576"
+      DB_SCALE_FACTOR: "4"
+      DB_RESOURCE_STORE_KV_THREADS: "128"
+      DB_RESOURCE_INDEXER_THREADS: "128"
+      TRANSACTION_DB_WAL_DIR: "/app/data/transaction-wal"
+      RESOURCE_DB_WAL_DIR: "/app/data/resource-wal"
+    ports:
+    - "8080:8080"
+    - "8081:8081"
+    volumes:
+    # reset.sh deletes the contents of these host directories in front of every
+    # run. It finds the ones of the WAL, because they are mounted below /app/data.
+    - "/srv/blaze/data-load-test:/app/data"
+    - "/mnt/optane0/blaze-load-test/transaction-wal:/app/data/transaction-wal"
+    - "/mnt/optane0/blaze-load-test/resource-wal:/app/data/resource-wal"
+    healthcheck:
+      test: [ "CMD", "wget", "--spider", "http://localhost:8080/health" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s

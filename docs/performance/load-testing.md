@@ -4,11 +4,12 @@
 
 The following system was used for the performance evaluation:
 
-| System | Provider | CPU         | Cores |     RAM | SSD                           |
-|--------|----------|-------------|------:|--------:|-------------------------------|
-| A5N46  | on-prem  | Ryzen 9900X |    24 |  96 GiB | 4 TB Samsung 990 Pro          |
-| LEA47  | on-prem  | EPYC 7543P  |    16 | 128 GiB | 3.2 TB Intel P5600 over vSAN  |
-| LEA79  | on-prem  | EPYC 9555   |   128 | 512 GiB | 12.8 TB Huawei OceanDisk 300P |
+| System   | Provider | CPU         | Cores |     RAM | SSD                                                  |
+|----------|----------|-------------|------:|--------:|------------------------------------------------------|
+| A5N46    | on-prem  | Ryzen 9900X |    24 |  96 GiB | 4 TB Samsung 990 Pro                                 |
+| A5N46-O1 | on-prem  | Ryzen 9900X |    24 |  96 GiB | 4 TB Samsung 990 Pro, WALs on 16 GB Intel Optane M10 |
+| LEA47    | on-prem  | EPYC 7543P  |    16 | 128 GiB | 3.2 TB Intel P5600 over vSAN                         |
+| LEA79    | on-prem  | EPYC 9555   |   128 | 512 GiB | 12.8 TB Huawei OceanDisk 300P                        |
 
 All systems were configured according to the [Production Configuration](../production-configuration.md) guide. Deviating from it, all runs on all systems use a `DB_RESOURCE_STORE_KV_THREADS` of 128 instead of the default of 4, matching the highest concurrency level of the sweep. That variable sizes the thread pool the resource store uses to read and write resources. Every transaction hands all its resources to that pool as one unit, so the pool size caps how many transactions can write to the resource database at the same time. RocksDB merges concurrent writers into [group commits][3]: the writers waiting at any moment are batched into a single write-ahead log write followed by a single fsync, so the cost of that fsync — which dominates a write on systems with slow syncs — is shared by the whole group. With only four threads, at most four transactions can join a group, whereas 128 threads allow much larger groups and so a considerably higher write throughput. Sizing the pool to the concurrency also keeps it from becoming a queue of its own; see [Resource Store Write Concurrency](../production-configuration.md#resource-store-write-concurrency).
 
@@ -134,6 +135,124 @@ LEA79 syncs from a write cache in a few microseconds and is not disk-bound at al
 A5N46 shows the batching most clearly. Its drive syncs at only 178/s, which pins the median processing time at about 29 ms from 4 clients on — but with the batches growing along the concurrency, throughput roughly doubles with every doubling of clients: 247 transactions/s at 8 clients, 1035 at 32, 2038 at 64 and 4073 at 128 clients, nearly twenty-three transactions per fsync.
 
 The processing time never leaves that plateau: the median stays there and the q99 at about 41 ms at every level up to 128 clients, so each client waits for one fsync no matter how many others share it. That is what makes the doubling possible in the first place, and it holds only as long as the resource store has a free thread for every client — which is why these runs size its pool to the highest concurrency level of the sweep.
+
+## Doctors on Call
+
+This write test measures how many concurrent changes the two ways to [preserve invariants across requests](../consistency.md#preserving-invariants-across-requests) are able to handle: one Group with all doctors on call, updated with `If-Match`, and one PractitionerRole per doctor, updated in a transaction with `ifMatch`. So it measures how many compare-and-set (CAS) changes per second Blaze is able to handle: changes that are only accepted if the resources they are based on are still current.
+
+In the [`on-call.js`](load-testing/on-call.js) script, changes arrive at random times, regardless of how fast Blaze answers. The [transaction test](#transaction) uses a fixed number of clients instead, which slow down together with the server and so would hide an overload. Each change takes one of 50 doctors, selected at random, on or off call. It consists of the lookup and the write, and starts again immediately if the write fails with a `412 Precondition Failed`.
+
+The example is slightly unrealistic, because the test is about the CAS changes, not about a duty roster. Real teams on call are usually smaller and change far less often. At the beginning, half of the 50 doctors are on call, and because the doctors are selected at random, it stays at about half of them. So the rule that somebody has to stay on call practically never prevents a change, and the test measures the conflicts only.
+
+The PractitionerRoles benefit disproportionately from the large number of doctors. They conflict only if two changes concern the same doctor, which would happen more often with fewer doctors. With the Group, all changes concern the same resource, regardless of the number of doctors.
+
+Every measurement starts with an empty server of its own, so that it isn't affected by a previous one, like by the remains of an overload. Before it, a warm-up of 20 seconds changes other doctors with 8 clients that don't get into conflict with each other. Without it, a cold server can be overloaded at rates it handles well otherwise.
+
+The test measures 20, 50, 100, 200, 500 and 1,000 changes per second for 30 seconds each, with both ways. At most 1,000 changes are in progress at the same time, further ones are dropped.
+
+The results contain the changes accepted per second, the write attempts per accepted change, the number of changes that ended with an error, and the time from the arrival of a change until it's accepted, including all attempts. If fewer changes are accepted than arrive, the system is overloaded. With the Group, the number accepted then doesn't stay at the limit but collapses, because the changes waiting to be repeated conflict with each other.
+
+As with the transaction test, Blaze runs on the system under test itself, and the median of three runs is taken per way and rate. All three take about 40 minutes:
+
+```sh
+make on-call SYSTEM=LEA47 VERSION=1.14.1
+```
+
+Without `VERSION`, the image `blaze:latest` is tested. To test another image, like the current main branch, name it in `IMAGE` and leave out `VERSION`, because the run fails if the server reports another version:
+
+```sh
+docker pull samply/blaze:main
+IMAGE=samply/blaze:main make on-call SYSTEM=LEA47
+```
+
+The median is written to `load-testing/data/on-call/<system>.csv` and the single runs to `load-testing/data/raw/on-call/<system>-<run>.csv`. They replace the results of the previous version, and the column `version` contains the version the server reported.
+
+The script itself runs a single measurement and prints its result, which can be used for a short test:
+
+```sh
+BASE=http://localhost:8080/fhir WAY=group RATE=50 DURATION=10 k6 run on-call.js
+```
+
+### Results
+
+All three systems ran a development build of Blaze 1.15.0 with the same code. No change ended with an error. All values are the medians of three runs. In all of them, the same rates led to an overload. A few changes haven't started when a measurement ends, because of the random arrival, so about 2 % less than the given rate are accepted even without an overload. Where no changes are missing, the curves of both ways lie on top of each other.
+
+#### LEA79
+
+<OnCallChart src="load-testing/data/on-call/LEA79.csv"
+  title="Doctors on Call (Accepted Changes, LEA79)" />
+
+<OnCallChart src="load-testing/data/on-call/LEA79.csv" metric="time"
+  title="Doctors on Call (Time, LEA79)" />
+
+| Changes/s | Way               | Accepted/s | Attempts | Median [ms] | q99 [ms] |
+|----------:|-------------------|-----------:|---------:|------------:|---------:|
+|        20 | Group             |         20 |      1.0 |           2 |        4 |
+|        20 | PractitionerRoles |         20 |      1.0 |           2 |        3 |
+|        50 | Group             |         49 |      1.1 |           1 |        4 |
+|        50 | PractitionerRoles |         49 |      1.0 |           1 |        3 |
+|       100 | Group             |         98 |      1.1 |           1 |        5 |
+|       100 | PractitionerRoles |         98 |      1.0 |           1 |        3 |
+|       200 | Group             |        197 |      1.2 |           1 |        6 |
+|       200 | PractitionerRoles |        197 |      1.0 |           1 |        3 |
+|       500 | Group             |        492 |      2.5 |           2 |       30 |
+|       500 | PractitionerRoles |        492 |      1.0 |           1 |        3 |
+|     1,000 | Group             |   overload |          |             |          |
+|     1,000 | PractitionerRoles |        983 |      1.0 |           1 |        4 |
+
+#### A5N46
+
+<OnCallChart src="load-testing/data/on-call/A5N46.csv"
+  title="Doctors on Call (Accepted Changes, A5N46)" />
+
+<OnCallChart src="load-testing/data/on-call/A5N46.csv" metric="time"
+  title="Doctors on Call (Time, A5N46)" />
+
+| Changes/s | Way               | Accepted/s | Attempts | Median [ms] | q99 [ms] |
+|----------:|-------------------|-----------:|---------:|------------:|---------:|
+|        20 | Group             |         20 |      1.5 |          16 |      170 |
+|        20 | PractitionerRoles |         20 |      1.0 |          16 |       36 |
+|        50 | Group             |   overload |          |             |          |
+|        50 | PractitionerRoles |         49 |      1.0 |          15 |       50 |
+|       100 | Group             |   overload |          |             |          |
+|       100 | PractitionerRoles |         98 |      1.1 |          30 |       86 |
+|       200 | Group             |   overload |          |             |          |
+|       200 | PractitionerRoles |        196 |      1.2 |          36 |      121 |
+|       500 | Group             |   overload |          |             |          |
+|       500 | PractitionerRoles |        491 |      2.0 |          60 |      284 |
+|     1,000 | Group             |   overload |          |             |          |
+|     1,000 | PractitionerRoles |   overload |          |             |          |
+
+#### A5N46-O1
+
+A5N46-O1 is A5N46 with the write-ahead logs of the transaction log and the resource store on a separate Optane SSD.
+
+<OnCallChart src="load-testing/data/on-call/A5N46-O1.csv"
+  title="Doctors on Call (Accepted Changes, A5N46-O1)" />
+
+<OnCallChart src="load-testing/data/on-call/A5N46-O1.csv" metric="time"
+  title="Doctors on Call (Time, A5N46-O1)" />
+
+| Changes/s | Way               | Accepted/s | Attempts | Median [ms] | q99 [ms] |
+|----------:|-------------------|-----------:|---------:|------------:|---------:|
+|        20 | Group             |         20 |      1.0 |           3 |        7 |
+|        20 | PractitionerRoles |         20 |      1.0 |           3 |        5 |
+|        50 | Group             |         49 |      1.1 |           2 |        7 |
+|        50 | PractitionerRoles |         49 |      1.0 |           2 |        5 |
+|       100 | Group             |         98 |      1.2 |           2 |        7 |
+|       100 | PractitionerRoles |         98 |      1.0 |           2 |        5 |
+|       200 | Group             |        196 |      1.4 |           2 |        9 |
+|       200 | PractitionerRoles |        197 |      1.0 |           2 |        4 |
+|       500 | Group             |   overload |          |             |          |
+|       500 | PractitionerRoles |        492 |      1.0 |           2 |        5 |
+|     1,000 | Group             |   overload |          |             |          |
+|     1,000 | PractitionerRoles |        983 |      1.0 |           1 |        7 |
+
+The Group handles 500 changes per second on LEA79, 200 on A5N46-O1, but only 20 on A5N46. All changes update the same resource, so they can only be accepted one after the other. How many that are per second depends on how long a single change takes, and so mainly on the disk. At low rates, that's a median of 1 to 2 ms on LEA79, 2 to 3 ms on A5N46-O1 and 16 ms on A5N46. A5N46 and A5N46-O1 differ only in the disk of the two write-ahead logs, so moving them to a disk with fast syncs already increases the rate the Group handles from 20 to 200 changes per second.
+
+PractitionerRoles conflict only if two changes concern the same doctor, as the one going on or off call or as the other one. So changes of different doctors are accepted concurrently. LEA79 and A5N46-O1 handle all rates measured with hardly more than one attempt, and A5N46 up to 500 changes per second with two attempts.
+
+The charts of the times and the tables have no values for an overload, because they depend on how many changes are allowed to be in progress. The number accepted collapses there: with the Group at 1,000 changes per second, LEA79 accepted only 37 per second, A5N46-O1 23 and A5N46 6.
 
 [1]: <https://k6.io>
 [2]: <https://www.hl7.org/fhir/http.html#transaction>

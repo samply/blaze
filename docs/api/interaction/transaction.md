@@ -22,6 +22,10 @@ The methods `HEAD` and `PATCH` are not supported and will result in a `422 Unpro
 
 A [choice element](https://hl7.org/fhir/R4/formats.html#choice) like `Observation.value[x]` can have a value of only one type. If a resource of any entry contains values of different types, like `valueQuantity` and `valueString`, Blaze rejects the whole transaction with a `400 Bad Request` and an `OperationOutcome`. <Badge type="warning" text="Since 1.15.0"/>
 
+## Writes That Depend on Reads
+
+Because reads are executed after the writes, a transaction can't first read something and then decide, based on the result, what to write. A client that has to do this sends a read followed by a transaction with `Bundle.entry.request.ifMatch` conditions. See [Preserving Invariants Across Requests](../../consistency.md#preserving-invariants-across-requests) for an example.
+
 ## Processing Rules 
 
 References in transaction bundles are resolved according to [Resolving references in Bundles][1]. Especially absolute URIs like URNs and URLs can be used as well as relative references in entries with absolute RESTful fullUrls.

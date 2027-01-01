@@ -2021,6 +2021,9 @@ jobs:
     - name: Transaction
       run: .github/scripts/transaction.sh
 
+    - name: Doctors on Call
+      run: .github/scripts/on-call.sh
+
     - name: Transaction with Relative References
       run: .github/scripts/transaction-relative-references.sh
 
@@ -3622,6 +3625,10 @@ jobs:
       timeout-minutes: 4
       run: make -C modules/jepsen multi-patient-test
 
+    - name: Jepsen On Call Test
+      timeout-minutes: 4
+      run: make -C modules/jepsen on-call-test
+
     - name: Stop Blaze and Remove its Data
       run: docker compose -f .github/jepsen-test/docker-compose.yml down -v
 
@@ -4273,6 +4280,10 @@ jobs:
     - name: Jepsen Multi Patient Test
       timeout-minutes: 4
       run: make -C modules/jepsen multi-patient-test
+
+    - name: Jepsen On Call Test
+      timeout-minutes: 4
+      run: make -C modules/jepsen on-call-test
 
     # The log contains only the first errors, the store the whole history. It has
     # to be packed, because its directory names contain colons, which aren't
