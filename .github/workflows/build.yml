@@ -3876,9 +3876,33 @@ jobs:
       run: docker logs blaze
       if: failure()
 
-  frontend-test:
+  # Decides whether the frontend tests have to run. Pull requests and merge groups
+  # run them only if the frontend or the API of Blaze changed. Nightly runs and
+  # releases always do.
+  frontend-changes:
     if: github.event_name != 'push' || github.ref_type == 'tag'
-    needs: [ build, build-frontend-image ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    outputs:
+      changed: ${{ steps.changes.outputs.changed }}
+
+    steps:
+    - name: Check out Git repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        # the merge commit and its parents
+        fetch-depth: 2
+
+    - name: Detect Frontend Changes
+      id: changes
+      run: |
+        changed="$(.github/scripts/frontend-changed.sh "$GITHUB_EVENT_NAME")"
+        echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
+
+  frontend-test:
+    if: needs.frontend-changes.outputs.changed == 'true'
+    needs: [ build, build-frontend-image, frontend-changes ]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -3969,8 +3993,8 @@ jobs:
         path: modules/frontend-e2e/playwright-report/
 
   frontend-no-auth-test:
-    if: github.event_name != 'push' || github.ref_type == 'tag'
-    needs: [ build, build-frontend-image ]
+    if: needs.frontend-changes.outputs.changed == 'true'
+    needs: [ build, build-frontend-image, frontend-changes ]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -4277,6 +4301,7 @@ jobs:
     - openid-auth-limits-test
     - doc-copy-data-test
     - large-binary-test
+    - frontend-changes
     - frontend-test
     - frontend-no-auth-test
     - missing-resource-content-test
