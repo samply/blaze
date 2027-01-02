@@ -48,6 +48,8 @@ test "number of Operationen" "$(expand_count "http://fhir.org/VCL?v1=(http://fhi
 test_csv "ATC-A10" "$(expand "http://fhir.org/VCL?v1=(http://fhir.de/CodeSystem/bfarm/atc)concept<<A10")"
 test_csv "ATC-L03AA02" "$(expand "http://fhir.org/VCL?v1=(http://fhir.de/CodeSystem/bfarm/atc)concept<<L03AA02")"
 
+test_csv "Diagnosesubtyp" "$(expand "http://fhir.org/VCL?v1=^http://fhir.de/ValueSet/Diagnosesubtyp")"
+
 test_csv "SCT-119297000" "$(expand "http://fhir.org/VCL?v1=(http://snomed.info/sct)concept<<119297000")"
 
 test_csv "Abrechnungsart_leistung" "$(expand_filter "http://fhir.de/ValueSet/dkgev/Abrechnungsart" "leistung")"

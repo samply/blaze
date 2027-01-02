@@ -2371,6 +2371,38 @@
         ::anom/message := "Error while expanding the value set `value-set-170829`. Can't use the code system `system-180814` because it's content is not one of complete, fragment. It's content is `example`."
         :t := 1))))
 
+(deftest expand-value-set-vcl-include-value-set-test
+  (with-system-data [{ts ::ts/local} config]
+    [[[:put {:fhir/type :fhir/CodeSystem :id "0"
+             :url #fhir/uri "http://example.com/CodeSystem/a"
+             :content #fhir/code "complete"
+             :concept
+             [{:fhir/type :fhir.CodeSystem/concept
+               :code #fhir/code "code-103412"}
+              {:fhir/type :fhir.CodeSystem/concept
+               :code #fhir/code "code-103420"}]}]
+      [:put {:fhir/type :fhir/ValueSet :id "0"
+             :url #fhir/uri "http://example.com/ValueSet/a"
+             :compose
+             {:fhir/type :fhir.ValueSet/compose
+              :include
+              [{:fhir/type :fhir.ValueSet.compose/include
+                :system #fhir/uri "http://example.com/CodeSystem/a"}]}}]]]
+
+    (given @(expand-value-set ts
+              "url" (vcl-uri "^http://example.com/ValueSet/a"))
+      :fhir/type := :fhir/ValueSet
+      [:expansion :contains count] := 2
+      [:expansion :contains 0 :code] := #fhir/code "code-103412"
+      [:expansion :contains 1 :code] := #fhir/code "code-103420")
+
+    (testing "with exclusion"
+      (given @(expand-value-set ts
+                "url" (vcl-uri "^http://example.com/ValueSet/a -(http://example.com/CodeSystem/a)code-103412"))
+        :fhir/type := :fhir/ValueSet
+        [:expansion :contains count] := 1
+        [:expansion :contains 0 :code] := #fhir/code "code-103420"))))
+
 (def ^:private existing-expansion-identifier
   #fhir/uri "urn:uuid:b01db38a-3ec8-4167-a279-0bb1200624a8")
 
