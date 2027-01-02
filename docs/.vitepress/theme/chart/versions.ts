@@ -1,8 +1,9 @@
 // Version handling of the transaction load test history charts.
 //
-// A version is either a release like `1.11.0` or the commit hash of a
-// development build. Each system has at most one commit run, which is always
-// the newest version. This module is pure and free of Vite APIs, so it can be
+// A version is either a release like `1.11.0` or the one of a development build,
+// like `1.15.0-alpha.3.61+a74d4aa4f` or, for older builds, only the commit hash.
+// Each system has at most one development run, which is always the newest
+// version. This module is pure and free of Vite APIs, so it can be
 // tested with Node directly.
 import type { LegendEntry } from "./plot.ts";
 
@@ -11,7 +12,7 @@ const RELEASE = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 /** The maximum number of versions that can be selected at once. */
 const MAX_SELECTED = 2;
 
-/** Returns whether `version` is a release, otherwise it is a commit hash. */
+/** Returns whether `version` is a release, otherwise it is a development build. */
 export function isRelease(version: string): boolean {
   return RELEASE.test(version);
 }
@@ -24,21 +25,21 @@ function releaseParts(version: string): number[] {
  * Sorts `versions` from oldest to newest.
  *
  * Releases are ordered by their numeric major, minor and patch parts, so
- * `1.10.0` comes after `1.9.0`. The commit run comes last. More than one
- * commit run is an error, because only one development build can be the
- * newest.
+ * `1.10.0` comes after `1.9.0`. The development run comes last. More than
+ * one development run is an error, because only one development build can be
+ * the newest.
  */
 export function sortVersions(versions: string[]): string[] {
   const releases = versions.filter(isRelease);
-  const commits = versions.filter((version) => !isRelease(version));
-  if (commits.length > 1) {
-    throw new Error(`more than one commit run: ${commits.join(", ")}`);
+  const developments = versions.filter((version) => !isRelease(version));
+  if (developments.length > 1) {
+    throw new Error(`more than one development run: ${developments.join(", ")}`);
   }
   releases.sort((a, b) => {
     const [pa, pb] = [releaseParts(a), releaseParts(b)];
     return pa[0] - pb[0] || pa[1] - pb[1] || pa[2] - pb[2];
   });
-  return [...releases, ...commits];
+  return [...releases, ...developments];
 }
 
 /**
