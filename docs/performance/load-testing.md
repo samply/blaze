@@ -43,13 +43,13 @@ The transaction test reads the version of the system under test from its Capabil
 
 Single runs of the transaction test vary by about 5 % in throughput, so each measurement consists of three runs, of which the per-level median is published. Every run needs an empty server, so for this test k6 runs on the system under test itself, where Blaze is started via the `docker-compose-<system>.yml` of that system. In front of every run, the `reset.sh` script shuts Blaze down, deletes the contents of the host directory the Compose file mounts as data volume and of the host directories mounted below it, like separate WAL directories, starts Blaze again and waits for it to become healthy.
 
-The results of several Blaze versions are kept side by side, so that the development of the performance can be followed over time. A version is either a release like `1.10.0` or, for a development build, the commit hash the build reports as its version in the CapabilityStatement. The `transaction` target of the `Makefile` runs the test on one system, named by `SYSTEM`, against one version. To measure a release, pass its version in `VERSION`. Blaze is then started from the image `samply/blaze:<version>`, and k6 fails the run if the server reports another version:
+The results of several Blaze versions are kept side by side, so that the development of the performance can be followed over time. A version is either a release like `1.10.0` or, for a development build, the version the build reports in the CapabilityStatement, like `1.15.0-alpha.3.61+a74d4aa4f`. It is derived from the last release tag and contains the number of commits since then and the commit hash. Builds from before 1.15.0-alpha.3 report only the commit hash. The `transaction` target of the `Makefile` runs the test on one system, named by `SYSTEM`, against one version. To measure a release, pass its version in `VERSION`. Blaze is then started from the image `samply/blaze:<version>`, and k6 fails the run if the server reports another version:
 
 ```sh
 make transaction SYSTEM=LEA47 VERSION=1.10.0
 ```
 
-Without `VERSION`, the target measures a development build. Blaze is then started from the image `blaze:latest`, which has to be built on the system under test beforehand. The commit hash is not known when calling `make`, so the target takes the version from the running server:
+Without `VERSION`, the target measures a development build. Blaze is then started from the image `blaze:latest`, which has to be built on the system under test beforehand. The version is not known when calling `make`, so the target takes it from the running server:
 
 ```sh
 make transaction SYSTEM=LEA47
@@ -108,13 +108,13 @@ This write test measures the throughput and latency of small [FHIR transactions]
 
 The [`transaction.js`](load-testing/transaction.js) script repeatedly `POST`s a small transaction bundle to the FHIR base URL. Each bundle creates one Patient and one Observation, where the Observation references the Patient via a bundle-internal URN, so reference resolution is exercised as well. The Patient's birthDate and the Observation's systolic blood pressure are randomized per transaction, so the date and quantity search-param indices see a realistic spread of values instead of a single repeated entry. New resources are created on every request, so the database grows over the course of the run.
 
-All runs start from an empty database and grow it with every request, so there is no fixed dataset. The test was run on three systems to show how strongly transaction throughput depends on disk performance (see [Disk Performance](disk-perf.md)): LEA79 stores its data on a local NVMe disk with an fsync latency of a few microseconds, LEA47 accesses its disk over vSAN with an fsync latency of about 2 ms, and A5N46 uses a local consumer NVMe SSD that acknowledges a sync only once the data has reached the flash, at about 5 ms.
+All runs start from an empty database and grow it with every request, so there is no fixed dataset. The test was run on four systems to show how strongly transaction throughput depends on disk performance (see [Disk Performance](disk-perf.md)): LEA79 stores its data on a local NVMe disk with an fsync latency of a few microseconds, LEA47 accesses its disk over vSAN with an fsync latency of about 2 ms, and A5N46 uses a local consumer NVMe SSD that acknowledges a sync only once the data has reached the flash, at about 5 ms. A5N46-O1 is A5N46 with the write-ahead logs of the transaction log and the resource store on a separate Optane SSD, so it shows how much of the difference these two logs account for.
 
 ### Results
 
 Every transaction durably writes its transaction log entry and its resources before it is answered, so the disk's sync behaviour sets the processing time. It does not cap the throughput, though: the transaction log batches all transactions submitted while the previous write was in flight into a single write followed by one fsync, and the resource store group-commits its concurrent writers the same way. The batches grow with the number of concurrent clients, so throughput scales past the disk's raw fsync rate.
 
-All values are the per-level medians of three runs. The charts show the newest run of each system by default, a development build of Blaze at commit `5773c58b`, and the text below describes that run. The buttons above each chart select the versions to show, and up to two of them can be compared in the same chart.
+All values are the per-level medians of three runs. The charts show the newest run of each system by default, and the text below describes that run. It's Blaze 1.14.1 on LEA79, A5N46 and A5N46-O1, and a development build at commit `5773c58b` on LEA47. The buttons above each chart select the versions to show, and up to two of them can be compared in the same chart.
 
 <VersionedLineChart dir="load-testing/data/transaction/LEA47"
   title="Transaction (LEA47)"
@@ -126,15 +126,36 @@ LEA47 scales to about 2630 transactions/s at 32 clients — more than five trans
   title="Transaction (LEA79)"
   x-log :x-min="1" :x-max="128" :x-ticks="[1, 2, 4, 8, 16, 32, 64, 128]" />
 
-LEA79 syncs from a write cache in a few microseconds and is not disk-bound at all: throughput scales to about 12,800 transactions/s at 16 clients and grows more slowly from there, to about 16,900 at 64 and 19,600 at 128 clients, with a median processing time of 6.1 ms and a q99 of 8.8 ms at 128 clients.
+LEA79 syncs from a write cache in a few microseconds and is not disk-bound at all: throughput scales to about 12,600 transactions/s at 16 clients and grows more slowly from there, to about 16,600 at 64 and 18,100 at 128 clients, with a median processing time of 6.3 ms and a q99 of 9.2 ms at 128 clients.
 
 <VersionedLineChart dir="load-testing/data/transaction/A5N46"
   title="Transaction (A5N46)"
   x-log :x-min="1" :x-max="128" :x-ticks="[1, 2, 4, 8, 16, 32, 64, 128]" />
 
-A5N46 shows the batching most clearly. Its drive syncs at only 178/s, which pins the median processing time at about 29 ms from 4 clients on — but with the batches growing along the concurrency, throughput roughly doubles with every doubling of clients: 247 transactions/s at 8 clients, 1035 at 32, 2038 at 64 and 4073 at 128 clients, nearly twenty-three transactions per fsync.
+A5N46 shows the batching most clearly. Its drive syncs at only 178/s, which keeps the median processing time between 30 and 38 ms from 4 clients on — but with the batches growing along the concurrency, throughput roughly doubles with every doubling of clients: 227 transactions/s at 8 clients, 902 at 32, 1806 at 64 and 3565 at 128 clients, twenty transactions per fsync.
 
-The processing time never leaves that plateau: the median stays there and the q99 at about 41 ms at every level up to 128 clients, so each client waits for one fsync no matter how many others share it. That is what makes the doubling possible in the first place, and it holds only as long as the resource store has a free thread for every client — which is why these runs size its pool to the highest concurrency level of the sweep.
+The processing time never leaves that plateau: the median stays there and the q99 between 42 and 44 ms at every level up to 128 clients, so the time a client waits for the disk doesn't depend on how many others share the fsync. That is what makes the doubling possible in the first place, and it holds only as long as the resource store has a free thread for every client — which is why these runs size its pool to the highest concurrency level of the sweep.
+
+The lower throughput compared to the older versions most likely comes from the system and not from Blaze. It was slower when 1.14.1 was measured: in repeated measurements with a single client, 1.13.0 also reached only 76 to 83 transactions/s instead of 88, and 1.14.1 75 to 81.
+
+<VersionedLineChart dir="load-testing/data/transaction/A5N46-O1"
+  title="Transaction (A5N46-O1)"
+  x-log :x-min="1" :x-max="128" :x-ticks="[1, 2, 4, 8, 16, 32, 64, 128]" />
+
+A5N46-O1 differs from A5N46 only in the disk of the two write-ahead logs, but behaves like LEA79. A single client already reaches about 1,200 transactions/s instead of 77, with a median processing time of 0.5 ms instead of 12.5 ms. Throughput scales to about 10,000 transactions/s at 16 clients and grows more slowly from there, to about 15,100 at 64 and 16,100 at 128 clients, with a median processing time of 7.6 ms and a q99 of 10.9 ms at 128 clients. That's 89 % of the throughput of LEA79, which has more than five times as many cores.
+
+| Clients | A5N46 [1/s] | A5N46-O1 [1/s] | Factor | A5N46 Median [ms] | A5N46-O1 Median [ms] |
+|--------:|------------:|---------------:|-------:|------------------:|---------------------:|
+|       1 |          77 |          1,216 |   15.9 |              12.5 |                  0.5 |
+|       2 |          94 |          2,577 |   27.5 |              20.1 |                  0.5 |
+|       4 |         119 |          4,523 |   38.0 |              29.9 |                  0.7 |
+|       8 |         227 |          6,621 |   29.2 |              36.9 |                  1.0 |
+|      16 |         488 |          9,987 |   20.5 |              29.8 |                  1.4 |
+|      32 |         902 |         12,927 |   14.3 |              37.3 |                  2.2 |
+|      64 |       1,806 |         15,134 |    8.4 |              37.4 |                  4.1 |
+|     128 |       3,565 |         16,075 |    4.5 |              38.1 |                  7.6 |
+
+The gain is largest at few clients, because there are few transactions to share an fsync, so A5N46 spends most of its time waiting for the disk. With more clients, A5N46 catches up through its growing batches, but still reaches less than a quarter of the throughput of A5N46-O1 at 128 clients. Everything else, including the databases themselves, is still on the consumer SSD. So on a system with slow syncs, a small second SSD with fast syncs for these two logs is enough for such small transactions, set via [`TRANSACTION_DB_WAL_DIR`](../deployment/environment-variables.md#transaction-db-wal-dir) and [`RESOURCE_DB_WAL_DIR`](../deployment/environment-variables.md#resource-db-wal-dir).
 
 ## Doctors on Call
 

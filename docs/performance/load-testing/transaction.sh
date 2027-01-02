@@ -6,7 +6,7 @@ set -euo pipefail
 # With a release version like 1.10.0 the Blaze of the system is started from the
 # image samply/blaze:<version>. Without a version it is started from the
 # development build blaze:latest and the version is the one the server reports,
-# the commit hash of that build.
+# like 1.15.0-alpha.3.61+a74d4aa4f. It ends with the commit hash of that build.
 #
 # For every run, the Blaze of the system is restarted with an empty database via
 # reset.sh and the sweep of transaction.js is executed. The runs are written to
@@ -15,11 +15,12 @@ set -euo pipefail
 #
 # At most one development run is kept per system. So after the new median is
 # written, the medians and runs of older development versions are deleted,
-# unless the new version is a release. A release run instead deletes the
-# development run of the system whose commit is an ancestor of the release tag
-# v<version>, because the release contains that commit. If git doesn't know the
-# commit or the tag, like without fetched tags, the development run is kept and
-# a warning is printed. A failed run leaves everything as it was.
+# unless the new version is a release. Pre-releases like 1.15.0-alpha.3 count as
+# development versions. A release run instead deletes the development run of the
+# system whose commit is an ancestor of the release tag v<version>, because the
+# release contains that commit. If git doesn't know the commit or the tag, like
+# without fetched tags, the development run is kept and a warning is printed. A
+# failed run leaves everything as it was.
 #
 # The environment variable IMAGE overrides the image, like samply/blaze:main for
 # the current main branch. The version stays the one the server reports, so the
@@ -35,15 +36,28 @@ VERSION="${2:-}"
 BASE="${BASE:-http://localhost:8080/fhir}"
 RUNS="${RUNS:-1 2 3}"
 
-# Succeeds if the version is a release. Every other version is the commit hash
-# of a development build.
+# Succeeds if the version is a release. Every other version is the one of a
+# development build.
 is_release() {
   [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 }
 
-# Succeeds if the version is the commit hash of a development build.
-is_commit() {
-  [[ "$1" =~ ^[0-9a-f]{7,40}$ ]]
+# Succeeds if the version is the one of a development build: a pre-release like
+# 1.15.0-alpha.3, a pre-release with the commit hash as build metadata like
+# 1.15.0-alpha.3.61+a74d4aa4f, or only the commit hash, like the builds before
+# 1.15.0-alpha.3 report it.
+is_development() {
+  [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+(\+[0-9a-f]{7,40})?$ || "$1" =~ ^[0-9a-f]{7,40}$ ]]
+}
+
+# Prints the Git revision of the given development version: the commit hash, or
+# the tag of a pre-release without one.
+revision() {
+  case "$1" in
+    *+*) echo "${1##*+}" ;;
+    *-*) echo "v$1" ;;
+    *) echo "$1" ;;
+  esac
 }
 
 # Deletes the median and the runs of the given version of the system.
@@ -52,8 +66,8 @@ delete_version() {
   rm -f "$MEDIAN_DIR/$1.csv" "$RAW_DIR/$1"-*.csv
 }
 
-# Prints the versions of the commit runs of the system.
-commit_versions() {
+# Prints the versions of the development runs of the system.
+development_versions() {
   for FILE in "$MEDIAN_DIR"/*.csv; do
     [ -e "$FILE" ] || continue
     OLD="$(basename "$FILE" .csv)"
@@ -82,8 +96,8 @@ for RUN in $RUNS; do
     VERSION="$(curl -sSf -H 'Accept: application/fhir+json' "$BASE/metadata?_elements=software" |
       jq -r '.software.version // empty')"
 
-    if ! is_release "$VERSION" && ! is_commit "$VERSION"; then
-      echo "the software version '$VERSION' of $BASE is neither a release nor a commit hash" >&2
+    if ! is_release "$VERSION" && ! is_development "$VERSION"; then
+      echo "the software version '$VERSION' of $BASE is neither a release nor a development build" >&2
       exit 1
     fi
   fi
@@ -106,15 +120,15 @@ fi
 mv "$MEDIAN_FILE.tmp" "$MEDIAN_FILE"
 
 if is_release "$VERSION"; then
-  for OLD in $(commit_versions); do
-    if git merge-base --is-ancestor "$OLD" "v$VERSION" 2>/dev/null; then
+  for OLD in $(development_versions); do
+    if git merge-base --is-ancestor "$(revision "$OLD")" "v$VERSION" 2>/dev/null; then
       delete_version "$OLD"
     elif [ $? -ne 1 ]; then
-      echo "warning: git doesn't know the commit $OLD or the tag v$VERSION, so the commit run $OLD of $SYSTEM was kept; check with: git fetch --tags" >&2
+      echo "warning: git doesn't know the revision $(revision "$OLD") or the tag v$VERSION, so the development run $OLD of $SYSTEM was kept; check with: git fetch --tags" >&2
     fi
   done
 else
-  for OLD in $(commit_versions); do
+  for OLD in $(development_versions); do
     if [ "$OLD" != "$VERSION" ]; then
       delete_version "$OLD"
     fi
