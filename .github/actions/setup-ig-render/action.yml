@@ -1,5 +1,5 @@
 name: Set Up the Implementation Guide Render Toolchain
-description: Installs everything `make -C modules/ig publish` needs — Node for SUSHI, Java and the pinned IG Publisher, and Ruby with the locked Jekyll, which the publisher shells out to in order to assemble the HTML site. The gems, the FHIR packages and the IG template the publisher downloads are cached.
+description: Installs everything `make -C modules/ig publish` needs — Node for SUSHI, the Clojure CLI for generating the FSH of the job parameters, Java and the pinned IG Publisher, and Ruby with the locked Jekyll, which the publisher shells out to in order to assemble the HTML site. The gems, the FHIR packages and the IG template the publisher downloads are cached.
 
 runs:
   using: composite
@@ -14,6 +14,14 @@ runs:
       with:
         distribution: 'temurin'
         java-version: '25'
+
+    - name: Setup Clojure
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
+      env:
+        # renovate: datasource=github-releases depName=clojure/brew-install versioning=loose
+        CLOJURE_CLI_VERSION: 1.12.8.1698
+      with:
+        cli: ${{ env.CLOJURE_CLI_VERSION }}
 
     # Installs Jekyll and its gems as locked in modules/ig/Gemfile.lock into
     # modules/ig/vendor/bundle, cached by the lockfile. `make publish` finds them

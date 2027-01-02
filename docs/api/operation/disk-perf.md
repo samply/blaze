@@ -28,8 +28,10 @@ All parameters are optional.
 |-----------------|-------------|-------------|----------------------------------------------------------------------------------------------------------------|
 | database        | 0..1        | code        | The database directory volume to measure: `index` (default), `transaction` or `resource`                      |
 | file-size       | 0..1        | decimal     | The size of the test file in GiB, at least 1 MiB and at most 64 GiB. Defaults to 4.                           |
-| phase-duration  | 0..1        | decimal     | The duration of each run of the rand-read sweep and the fsync phase in seconds, at most 300. Defaults to 30.  |
+| phase-duration  | 0..1        | decimal     | The duration of each run of the rand-read sweep and the fsync phase in seconds, between 0.001 and 300. Defaults to 30. |
 | max-concurrency | 0..1        | positiveInt | The maximum number of concurrent reader threads of the rand-read sweep, between 1 and 1024. Defaults to 32.   |
+
+Other values are answered with `400 Bad Request` and an OperationOutcome naming the valid values. The [DiskPerfParameters](/fhir/en/StructureDefinition-DiskPerfParameters.html){target="_self"} profile describes the valid values formally.
 
 ## Out Parameters
 

@@ -29,7 +29,12 @@ ifdef IG_RELEASE
 	sed -i "s|^releaseLabel: [^ ]*|releaseLabel: release|" sushi-config.yaml
 endif
 
-build: install stamp-release
+# The FSH of the parameters of the jobs is generated from their description in the
+# job modules. It isn't committed.
+generate-fsh:
+	$(MAKE) -C ../job-fsh generate
+
+build: install stamp-release generate-fsh
 	node_modules/.bin/sushi build -s .
 
 # ImplementationGuide-blaze.json is the guide itself, not one of the conformance
@@ -65,6 +70,6 @@ publish: build bin/jekyll
 test: build validate
 
 clean:
-	rm -rf fsh-generated output temp template input-cache bin vendor .bundle
+	rm -rf fsh-generated input/fsh/generated output temp template input-cache bin vendor .bundle
 
-.PHONY: install update stamp-release build validate publish fmt lint test test-coverage cloc-prod cloc-test clean
+.PHONY: install update stamp-release generate-fsh build validate publish fmt lint test test-coverage cloc-prod cloc-test clean

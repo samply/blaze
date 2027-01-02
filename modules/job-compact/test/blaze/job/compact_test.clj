@@ -20,6 +20,9 @@
    [blaze.job-scheduler.protocols :as jsp]
    [blaze.job.compact :as job-compact]
    [blaze.job.compact-spec]
+   [blaze.job.compact.parameter :as compact-parameter]
+   [blaze.job.parameter :as parameter]
+   [blaze.job.parameter.spec]
    [blaze.job.test-util :as jtu]
    [blaze.job.util :as job-util]
    [blaze.module.test-util :refer [given-failed-system with-system]]
@@ -235,6 +238,18 @@
 (defn- processing-duration [job]
   (output-value job "processing-duration"))
 
+(deftest description-test
+  (is (s/valid? ::parameter/description compact-parameter/description)))
+
+(deftest params-test
+  (testing "reads what job writes"
+    (let [params {:database "index" :column-family "resource-as-of-index"}]
+      (is (= params (job-util/params (job-compact/job (bt/offset-date-time) params))))))
+
+  (testing "column family not existing in the database"
+    (let [params {:database "transaction" :column-family "resource-as-of-index"}]
+      (is (= params (job-util/params (job-compact/job (bt/offset-date-time) params)))))))
+
 (deftest simple-job-execution-test
   (testing "success"
     (testing "increment three times, once for each index"
@@ -271,7 +286,7 @@
           :fhir/type := :fhir/Task
           job-util/job-number := "1"
           jtu/combined-status := :failed
-          job-util/error-msg := "Missing `database` parameter."))))
+          job-util/error-msg := "Missing required parameter `database`."))))
 
   (testing "missing column-family"
     (with-system [{:blaze/keys [job-scheduler] :as system} config]
@@ -283,7 +298,7 @@
           :fhir/type := :fhir/Task
           job-util/job-number := "1"
           jtu/combined-status := :failed
-          job-util/error-msg := "Missing `column-family` parameter.")))))
+          job-util/error-msg := "Missing required parameter `column-family`.")))))
 
 (deftest on-shutdown-test
   (with-system [{:blaze.job/keys [compact]} config]

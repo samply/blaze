@@ -1,11 +1,13 @@
 (ns blaze.job.re-index
   (:require
-   [blaze.anomaly :as ba]
+   [blaze.anomaly :refer [if-ok]]
    [blaze.async.comp :as ac]
    [blaze.db.api :as d]
    [blaze.fhir.canonical :as canonical]
    [blaze.fhir.spec.type :as type]
    [blaze.job-scheduler.protocols :as p]
+   [blaze.job.parameter :as parameter]
+   [blaze.job.re-index.parameter :as re-index-parameter]
    [blaze.job.re-index.spec]
    [blaze.job.util :as job-util]
    [blaze.module :as m]
@@ -19,8 +21,6 @@
    [java.time ZoneOffset]))
 
 (set! *warn-on-reflection* true)
-
-(def ^:private parameter-system (canonical/url "CodeSystem/ReIndexJobParameter"))
 
 (def ^:private output-system (canonical/url "CodeSystem/ReIndexJobOutput"))
 
@@ -77,8 +77,8 @@
       (assoc :status #fhir/code "completed")
       (dissoc :statusReason)))
 
-(defn- search-param-url [job]
-  (-> (job-util/input-value job parameter-system "search-param-url") :value))
+(defmethod job-util/params :re-index [job]
+  (parameter/job-params re-index-parameter/description job))
 
 (defn- next-resource [job]
   (-> (job-util/output-value job output-system "next-resource") :value))
@@ -133,9 +133,6 @@
                (ac/handle (continuation context re-index job))
                (ac/then-compose identity))))))))
 
-(def ^:private missing-search-param-anom
-  (ba/incorrect "Missing search parameter URL."))
-
 (defn- re-index-total [main-node search-param-url]
   (d/with-db main-node
     #(ac/completed-future (d/re-index-total % search-param-url))))
@@ -152,7 +149,7 @@
 
 (defn- on-start
   [{:keys [main-node admin-node] :as context} job]
-  (if-let [search-param-url (search-param-url job)]
+  (if-ok [{:keys [search-param-url]} (job-util/params job)]
     (-> (re-index-total main-node search-param-url)
         (ac/handle
          (fn [total anomaly]
@@ -160,16 +157,17 @@
              (job-util/update-job admin-node job job-util/fail-job anomaly)
              (start context job search-param-url total))))
         (ac/then-compose identity))
-    (job-util/update-job admin-node job job-util/fail-job
-                         missing-search-param-anom)))
+    (partial job-util/update-job admin-node job job-util/fail-job)))
 
 (defn- on-resume
-  [{:keys [main-node] :as context} job]
-  (let [re-index (re-index-fn main-node (search-param-url job))
-        [type id] (some-> (next-resource job) (str/split #"/" 2))]
-    (-> (if type (re-index type id) (re-index))
-        (ac/handle (continuation context re-index job))
-        (ac/then-compose identity))))
+  [{:keys [main-node admin-node] :as context} job]
+  (if-ok [{:keys [search-param-url]} (job-util/params job)]
+    (let [re-index (re-index-fn main-node search-param-url)
+          [type id] (some-> (next-resource job) (str/split #"/" 2))]
+      (-> (if type (re-index type id) (re-index))
+          (ac/handle (continuation context re-index job))
+          (ac/then-compose identity)))
+    (partial job-util/update-job admin-node job job-util/fail-job)))
 
 (defmethod m/pre-init-spec :blaze.job/re-index [_]
   (s/keys :req-un [::main-node ::admin-node :blaze/clock]))

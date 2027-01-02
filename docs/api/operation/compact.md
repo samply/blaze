@@ -15,7 +15,9 @@ The operation is formally described by the [OperationDefinition](/fhir/en/Operat
 | database      | 1..1        | code | One of three possible databases: `index`, `transaction` and `resource` |
 | column-family | 1..1        | code | Name of the column family depending on the database. See below.        |
 
-The values of the parameters come from the [Database](/fhir/en/ValueSet-Database.html){target="_self"} and [ColumnFamily](/fhir/en/ValueSet-ColumnFamily.html){target="_self"} value sets, and the job the operation creates conforms to the [CompactJob](/fhir/en/StructureDefinition-CompactJob.html){target="_self"} profile.
+The values of the parameters come from the [Database](/fhir/en/ValueSet-Database.html){target="_self"} and [ColumnFamily](/fhir/en/ValueSet-ColumnFamily.html){target="_self"} value sets, and the job the operation creates conforms to the [CompactJob](/fhir/en/StructureDefinition-CompactJob.html){target="_self"} profile. The [CompactParameters](/fhir/en/StructureDefinition-CompactParameters.html){target="_self"} profile describes the valid parameters formally.
+
+Values not contained in the value sets are answered with `400 Bad Request` and an OperationOutcome naming the valid values. Whether the column family exists in the given database is only checked when the job starts. If it doesn't, the job fails.
 
 ### Column Families
 

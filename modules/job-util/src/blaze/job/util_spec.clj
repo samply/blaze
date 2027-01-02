@@ -22,6 +22,10 @@
   :args (s/cat :job :fhir/Task)
   :ret simple-keyword?)
 
+(s/fdef job-util/params
+  :args (s/cat :job :fhir/Task)
+  :ret (s/or :params (s/map-of simple-keyword? some?) :anomaly ::anom/anomaly))
+
 (s/fdef job-util/status-reason
   :args (s/cat :job :fhir/Task)
   :ret string?)

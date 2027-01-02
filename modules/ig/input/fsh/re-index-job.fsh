@@ -5,7 +5,7 @@ Id: ReIndexJobParameter
 Title: "(Re)Index Job Parameter"
 Description: "Types of the inputs of a (re)index job."
 * insert ShareableCodeSystem
-* #search-param-url "Search Param URL"
+* insert ReIndexJobParameterCodes
 
 CodeSystem: ReIndexJobOutput
 Id: ReIndexJobOutput
@@ -20,15 +20,8 @@ Description: "Types of the outputs of a (re)index job."
 Profile: ReIndexJob
 Parent: Job
 Description: "A job (re)indexing all resources of one search parameter."
-* code = JobType#re-index "(Re)Index a Search Parameter"
-* input ^slicing.discriminator.type = #pattern
-* input ^slicing.discriminator.path = "type"
-* input ^slicing.rules = #open
-* input contains searchParamUrl 1..1
-* input[searchParamUrl] ^short = "Search Param URL"
-* input[searchParamUrl] ^definition = "The URL of the Search Parameter to (re)index."
-* input[searchParamUrl].type = ReIndexJobParameter#search-param-url
-* input[searchParamUrl].value[x] only canonical
+* code = JobType#re-index
+* insert ReIndexJobInputs
 * output ^slicing.discriminator.type = #pattern
 * output ^slicing.discriminator.path = "type"
 * output ^slicing.rules = #open

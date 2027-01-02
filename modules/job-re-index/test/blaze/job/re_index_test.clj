@@ -22,7 +22,10 @@
    [blaze.fhir.writing-context]
    [blaze.job-scheduler :as js]
    [blaze.job-scheduler.protocols :as jsp]
+   [blaze.job.parameter :as parameter]
+   [blaze.job.parameter.spec]
    [blaze.job.re-index]
+   [blaze.job.re-index.parameter :as re-index-parameter]
    [blaze.job.test-util :as jtu]
    [blaze.job.util :as job-util]
    [blaze.luid :as luid]
@@ -282,7 +285,7 @@
              [(type/coding
                {:system (type/uri param-system)
                 :code #fhir/code "search-param-url"})]})
-     :value #fhir/canonical "unknown"}]))
+     :value #fhir/canonical "http://example.com/unknown"}]))
 
 (defn- output-value [job code]
   (job-util/output-value job "https://samply.github.io/blaze/fhir/CodeSystem/ReIndexJobOutput" code))
@@ -410,7 +413,7 @@
           :fhir/type := :fhir/Task
           job-util/job-number := "1"
           jtu/combined-status := :failed
-          job-util/error-msg := "Missing search parameter URL."))))
+          job-util/error-msg := "Missing required parameter `search-param-url`."))))
 
   (testing "unknown search param URL"
     (doseq [[desc param-system] [["current" (canonical/url "CodeSystem/ReIndexJobParameter")]
@@ -425,7 +428,7 @@
               :fhir/type := :fhir/Task
               job-util/job-number := "1"
               jtu/combined-status := :failed
-              job-util/error-msg := "Search parameter with URL `unknown` not found."))))))
+              job-util/error-msg := "Search parameter with URL `http://example.com/unknown` not found."))))))
 
   (testing "failing indexing at first re-index call"
     (with-redefs
@@ -529,6 +532,28 @@
      (-> (await-gate gate-2)
          (ac/then-compose-async
           (fn [_] (re-index db search-param-url start-type start-id)))))))
+
+(deftest description-test
+  (is (s/valid? ::parameter/description re-index-parameter/description)))
+
+(deftest params-test
+  (is (= {:search-param-url "http://hl7.org/fhir/SearchParameter/clinical-code"}
+         (job-util/params job-clinical-code))))
+
+(deftest resume-with-invalid-params-test
+  (with-system [{:blaze.job/keys [re-index] :blaze.db.admin/keys [node] :as system} config]
+    (let [job (assoc job-missing-search-param
+                     :id "0"
+                     :status #fhir/code "in-progress"
+                     :statusReason job-util/resumed-status-reason)]
+      (given @(-> (d/transact node [[:create job]])
+                  (ac/then-compose
+                   (fn [_]
+                     (jtu/pull-other-resource system "Task" "0")))
+                  (ac/then-compose (partial jsp/-on-resume re-index)))
+        :fhir/type := :fhir/Task
+        jtu/combined-status := :failed
+        job-util/error-msg := "Missing required parameter `search-param-url`."))))
 
 (deftest job-execution-with-pause-test
   (testing "resume from started state"

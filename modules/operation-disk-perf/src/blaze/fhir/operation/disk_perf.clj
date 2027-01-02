@@ -7,7 +7,8 @@
    [blaze.handler.util :as handler-util]
    [blaze.job-scheduler :as js]
    [blaze.job.disk-perf :as job-disk-perf]
-   [blaze.job.disk-perf.spec]
+   [blaze.job.disk-perf.parameter :as disk-perf-parameter]
+   [blaze.job.parameter :as parameter]
    [blaze.module :as m]
    [blaze.spec]
    [blaze.time :as bt]
@@ -22,28 +23,10 @@
     (= :fhir/Parameters type) body
     :else (ba/incorrect (format "Expected Parameters resource but was `%s` resource." (name type)))))
 
-(defn- coerce [spec msg]
-  (fn [value]
-    (let [value (:value value)]
-      (if (s/valid? spec value)
-        value
-        (ba/incorrect msg)))))
-
 (def ^:private param-specs
   "Specs of the optional job parameters. Missing parameters are left out so
   that the job runs with its defaults."
-  {"database"
-   {:action :copy
-    :coerce (coerce ::job-disk-perf/database "Has to be a code.")}
-   "file-size"
-   {:action :copy
-    :coerce (coerce ::job-disk-perf/file-size "Has to be a decimal between 1 MiB and 64 GiB.")}
-   "phase-duration"
-   {:action :copy
-    :coerce (coerce ::job-disk-perf/phase-duration "Has to be a decimal between 0 and 300 seconds.")}
-   "max-concurrency"
-   {:action :copy
-    :coerce (coerce ::job-disk-perf/max-concurrency "Has to be an integer between 1 and 1024.")}})
+  (parameter/param-specs disk-perf-parameter/description))
 
 (defmethod m/pre-init-spec :blaze.fhir.operation/disk-perf [_]
   (s/keys :req-un [:blaze/clock] :opt-un [:blaze/context-path]))

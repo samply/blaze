@@ -9,6 +9,7 @@
    [blaze.test-util :as tu]
    [clojure.spec.alpha :as s]
    [clojure.spec.test.alpha :as st]
+   [clojure.string :as str]
    [clojure.test :as test :refer [deftest is testing]]
    [integrant.core :as ig]
    [juxt.iota :refer [given]]
@@ -117,6 +118,20 @@
           [:issue 0 :severity] := #fhir/code "error"
           [:issue 0 :code] := #fhir/code "invalid"
           [:issue 0 :diagnostics] := #fhir/string "Invalid value for parameter `database`. Should be one of `index`, `transaction` or `resource` but was `foo`."))))
+
+  (testing "Invalid column-family parameter"
+    (with-handler [handler]
+      (let [{:keys [status body]}
+            @(handler {:body (fu/parameters "database" #fhir/code "index"
+                                            "column-family" #fhir/code "foo")})]
+
+        (is (= 400 status))
+
+        (given body
+          :fhir/type := :fhir/OperationOutcome
+          [:issue 0 :severity] := #fhir/code "error"
+          [:issue 0 :code] := #fhir/code "invalid"
+          [:issue 0 :diagnostics :value] :? #(str/starts-with? % "Invalid value for parameter `column-family`. Should be one of `")))))
 
   (testing "Missing column-family parameter"
     (with-handler [handler]

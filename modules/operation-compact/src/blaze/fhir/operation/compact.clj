@@ -7,6 +7,8 @@
    [blaze.handler.util :as handler-util]
    [blaze.job-scheduler :as js]
    [blaze.job.compact :as job-compact]
+   [blaze.job.compact.parameter :as compact-parameter]
+   [blaze.job.parameter :as parameter]
    [blaze.module :as m]
    [blaze.spec]
    [blaze.time :as bt]
@@ -20,23 +22,8 @@
     body
     (ba/incorrect (format "Expected Parameters resource but was `%s` resource." (name type)))))
 
-(defn- coerce [spec msg]
-  (fn [value]
-    (let [value (:value value)]
-      (if (s/valid? spec value)
-        value
-        (ba/incorrect (format msg value))))))
-
 (def ^:private param-specs
-  "Specs of the job parameters."
-  {"database"
-   {:action :copy
-    :required true
-    :coerce (coerce ::job-compact/database "Should be one of `index`, `transaction` or `resource` but was `%s`.")}
-   "column-family"
-   {:action :copy
-    :required true
-    :coerce (coerce ::job-compact/column-family "Has to be a column-family name.")}})
+  (parameter/param-specs compact-parameter/description))
 
 (defmethod m/pre-init-spec :blaze.fhir.operation/compact [_]
   (s/keys :req-un [:blaze/clock] :opt-un [:blaze/context-path]))

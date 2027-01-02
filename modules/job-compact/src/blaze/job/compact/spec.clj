@@ -3,6 +3,8 @@
    [blaze.db.kv.spec]
    [blaze.db.spec]
    [blaze.job.compact :as-alias job-compact]
+   [blaze.job.compact.parameter :as compact-parameter]
+   [blaze.job.parameter :as parameter]
    [clojure.spec.alpha :as s]))
 
 (s/def ::job-compact/index-db
@@ -18,10 +20,10 @@
   :blaze.db/node)
 
 (s/def ::job-compact/database
-  #{"index" "transaction" "resource"})
+  (parameter/value-spec compact-parameter/description "database"))
 
 (s/def ::job-compact/column-family
-  string?)
+  (parameter/value-spec compact-parameter/description "column-family"))
 
 (s/def ::job-compact/params
   (s/keys :opt-un [::job-compact/database ::job-compact/column-family]))

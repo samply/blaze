@@ -12,37 +12,8 @@ Usage: #definition
 * system = true
 * type = false
 * instance = false
-* parameter[+]
-  * name = #database
-  * use = #in
-  * min = 0
-  * max = "1"
-  * documentation = "The name of the database on which directory volume the benchmark runs. Defaults to index."
-  * type = #code
-  * binding
-    * strength = #required
-    * valueSet = "https://blaze-server.org/fhir/ValueSet/Database"
-* parameter[+]
-  * name = #file-size
-  * use = #in
-  * min = 0
-  * max = "1"
-  * documentation = "The size of the test file to write and read in GiB, at least 1 MiB and at most 64 GiB. Defaults to 4."
-  * type = #decimal
-* parameter[+]
-  * name = #phase-duration
-  * use = #in
-  * min = 0
-  * max = "1"
-  * documentation = "The duration of the random read and the fsync phase in seconds, at most 300. Defaults to 30."
-  * type = #decimal
-* parameter[+]
-  * name = #max-concurrency
-  * use = #in
-  * min = 0
-  * max = "1"
-  * documentation = "The maximum number of concurrent reader threads of the random read sweep, between 1 and 1024. The sweep measures one run per concurrency level, doubling the number of readers from 1 up to the maximum. Defaults to 32."
-  * type = #positiveInt
+* inputProfile = Canonical(DiskPerfParameters)
+* insert DiskPerfOperationParameters
 * parameter[+]
   * name = #seq-write-throughput
   * use = #out
@@ -164,3 +135,22 @@ Usage: #definition
   * max = "1"
   * documentation = "The duration the whole benchmark took in seconds."
   * type = #Quantity
+
+Profile: DiskPerfParameters
+Parent: Parameters
+Id: DiskPerfParameters
+Title: "Disk Performance Parameters"
+Description: "The in parameters of the $disk-perf operation."
+* insert DiskPerfParametersSlices
+
+Instance: DiskPerfParametersExample
+InstanceOf: DiskPerfParameters
+Description: "The in parameters of a measurement of the disk of the index database."
+* parameter[database].name = "database"
+* parameter[database].valueCode = #index
+* parameter[fileSize].name = "file-size"
+* parameter[fileSize].valueDecimal = 4
+* parameter[phaseDuration].name = "phase-duration"
+* parameter[phaseDuration].valueDecimal = 30
+* parameter[maxConcurrency].name = "max-concurrency"
+* parameter[maxConcurrency].valuePositiveInt = 32

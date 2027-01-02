@@ -28,6 +28,7 @@
    [blaze.interaction.search-type]
    [blaze.interaction.search.util :as search-util]
    [blaze.job-scheduler :as js]
+   [blaze.job-scheduler.protocols :as jsp]
    [blaze.middleware.fhir.db-spec]
    [blaze.middleware.fhir.output-spec]
    [blaze.middleware.fhir.resource-spec]
@@ -54,7 +55,8 @@
    [ring.core.protocols :as rp]
    [taoensso.timbre :as log])
   (:import
-   [java.io ByteArrayOutputStream]
+   [java.io ByteArrayInputStream ByteArrayOutputStream]
+   [java.nio.charset StandardCharsets]
    [java.nio.file Files]
    [java.nio.file.attribute FileAttribute]
    [java.time Instant]))
@@ -67,6 +69,19 @@
 
 (defn- new-temp-dir! []
   (str (Files/createTempDirectory "blaze" (make-array FileAttribute 0))))
+
+(defmethod ig/init-key ::idle-job-handler
+  [_ _]
+  ;; leaves jobs ready, so that the tests don't race with their execution
+  (reify jsp/JobHandler
+    (-on-start [_ job]
+      (ac/completed-future job))
+    (-on-resume [_ job]
+      (ac/completed-future job))
+    (-on-cancel [_ job]
+      (ac/completed-future job))
+    (-on-pause [_ _])
+    (-on-shutdown [_ _])))
 
 (defn- config! []
   (let [dir (new-temp-dir!)]
@@ -220,7 +235,6 @@
      :blaze/admin-api
      {:context-path "/fhir"
       :admin-node (ig/ref :blaze.db.admin/node)
-      :validator (ig/ref :blaze.admin-api/validator)
       :parsing-context (ig/ref :blaze.fhir.parsing-context/default)
       :writing-context (ig/ref :blaze.fhir/writing-context)
       :job-scheduler (ig/ref :blaze/job-scheduler)
@@ -234,12 +248,15 @@
       :clock (ig/ref :blaze.test/fixed-clock)
       :rng-fn (ig/ref :blaze.test/fixed-rng-fn)}
 
-     :blaze.admin-api/validator {}
-
      :blaze/job-scheduler
      {:node (ig/ref :blaze.db.admin/node)
+      :handlers {:blaze.job/compact (ig/ref ::idle-job-handler)
+                 :blaze.job/disk-perf (ig/ref ::idle-job-handler)
+                 :blaze.job/re-index (ig/ref ::idle-job-handler)}
       :clock (ig/ref :blaze.test/fixed-clock)
       :rng-fn (ig/ref :blaze.test/fixed-rng-fn)}
+
+     ::idle-job-handler {}
 
      :blaze.interaction/read {}
 
@@ -284,27 +301,20 @@
       :reason := ::ig/build-failed-spec
       [:cause-data ::s/problems 0 :pred] := `(fn ~'[%] (contains? ~'% :context-path))
       [:cause-data ::s/problems 1 :pred] := `(fn ~'[%] (contains? ~'% :admin-node))
-      [:cause-data ::s/problems 2 :pred] := `(fn ~'[%] (contains? ~'% :validator))
-      [:cause-data ::s/problems 3 :pred] := `(fn ~'[%] (contains? ~'% :parsing-context))
-      [:cause-data ::s/problems 4 :pred] := `(fn ~'[%] (contains? ~'% :writing-context))
-      [:cause-data ::s/problems 5 :pred] := `(fn ~'[%] (contains? ~'% :job-scheduler))
-      [:cause-data ::s/problems 6 :pred] := `(fn ~'[%] (contains? ~'% :read-job-handler))
-      [:cause-data ::s/problems 7 :pred] := `(fn ~'[%] (contains? ~'% :history-job-handler))
-      [:cause-data ::s/problems 8 :pred] := `(fn ~'[%] (contains? ~'% :search-type-job-handler))
-      [:cause-data ::s/problems 9 :pred] := `(fn ~'[%] (contains? ~'% :settings))
-      [:cause-data ::s/problems 10 :pred] := `(fn ~'[%] (contains? ~'% :features))))
+      [:cause-data ::s/problems 2 :pred] := `(fn ~'[%] (contains? ~'% :parsing-context))
+      [:cause-data ::s/problems 3 :pred] := `(fn ~'[%] (contains? ~'% :writing-context))
+      [:cause-data ::s/problems 4 :pred] := `(fn ~'[%] (contains? ~'% :job-scheduler))
+      [:cause-data ::s/problems 5 :pred] := `(fn ~'[%] (contains? ~'% :read-job-handler))
+      [:cause-data ::s/problems 6 :pred] := `(fn ~'[%] (contains? ~'% :history-job-handler))
+      [:cause-data ::s/problems 7 :pred] := `(fn ~'[%] (contains? ~'% :search-type-job-handler))
+      [:cause-data ::s/problems 8 :pred] := `(fn ~'[%] (contains? ~'% :settings))
+      [:cause-data ::s/problems 9 :pred] := `(fn ~'[%] (contains? ~'% :features))))
 
   (testing "missing admin-node"
     (given-failed-system (update (config!) :blaze/admin-api dissoc :admin-node)
       :key := :blaze/admin-api
       :reason := ::ig/build-failed-spec
       [:cause-data ::s/problems 0 :pred] := `(fn ~'[%] (contains? ~'% :admin-node))))
-
-  (testing "missing validator"
-    (given-failed-system (update (config!) :blaze/admin-api dissoc :validator)
-      :key := :blaze/admin-api
-      :reason := ::ig/build-failed-spec
-      [:cause-data ::s/problems 0 :pred] := `(fn ~'[%] (contains? ~'% :validator))))
 
   (testing "missing parsing-context"
     (given-failed-system (update (config!) :blaze/admin-api dissoc :parsing-context)
@@ -788,7 +798,7 @@
 (defn- re-index-job [base]
   {:fhir/type :fhir/Task
    :meta (type/meta {:profile [(type/canonical (str base "/StructureDefinition/ReIndexJob"))]})
-   :status #fhir/code "draft"
+   :status #fhir/code "ready"
    :intent #fhir/code "order"
    :code (type/codeable-concept
           {:coding
@@ -809,7 +819,7 @@
 (defn- compact-job [base]
   {:fhir/type :fhir/Task
    :meta (type/meta {:profile [(type/canonical (str base "/StructureDefinition/CompactJob"))]})
-   :status #fhir/code "draft"
+   :status #fhir/code "ready"
    :intent #fhir/code "order"
    :code (type/codeable-concept
           {:coding
@@ -848,7 +858,7 @@
 (def ^:private disk-perf-job
   {:fhir/type :fhir/Task
    :meta (type/meta {:profile [(type/canonical (str canonical/base "/StructureDefinition/DiskPerfJob"))]})
-   :status #fhir/code "draft"
+   :status #fhir/code "ready"
    :intent #fhir/code "order"
    :code (type/codeable-concept
           {:coding
@@ -869,6 +879,29 @@
                                                      :code #fhir/code "s"})
     (disk-perf-input "max-concurrency" #fhir/positiveInt 32)]})
 
+(defn- async-interaction-job [base]
+  (letfn [(input [code value]
+            {:fhir/type :fhir.Task/input
+             :type (type/codeable-concept
+                    {:coding
+                     [(type/coding
+                       {:system (type/uri (str base "/CodeSystem/AsyncInteractionJobParameter"))
+                        :code (type/code code)})]})
+             :value value})]
+    {:fhir/type :fhir/Task
+     :meta (type/meta {:profile [(type/canonical (str base "/StructureDefinition/AsyncInteractionJob"))]})
+     :status #fhir/code "ready"
+     :intent #fhir/code "order"
+     :code (type/codeable-concept
+            {:coding
+             [(type/coding
+               {:system (type/uri (str base "/CodeSystem/JobType"))
+                :code #fhir/code "async-interaction"})]})
+     :authoredOn #fhir/dateTime #system/date-time "2024-04-13T10:05:20.927Z"
+     :input
+     [(input "bundle" #fhir/Reference{:reference #fhir/string "Bundle/0"})
+      (input "t" #fhir/unsignedInt 0)]}))
+
 ;; a re-index job carrying both canonicals in every sliced element, as a fully
 ;; migrated client (or Blaze's own normalization) produces it
 (def re-index-job-both
@@ -886,7 +919,33 @@
                                      :code #fhir/code "search-param-url"})
                       [canonical/base canonical/old-base]))))
 
+(def ^:private service-request-xml
+  "A resource of another type that looks like a disk-perf job."
+  (str "<ServiceRequest xmlns=\"http://hl7.org/fhir\">"
+       "<meta><profile value=\"https://blaze-server.org/fhir/StructureDefinition/DiskPerfJob\"/></meta>"
+       "<status value=\"ready\"/><intent value=\"order\"/>"
+       "<code><coding><system value=\"https://blaze-server.org/fhir/CodeSystem/JobType\"/><code value=\"disk-perf\"/></coding></code>"
+       "<authoredOn value=\"2024-04-13T10:05:20.927Z\"/>"
+       "</ServiceRequest>"))
+
 (deftest create-job-test
+  (testing "wrong resource type in XML"
+    (with-handler [handler] (config!) []
+      (let [{:keys [status body]}
+            @(handler
+              {:request-method :post
+               :uri "/fhir/__admin/Task"
+               :headers {"content-type" "application/fhir+xml"}
+               :body (ByteArrayInputStream. (.getBytes ^String service-request-xml StandardCharsets/UTF_8))})]
+
+        (is (= 400 status))
+
+        (given body
+          "resourceType" := "OperationOutcome"
+          ["issue" 0 "severity"] := "error"
+          ["issue" 0 "code"] := "value"
+          ["issue" 0 "diagnostics"] := "Incorrect resource type `ServiceRequest`. Expected type is `Task`."))))
+
   (testing "no profile"
     (with-handler [handler {:blaze.test/keys [json-writer]}] (config!) []
       (let [{:keys [status body]}
@@ -896,7 +955,7 @@
                :headers {"content-type" "application/fhir+json"}
                :body (json-writer
                       {:fhir/type :fhir/Task
-                       :status #fhir/code "draft"
+                       :status #fhir/code "ready"
                        :intent #fhir/code "order"})})]
 
         (is (= 400 status))
@@ -917,7 +976,7 @@
                :body (json-writer
                       {:fhir/type :fhir/Task
                        :meta #fhir/Meta{:profile [#fhir/canonical "https://samply.github.io/blaze/fhir/StructureDefinition/Foo"]}
-                       :status #fhir/code "draft"
+                       :status #fhir/code "ready"
                        :intent #fhir/code "order"})})]
 
         (is (= 400 status))
@@ -928,7 +987,40 @@
           ["issue" 0 "code"] := "value"
           ["issue" 0 "details" "text"] := "No allowed profile found."))))
 
-  (testing "a job carrying both canonicals validates against both profiles"
+  (testing "async interaction job"
+    (with-handler [handler {:blaze.test/keys [json-writer]}] (config!) []
+      (let [{:keys [status body]}
+            @(handler
+              {:request-method :post
+               :uri "/fhir/__admin/Task"
+               :headers {"content-type" "application/fhir+json"}
+               :body (json-writer (async-interaction-job canonical/base))})]
+
+        (is (= 400 status))
+
+        (given body
+          "resourceType" := "OperationOutcome"
+          ["issue" 0 "details" "text"] := "No allowed profile found."))))
+
+  (testing "a job with status other than ready"
+    (with-handler [handler {:blaze.test/keys [json-writer]}] (config!) []
+      (let [{:keys [status body]}
+            @(handler
+              {:request-method :post
+               :uri "/fhir/__admin/Task"
+               :headers {"content-type" "application/fhir+json"}
+               :body (json-writer (assoc (re-index-job canonical/base) :status #fhir/code "draft"))})]
+
+        (is (= 400 status))
+
+        (given body
+          "resourceType" := "OperationOutcome"
+          ["issue" 0 "severity"] := "error"
+          ["issue" 0 "code"] := "value"
+          ["issue" 0 "diagnostics"] := "Invalid value for `Task.status`. Should be `ready` but was `draft`."
+          ["issue" 0 "expression"] := ["Task.status"]))))
+
+  (testing "a job carrying both canonicals is accepted"
     (with-handler [handler {:blaze.test/keys [json-writer]}] (config!) []
       (let [{:keys [status]}
             @(handler
@@ -953,7 +1045,9 @@
 
           (given body
             "resourceType" := "OperationOutcome"
-            ["issue" 0 "severity"] := "error"))))
+            ["issue" 0 "severity"] := "error"
+            ["issue" 0 "code"] := "value"
+            ["issue" 0 "diagnostics"] := "Invalid value for parameter `database`. Should be one of `index`, `transaction` or `resource` but was `foo`."))))
 
     (testing "out-of-range parameter values are rejected"
       (with-handler [handler {:blaze.test/keys [json-writer]}] (config!) []
@@ -1003,7 +1097,7 @@
             ["code" "coding" count] := 1
             ["code" "coding" 0 "system"] := "https://blaze-server.org/fhir/CodeSystem/JobType"
             ["code" "coding" 0 "code"] := "disk-perf"
-            "status" := "draft")))))
+            "status" := "ready")))))
 
   (doseq [base [canonical/base canonical/old-base]]
     (testing base
@@ -1021,8 +1115,9 @@
             (given body
               "resourceType" := "OperationOutcome"
               ["issue" 0 "severity"] := "error"
-              ["issue" 0 "code"] := "structure"
-              ["issue" 0 "diagnostics"] := (str "Task.code: minimum required = 1, but only found 0 (from " base "/StructureDefinition/ReIndexJob)")))))
+              ["issue" 0 "code"] := "required"
+              ["issue" 0 "diagnostics"] := "Missing required element `Task.code`."
+              ["issue" 0 "expression"] := ["Task.code"]))))
 
       (testing "missing authoredOn"
         (with-handler [handler {:blaze.test/keys [json-writer]}] (config!) []
@@ -1038,8 +1133,9 @@
             (given body
               "resourceType" := "OperationOutcome"
               ["issue" 0 "severity"] := "error"
-              ["issue" 0 "code"] := "structure"
-              ["issue" 0 "diagnostics"] := (str "Task.authoredOn: minimum required = 1, but only found 0 (from " base "/StructureDefinition/ReIndexJob)")))))
+              ["issue" 0 "code"] := "required"
+              ["issue" 0 "diagnostics"] := "Missing required element `Task.authoredOn`."
+              ["issue" 0 "expression"] := ["Task.authoredOn"]))))
 
       (testing "wrong code"
         (with-handler [handler {:blaze.test/keys [json-writer]}] (config!) []
@@ -1056,7 +1152,8 @@
               "resourceType" := "OperationOutcome"
               ["issue" 0 "severity"] := "error"
               ["issue" 0 "code"] := "value"
-              ["issue" 0 "diagnostics"] := (str "The pattern [system " base "/CodeSystem/JobType, code re-index, and display '(Re)Index a Search Parameter'] defined in the profile " base "/StructureDefinition/ReIndexJob not found. Issues: [ValidationMessage[level=ERROR,type=VALUE,location=Task.code.coding.code,message=Value is 'compact' but is fixed to 're-index' in the profile " base "/StructureDefinition/ReIndexJob#Task], ValidationMessage[level=ERROR,type=VALUE,location=Task.code.coding.display,message=Value is 'Compact a Database Column Family' but is fixed to '(Re)Index a Search Parameter' in the profile " base "/StructureDefinition/ReIndexJob#Task]]")))))
+              ["issue" 0 "diagnostics"] := "The code doesn't fit to the profile. Should contain the code `re-index` of the system `https://blaze-server.org/fhir/CodeSystem/JobType`."
+              ["issue" 0 "expression"] := ["Task.code"]))))
 
       (testing "re-index job"
         (testing "non-absolute search-param-url"
@@ -1073,8 +1170,9 @@
               (given body
                 "resourceType" := "OperationOutcome"
                 ["issue" 0 "severity"] := "error"
-                ["issue" 0 "code"] := "invalid"
-                ["issue" 0 "diagnostics"] := "Canonical URLs must be absolute URLs if they are not fragment references (foo)"))))
+                ["issue" 0 "code"] := "value"
+                ["issue" 0 "diagnostics"] := "Invalid value for parameter `search-param-url`. Should be an absolute URL but was `foo`."
+                ["issue" 0 "expression"] := ["Task.input"]))))
 
         (with-handler [handler {:blaze.test/keys [json-writer]}] (config!) []
           (let [{:keys [status headers body]}
@@ -1101,7 +1199,7 @@
               ["identifier" 0 "value"] := "1"
               ["identifier" 1 "system"] := "https://samply.github.io/blaze/fhir/sid/JobNumber"
               ["identifier" 1 "value"] := "1"
-              "status" := "draft"))))
+              "status" := "ready"))))
 
       (testing "compact job"
         (testing "unknown database code"
@@ -1118,12 +1216,10 @@
               (given body
                 "resourceType" := "OperationOutcome"
                 ["issue" 0 "severity"] := "error"
-                ["issue" 0 "code"] := "not-found"
-                ["issue" 0 "diagnostics"] := (str "The System URI could not be determined for the code 'foo' in the ValueSet '" base "/ValueSet/Database'")
-                ["issue" 1 "severity"] := "error"
-                ["issue" 1 "code"] := "code-invalid"
-                ["issue" 1 "diagnostics"] :# ".*foo.*"
-                ["issue" 1 "diagnostics"] :# ".*Database Value Set.*"))))
+                ["issue" count] := 1
+                ["issue" 0 "code"] := "value"
+                ["issue" 0 "diagnostics"] := "Invalid value for parameter `database`. Should be one of `index`, `transaction` or `resource` but was `foo`."
+                ["issue" 0 "expression"] := ["Task.input"]))))
 
         (with-handler [handler {:blaze.test/keys [json-writer]}] (config!) []
           (let [{:keys [status headers body]}
@@ -1150,7 +1246,7 @@
               ["identifier" 0 "value"] := "1"
               ["identifier" 1 "system"] := "https://samply.github.io/blaze/fhir/sid/JobNumber"
               ["identifier" 1 "value"] := "1"
-              "status" := "draft")))))))
+              "status" := "ready")))))))
 
 (deftest read-job-test
   (testing "existing job"
@@ -1181,7 +1277,7 @@
           ["code" "coding" 1 "system"] := "https://samply.github.io/blaze/fhir/CodeSystem/JobType"
           ["input" 0 "type" "coding" 0 "system"] := "https://blaze-server.org/fhir/CodeSystem/ReIndexJobParameter"
           ["input" 0 "type" "coding" 1 "system"] := "https://samply.github.io/blaze/fhir/CodeSystem/ReIndexJobParameter"
-          "status" := "draft"))))
+          "status" := "ready"))))
 
   (testing "non-existing job"
     (with-handler [handler] (config!) []
@@ -1277,7 +1373,7 @@
           @(handler
             {:request-method :get
              :uri "/fhir/__admin/Task"
-             :params {"status" "draft"}})]
+             :params {"status" "ready"}})]
 
       (is (= 200 status))
 
@@ -1302,7 +1398,7 @@
           "id" := "AAAAAAAAAAAAAAAA"
           ["meta" "versionId"] := "2"
           ["meta" "lastUpdated"] := (str Instant/EPOCH)
-          "status" := "draft")))))
+          "status" := "ready")))))
 
 (deftest pause-job-test
   (with-redefs
