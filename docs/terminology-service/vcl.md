@@ -23,3 +23,11 @@ The VCL documentation can be found [here](https://build.fhir.org/ig/FHIR/ig-guid
 (http://loinc.org)COMPONENT=LP14449-0
 (http://loinc.org)PROPERTY/"Susc|CCnc"
 ```
+
+## Including Value Sets <Badge type="warning" text="Since 1.15.0"/>
+
+The codes of another value set can be included by putting a `^` in front of its URL. The value set has to be stored on the server.
+
+```
+^http://fhir.de/ValueSet/Diagnosesubtyp
+```
