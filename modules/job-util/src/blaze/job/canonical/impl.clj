@@ -54,8 +54,10 @@
     (canonical/both-codings coding)
     [coding]))
 
-(defn- upgrade-profiles [profile]
-  (mapv type/canonical (canonical/both-urls (:value profile))))
+(defn- upgrade-profiles [{url :value :as profile}]
+  (if url
+    (mapv type/canonical (canonical/both-urls url))
+    [profile]))
 
 (defn- downgrade-profiles [profile]
   (if (contains? v0-1-0-profiles (current-path (:value profile)))

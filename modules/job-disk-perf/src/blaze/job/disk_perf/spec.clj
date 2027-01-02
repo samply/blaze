@@ -3,6 +3,8 @@
    [blaze.db.spec]
    [blaze.executors :as ex]
    [blaze.job.disk-perf :as-alias job-disk-perf]
+   [blaze.job.disk-perf.parameter :as disk-perf-parameter]
+   [blaze.job.parameter :as parameter]
    [blaze.spec]
    [clojure.spec.alpha :as s]))
 
@@ -19,16 +21,16 @@
   pos-int?)
 
 (s/def ::job-disk-perf/database
-  string?)
+  (parameter/value-spec disk-perf-parameter/description "database"))
 
 (s/def ::job-disk-perf/file-size
-  (s/and decimal? #(<= 0.0009765625M % 64M)))
+  (parameter/value-spec disk-perf-parameter/description "file-size"))
 
 (s/def ::job-disk-perf/phase-duration
-  (s/and decimal? #(< 0M %) #(<= % 300M)))
+  (parameter/value-spec disk-perf-parameter/description "phase-duration"))
 
 (s/def ::job-disk-perf/max-concurrency
-  (s/int-in 1 1025))
+  (parameter/value-spec disk-perf-parameter/description "max-concurrency"))
 
 (s/def ::job-disk-perf/params
   (s/keys :opt-un [::job-disk-perf/database ::job-disk-perf/file-size

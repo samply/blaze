@@ -23,6 +23,19 @@
       [:input 0 :type :coding 0 :system] := #fhir/uri "https://blaze-server.org/fhir/CodeSystem/ReIndexJobParameter"
       [:input 0 :type :coding 1 :system] := #fhir/uri "https://samply.github.io/blaze/fhir/CodeSystem/ReIndexJobParameter")))
 
+(deftest upgrade-without-value-test
+  (testing "profiles and systems without a value are kept"
+    (let [profile #fhir/canonical{:extension [#fhir/Extension{:url "foo"}]}
+          coding #fhir/Coding{:code #fhir/code "bar"}]
+      (given (impl/upgrade
+              (-> (jtu/job canonical/old-base)
+                  (update-in [:meta :profile] conj profile)
+                  (update-in [:code :coding] conj coding)))
+        [:meta :profile count] := 3
+        [:meta :profile 2] := profile
+        [:code :coding count] := 3
+        [:code :coding 2] := coding))))
+
 (deftest downgrade-test
   (testing "every 0.1.0 coded value and profile of a current job gains the legacy canonical, current first"
     (given (impl/downgrade (jtu/job canonical/base))

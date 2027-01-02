@@ -2,13 +2,15 @@
   "The compaction job calls blaze.db.kv/compact! for one column family."
   (:refer-clojure :exclude [str])
   (:require
-   [blaze.anomaly :as ba :refer [when-ok if-ok]]
+   [blaze.anomaly :as ba :refer [if-ok]]
    [blaze.async.comp :as ac]
    [blaze.db.kv :as kv]
    [blaze.fhir.canonical :as canonical]
    [blaze.fhir.spec.type :as type]
    [blaze.job-scheduler.protocols :as p]
+   [blaze.job.compact.parameter :as compact-parameter]
    [blaze.job.compact.spec]
+   [blaze.job.parameter :as parameter]
    [blaze.job.util :as job-util]
    [blaze.module :as m]
    [blaze.util :as u :refer [str]]
@@ -17,8 +19,6 @@
    [taoensso.timbre :as log]))
 
 (set! *warn-on-reflection* true)
-
-(def ^:private parameter-system (canonical/url "CodeSystem/CompactJobParameter"))
 
 (def ^:private output-system (canonical/url "CodeSystem/CompactJobOutput"))
 
@@ -71,19 +71,12 @@
       (assoc :status #fhir/code "completed")
       (dissoc :statusReason)))
 
-(defn- database* [job]
-  (or (:value (job-util/input-value job parameter-system "database"))
-      (ba/incorrect "Missing `database` parameter.")))
+(defmethod job-util/params :compact [job]
+  (parameter/job-params compact-parameter/description job))
 
-(defn- database [context job]
-  (when-ok [database (database* job)]
-    (get context (keyword (str database "-db"))
-         (ba/incorrect (format "Unknown database `%s`." database)))))
-
-(defn- column-family [job]
-  (or (some-> (job-util/input-value job parameter-system "column-family")
-              :value keyword)
-      (ba/incorrect "Missing `column-family` parameter.")))
+(defn- find-database [context database]
+  (get context (keyword (str database "-db"))
+       (ba/incorrect (format "Unknown database `%s`." database))))
 
 (defn- assoc-duration [start result]
   (assoc result :duration (u/duration-s start)))
@@ -92,12 +85,12 @@
   (ac/then-apply future (partial assoc-duration (System/nanoTime))))
 
 (defn- on-start [{:keys [admin-node] :as context} job]
-  (if-ok [database (database context job)
-          column-family (column-family job)]
+  (if-ok [{:keys [database column-family]} (job-util/params job)
+          database (find-database context database)]
     (-> (job-util/update-job admin-node job start-job)
         (ac/then-compose
          (fn [job]
-           (-> (kv/compact! database column-family)
+           (-> (kv/compact! database (keyword column-family))
                (time-future)
                (ac/then-compose
                 (partial job-util/update-job admin-node job complete-job))))))

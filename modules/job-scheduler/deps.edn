@@ -1,25 +1,12 @@
-{:paths ["src" "target/generated-resources"]
-
- :deps
+{:deps
  {blaze/db
   {:local/root "../db"}
 
   blaze/job-util
   {:local/root "../job-util"}}
 
- :deps/prep-lib
- {:alias :build
-  :fn copy-profiles
-  :ensure "target/generated-resources"}
-
  :aliases
- {:build
-  {:deps
-   {io.github.clojure/tools.build
-    {:git/tag "v0.10.14" :git/sha "1176afd"}}
-   :ns-default build}
-
-  :test
+ {:test
   {:extra-paths ["test"]
 
    :extra-deps

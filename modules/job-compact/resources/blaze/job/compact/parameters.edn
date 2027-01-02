@@ -1,0 +1,15 @@
+{:id "compact"
+ :name "Compact"
+ :parameters
+ [{:code "database"
+   :type :code
+   :required true
+   :value-set "Database"
+   :short "Database"
+   :definition "The name of the database holding the column family."}
+  {:code "column-family"
+   :type :code
+   :required true
+   :value-set "ColumnFamily"
+   :short "Column Family"
+   :definition "The name of the column family to compact. Which column families exist depends on the database."}]}

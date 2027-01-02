@@ -3,10 +3,7 @@ Id: DiskPerfJobParameter
 Title: "Disk Performance Job Parameter"
 Description: "Types of the inputs of a disk performance job."
 * insert ShareableCodeSystem
-* #database "Database"
-* #file-size "File Size"
-* #phase-duration "Phase Duration"
-* #max-concurrency "Max Concurrency"
+* insert DiskPerfJobParameterCodes
 
 CodeSystem: DiskPerfJobOutput
 Id: DiskPerfJobOutput
@@ -76,44 +73,8 @@ Description: "All ratings of the overall disk performance score."
 Profile: DiskPerfJob
 Parent: Job
 Description: "A job measuring the performance of the disk volume of one of the database directories of Blaze."
-* code = JobType#disk-perf "Measure Disk Performance"
-* input ^slicing.discriminator.type = #pattern
-* input ^slicing.discriminator.path = "type"
-* input ^slicing.rules = #open
-* input contains database 0..1
-* input[database] ^short = "Database"
-* input[database] ^definition = "The name of the database on which directory volume the benchmark runs. Defaults to index."
-* input[database].type = DiskPerfJobParameter#database
-* input[database].value[x] only code
-* input[database].valueCode from Database
-* input contains fileSize 0..1
-* input[fileSize] obeys file-size-range
-* input[fileSize] ^short = "File Size"
-* input[fileSize] ^definition = "The size of the test file to write and read. Defaults to 4 GiB."
-* input[fileSize].type = DiskPerfJobParameter#file-size
-* input[fileSize].value[x] only Quantity
-* input[fileSize].valueQuantity
-  * system 1..1
-  * system = UCUM
-  * code 1..1
-  * code = #GiBy "gibibyte"
-* input contains phaseDuration 0..1
-* input[phaseDuration] obeys phase-duration-range
-* input[phaseDuration] ^short = "Phase Duration"
-* input[phaseDuration] ^definition = "The duration of the random read and the fsync phase. Defaults to 30 seconds."
-* input[phaseDuration].type = DiskPerfJobParameter#phase-duration
-* input[phaseDuration].value[x] only Quantity
-* input[phaseDuration].valueQuantity
-  * system 1..1
-  * system = UCUM
-  * code 1..1
-  * code = #s "seconds"
-* input contains maxConcurrency 0..1
-* input[maxConcurrency] obeys max-concurrency-limit
-* input[maxConcurrency] ^short = "Max Concurrency"
-* input[maxConcurrency] ^definition = "The maximum number of concurrent reader threads of the random read sweep, between 1 and 1024. The sweep measures one run per concurrency level, doubling the number of readers from 1 up to the maximum. Defaults to 32."
-* input[maxConcurrency].type = DiskPerfJobParameter#max-concurrency
-* input[maxConcurrency].value[x] only positiveInt
+* code = JobType#disk-perf
+* insert DiskPerfJobInputs
 * output ^slicing.discriminator.type = #pattern
 * output ^slicing.discriminator.path = "type"
 * output ^slicing.rules = #open
@@ -270,21 +231,6 @@ Description: "A job measuring the performance of the disk volume of one of the d
   * system = UCUM
   * code 1..1
   * code = #s "seconds"
-
-Invariant: file-size-range
-Description: "The file size is between 1 MiB (0.0009765625 GiB) and 64 GiB."
-Severity: #error
-Expression: "value.ofType(Quantity).value >= 0.0009765625 and value.ofType(Quantity).value <= 64"
-
-Invariant: phase-duration-range
-Description: "The phase duration is positive and at most 300 seconds."
-Severity: #error
-Expression: "value.ofType(Quantity).value > 0 and value.ofType(Quantity).value <= 300"
-
-Invariant: max-concurrency-limit
-Description: "The maximum concurrency is at most 1024."
-Severity: #error
-Expression: "value.ofType(positiveInt) <= 1024"
 
 Instance: DiskPerfJobExample
 InstanceOf: DiskPerfJob

@@ -424,6 +424,15 @@
   [{:keys [context-path]} {:blaze/keys [base-url]} {:keys [id]}]
   (str base-url context-path "/__async-status/" id))
 
+(defmulti params
+  "Returns the parameters of `job` as map or an anomaly if they are invalid.
+
+  Job types that can be created by clients implement this. The map is the one
+  the function creating jobs of that type takes, so default values aren't
+  included."
+  {:arglists '([job])}
+  job-type)
+
 (defmulti response-resource
   "Returns the resource the async status endpoint embeds in the response
   bundle entry of the completed `job` or nil if the job type doesn't provide

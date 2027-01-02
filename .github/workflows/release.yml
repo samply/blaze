@@ -13,8 +13,10 @@ jobs:
   # later could silently produce something different. Whatever serves the guide
   # later is populated from those assets.
   #
-  # A release publishes the guide only when modules/ig changed since the newest
-  # release that carries a rendering. The artifacts change about three times a
+  # A release publishes the guide only when its sources changed since the newest
+  # release that carries a rendering. The sources are modules/ig, the parameters
+  # of the jobs (parameters.edn in the job modules) and modules/job-fsh, which
+  # generates FSH from them. The artifacts change about three times a
   # year against roughly twenty releases, so publishing per release would fill
   # the version history with versions that differ in nothing.
   #
@@ -45,9 +47,9 @@ jobs:
         persist-credentials: false
 
     # The newest release carrying a rendering is the version the guide was last
-    # published at, so modules/ig is compared against its tag. One API call, no
+    # published at, so the sources are compared against its tag. One API call, no
     # downloads. With no such release the guide is published unconditionally,
-    # because nothing guarantees that the next release touches modules/ig and
+    # because nothing guarantees that the next release touches the sources and
     # the archive would otherwise stay empty indefinitely.
     #
     # The release being published is excluded from that search. Re-running the
@@ -55,7 +57,7 @@ jobs:
     # diff its tag against itself, and skip — leaving it with some of its assets
     # and no error.
     #
-    # The test is coarse: a comment-only edit under modules/ig publishes. At
+    # The test is coarse: a comment-only edit of the sources publishes. At
     # seven commits touching the guide in 2.5 years that is noise, and the cost
     # is one superfluous published version rather than a wrong one.
     - name: Decide Whether to Publish
@@ -71,7 +73,7 @@ jobs:
         if [ -z "$last" ]; then
           echo "No release carries a rendering yet, publishing."
           echo "publish=true" >>"$GITHUB_OUTPUT"
-        elif git diff --quiet "$last" HEAD -- modules/ig; then
+        elif git diff --quiet "$last" HEAD -- modules/ig modules/job-fsh 'modules/job-*/parameters.edn'; then
           echo "Implementation Guide unchanged since $last, skipping."
           echo "publish=false" >>"$GITHUB_OUTPUT"
         else

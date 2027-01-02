@@ -31,7 +31,7 @@ Description: "The return preference of the `Prefer` header of an asynchronous re
 Profile: AsyncInteractionJob
 Parent: Job
 Description: "A job executing a request of the Asynchronous Interaction Request Pattern. Its input references the request bundle and its output the response bundle."
-* code = JobType#async-interaction "Asynchronous Interaction Request"
+* code = JobType#async-interaction
 * input ^slicing.discriminator.type = #pattern
 * input ^slicing.discriminator.path = "type"
 * input ^slicing.rules = #open

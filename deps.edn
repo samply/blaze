@@ -215,6 +215,7 @@
     "-d" "modules/job-async-interaction"
     "-d" "modules/job-compact"
     "-d" "modules/job-disk-perf"
+    "-d" "modules/job-fsh"
     "-d" "modules/job-re-index"
     "-d" "modules/job-scheduler"
     "-d" "modules/job-test-util"

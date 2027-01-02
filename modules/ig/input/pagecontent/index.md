@@ -10,9 +10,10 @@ The artifacts in this guide describe:
 
 - **Job profiles** (`Job`, `DiskPerfJob`, `ReIndexJob`, `CompactJob`, `AsyncInteractionJob`) — the Task-based job system Blaze uses for asynchronous and administrative operations.
 - **Asynchronous interaction profiles** (`AsyncInteractionRequestBundle`, `AsyncInteractionResponseBundle`) — the Bundle profiles of the asynchronous interaction request pattern.
+- **Operation parameters profiles** (`CompactParameters`, `DiskPerfParameters`) — the Parameters profiles of the input of the operations that create a job.
 - **Code systems and value sets** — the enumerations used in job parameters, job outputs, status reasons, databases, column families, validation status and access control.
 - **Search parameters** (`TaskInput`, `TaskOutput`) — search parameters on Task resources.
-- **Operation definitions** — `$disk-perf`, which measures the I/O performance of the disk a database lives on, and `$evaluate-measure`, which calculates a Measure as Blaze implements it.
+- **Operation definitions** — `$compact`, which compacts a column family of a database, `$disk-perf`, which measures the I/O performance of the disk a database lives on, and `$evaluate-measure`, which calculates a Measure as Blaze implements it.
 - **Extensions** — `disk-perf-concurrency` and `validation-outcome`.
 - **Naming systems** — the job number Blaze assigns to every job.
 - **Graph definitions** — `PatientPurge`, selecting the resources the Patient `$purge` operation erases together with the patient.

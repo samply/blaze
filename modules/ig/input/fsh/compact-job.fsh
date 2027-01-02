@@ -3,8 +3,7 @@ Id: CompactJobParameter
 Title: "Compact Job Parameter"
 Description: "Types of the inputs of a compact job."
 * insert ShareableCodeSystem
-* #database "Database"
-* #column-family "Column Family"
+* insert CompactJobParameterCodes
 
 CodeSystem: CompactJobOutput
 Id: CompactJobOutput
@@ -16,22 +15,8 @@ Description: "Types of the outputs of a compact job."
 Profile: CompactJob
 Parent: Job
 Description: "A job compacting one column family of one of the databases of Blaze."
-* code = JobType#compact "Compact a Database Column Family"
-* input ^slicing.discriminator.type = #pattern
-* input ^slicing.discriminator.path = "type"
-* input ^slicing.rules = #open
-* input contains database 1..1
-* input[database] ^short = "Database"
-* input[database] ^definition = "The name of the database to compact."
-* input[database].type = CompactJobParameter#database
-* input[database].value[x] only code
-* input[database].valueCode from Database
-* input contains columnFamily 1..1
-* input[columnFamily] ^short = "Column Family"
-* input[columnFamily] ^definition = "The name of the column family to compact."
-* input[columnFamily].type = CompactJobParameter#column-family
-* input[columnFamily].value[x] only code
-* input[columnFamily].valueCode from ColumnFamily
+* code = JobType#compact
+* insert CompactJobInputs
 * output ^slicing.discriminator.type = #pattern
 * output ^slicing.discriminator.path = "type"
 * output ^slicing.rules = #open

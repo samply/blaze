@@ -1,0 +1,31 @@
+{:id "disk-perf"
+ :name "DiskPerf"
+ :parameters
+ [{:code "database"
+   :type :code
+   :value-set "Database"
+   :default "index"
+   :short "Database"
+   :definition "The name of the database on which directory volume the benchmark runs."}
+  {:code "file-size"
+   :type :decimal
+   :unit {:code "GiBy" :display "gibibyte"}
+   :min 0.0009765625M
+   :max 64M
+   :default 4M
+   :short "File Size"
+   :definition "The size of the test file to write and read."}
+  {:code "phase-duration"
+   :type :decimal
+   :unit {:code "s" :display "seconds"}
+   :min 0.001M
+   :max 300M
+   :default 30M
+   :short "Phase Duration"
+   :definition "The duration of the random read and the fsync phase."}
+  {:code "max-concurrency"
+   :type :positiveInt
+   :max 1024
+   :default 32
+   :short "Max Concurrency"
+   :definition "The maximum number of concurrent reader threads of the random read sweep. The sweep measures one run per concurrency level, doubling the number of readers from 1 up to the maximum."}]}

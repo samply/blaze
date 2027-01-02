@@ -1,4 +1,4 @@
-{:paths ["src" "target/generated-resources"]
+{:paths ["src" "resources"]
 
  :deps
  {blaze/executor
@@ -7,19 +7,8 @@
   blaze/job-scheduler
   {:local/root "../job-scheduler"}}
 
- :deps/prep-lib
- {:alias :build
-  :fn copy-profiles
-  :ensure "target/generated-resources"}
-
  :aliases
- {:build
-  {:deps
-   {io.github.clojure/tools.build
-    {:git/tag "v0.10.14" :git/sha "1176afd"}}
-   :ns-default build}
-
-  :test
+ {:test
   {:extra-paths ["test"]
 
    :extra-deps

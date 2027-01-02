@@ -23,6 +23,9 @@
    [blaze.job.disk-perf :as job-disk-perf]
    [blaze.job.disk-perf-spec]
    [blaze.job.disk-perf.engine :as engine]
+   [blaze.job.disk-perf.parameter :as disk-perf-parameter]
+   [blaze.job.parameter :as parameter]
+   [blaze.job.parameter.spec]
    [blaze.job.test-util :as jtu]
    [blaze.job.util :as job-util]
    [blaze.module.test-util :refer [given-failed-system with-system]]
@@ -225,20 +228,35 @@
   (testing "the parameter bounds are valid"
     (are [params] (s/valid? ::job-disk-perf/params params)
       {:file-size 0.0009765625M}
+      {:database "index"}
+      {:database "transaction"}
+      {:database "resource"}
       {:file-size 64M}
-      {:phase-duration 0.2M}
+      {:phase-duration 0.001M}
       {:phase-duration 300M}
       {:max-concurrency 1}
       {:max-concurrency 1024}))
 
   (testing "out-of-range parameters are invalid"
     (are [params] (not (s/valid? ::job-disk-perf/params params))
+      {:database "foo"}
       {:file-size 0.0009M}
       {:file-size 100M}
       {:phase-duration 0M}
+      {:phase-duration 0.0009M}
       {:phase-duration 400M}
       {:max-concurrency 0}
       {:max-concurrency 1025})))
+
+(deftest description-test
+  (is (s/valid? ::parameter/description disk-perf-parameter/description)))
+
+(deftest params-test
+  (testing "reads what job writes"
+    (are [params] (= params (job-util/params (job-disk-perf/job (bt/offset-date-time) params)))
+      {}
+      {:database "index"}
+      {:database "transaction" :file-size 4M :phase-duration 30M :max-concurrency 8})))
 
 (defn- output-value [job code]
   (job-util/output-value job (canonical/url "CodeSystem/DiskPerfJobOutput") code))
@@ -386,7 +404,7 @@
       (testing "the job has failed"
         (given @(jtu/pull-job system :failed)
           jtu/combined-status := :failed
-          job-util/error-msg := "Invalid `file-size` parameter 100 GiB. The file size has to be between 1 MiB and 64 GiB."))))
+          job-util/error-msg := "Invalid value for parameter `file-size`. Should be a decimal between 0.0009765625 and 64 GiBy but was `100`."))))
 
   (testing "invalid phase duration"
     (with-system [{:blaze/keys [job-scheduler] :as system} (config (new-tmp-dir!))]
@@ -398,7 +416,7 @@
       (testing "the job has failed"
         (given @(jtu/pull-job system :failed)
           jtu/combined-status := :failed
-          job-util/error-msg := "Invalid `phase-duration` parameter 0 s. The phase duration has to be between 0 and 300 seconds."))))
+          job-util/error-msg := "Invalid value for parameter `phase-duration`. Should be a decimal between 0.001 and 300 s but was `0`."))))
 
   (testing "invalid max concurrency"
     (with-system [{:blaze/keys [job-scheduler] :as system} (config (new-tmp-dir!))]
@@ -410,7 +428,7 @@
       (testing "the job has failed"
         (given @(jtu/pull-job system :failed)
           jtu/combined-status := :failed
-          job-util/error-msg := "Invalid `max-concurrency` parameter 1025. The maximum concurrency has to be between 1 and 1024.")))))
+          job-util/error-msg := "Invalid value for parameter `max-concurrency`. Should be an integer between 1 and 1024 but was `1025`.")))))
 
 (defn- pull-job-in-phase*
   [{:blaze.db.admin/keys [node] :as system} id phase]

@@ -1,10 +1,9 @@
 (ns blaze.admin-api
   (:refer-clojure :exclude [str])
   (:require
+   [blaze.admin-api.job :as job]
    [blaze.admin-api.spec]
-   [blaze.admin-api.validator :as validator]
-   [blaze.admin-api.validator.spec]
-   [blaze.anomaly :as ba :refer [if-ok]]
+   [blaze.anomaly :refer [if-ok]]
    [blaze.async.comp :as ac :refer [do-sync]]
    [blaze.db.impl.index.patient-last-change :as plc]
    [blaze.db.kv :as kv]
@@ -13,10 +12,8 @@
    [blaze.elm.expression.cache :as ec]
    [blaze.elm.expression.cache.bloom-filter :as-alias bloom-filter]
    [blaze.elm.expression.spec]
-   [blaze.fhir.canonical :as canonical]
    [blaze.fhir.parsing-context.spec]
    [blaze.fhir.response.create :as create-response]
-   [blaze.fhir.spec :as fhir-spec]
    [blaze.fhir.writing-context.spec]
    [blaze.handler.fhir.util :as fhir-util]
    [blaze.handler.util :as handler-util]
@@ -24,7 +21,6 @@
    [blaze.job-scheduler :as js]
    [blaze.job-scheduler.spec]
    [blaze.job.canonical :as jc]
-   [blaze.job.re-index]
    [blaze.middleware.auth-guard :as auth-guard]
    [blaze.middleware.fhir.auth-guard :as fhir-auth-guard]
    [blaze.middleware.fhir.db :as db]
@@ -211,42 +207,13 @@
   {:name :link-headers
    :wrap link-headers/wrap-link-headers})
 
-(def ^:private allowed-profiles
-  (into #{}
-        (mapcat #(canonical/urls (str "StructureDefinition/" %)))
-        ["AsyncInteractionJob" "CompactJob" "DiskPerfJob" "ReIndexJob"]))
-
-(defn- check-profile [resource]
-  (if (some allowed-profiles (map :value (-> resource :meta :profile)))
-    resource
-    (ba/incorrect
-     "No allowed profile found."
-     :outcome
-     {:fhir/type :fhir/OperationOutcome
-      :issue
-      [{:fhir/type :fhir.OperationOutcome/issue
-        :severity #fhir/code "error"
-        :code #fhir/code "value"
-        :details #fhir/CodeableConcept
-                  {:text #fhir/string "No allowed profile found."}}]})))
-
-(defn- validate [validator writing-context resource]
-  (->> (fhir-spec/write-json-as-string writing-context resource)
-       (validator/validate validator)))
-
-(defn- error-issues [outcome]
-  (update outcome :issue (partial filterv (comp #{"error"} :value :severity))))
-
 (def ^:private wrap-validate-job
   {:name :wrap-validate-job
-   :wrap (fn [handler validator writing-context]
+   :wrap (fn [handler]
            (fn [{:keys [body] :as request}]
-             (if-ok [body (check-profile body)]
-               (let [outcome (error-issues (validate validator writing-context body))]
-                 (if (seq (:issue outcome))
-                   (ac/completed-future (ring/bad-request outcome))
-                   (handler request)))
-               #(ac/completed-future (ring/bad-request (:outcome %))))))})
+             (if-ok [_ (job/check body)]
+               (handler request)
+               ac/completed-future)))})
 
 (defn wrap-error* [handler]
   (fn [request]
@@ -261,7 +228,7 @@
   (.to CaseFormat/LOWER_HYPHEN CaseFormat/LOWER_CAMEL s))
 
 (defn- router
-  [{:keys [context-path admin-node validator parsing-context writing-context
+  [{:keys [context-path admin-node parsing-context writing-context
            auth-backend dbs create-job-handler read-job-handler
            history-job-handler search-type-job-handler pause-job-handler
            resume-job-handler cancel-job-handler cql-cache-stats-handler
@@ -322,7 +289,7 @@
         :handler search-type-job-handler}
        :post
        {:middleware [[wrap-resource parsing-context "Task"]
-                     [wrap-validate-job validator writing-context]]
+                     wrap-validate-job]
         :handler create-job-handler}}]
      ["/{id}"
       {:middleware [wrap-invalid-id]}
@@ -403,9 +370,8 @@
           (ac/completed-future)))))
 
 (defmethod m/pre-init-spec :blaze/admin-api [_]
-  (s/keys :req-un [:blaze/context-path ::admin-node :blaze.admin-api/validator
-                   :blaze.fhir/parsing-context :blaze.fhir/writing-context
-                   :blaze/job-scheduler ::read-job-handler
+  (s/keys :req-un [:blaze/context-path ::admin-node :blaze.fhir/parsing-context
+                   :blaze.fhir/writing-context :blaze/job-scheduler ::read-job-handler
                    ::history-job-handler ::search-type-job-handler ::settings
                    ::features]
           :opt [::dbs ::expr/cache]

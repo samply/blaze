@@ -1,0 +1,8 @@
+{:id "re-index"
+ :name "ReIndex"
+ :parameters
+ [{:code "search-param-url"
+   :type :canonical
+   :required true
+   :short "Search Param URL"
+   :definition "The URL of the Search Parameter to (re)index."}]}

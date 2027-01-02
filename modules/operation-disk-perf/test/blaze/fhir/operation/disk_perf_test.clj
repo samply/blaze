@@ -4,6 +4,7 @@
    [blaze.db.api :as d]
    [blaze.db.api-stub :as api-stub :refer [with-db with-system-data]]
    [blaze.fhir.operation.disk-perf]
+   [blaze.fhir.spec.type :as type]
    [blaze.fhir.util :as fu]
    [blaze.handler.util :as handler-util]
    [blaze.module.test-util :refer [given-failed-system]]
@@ -96,20 +97,26 @@
 
   (testing "invalid database parameter"
     (with-handler [handler]
-      (let [{:keys [status body]}
-            @(handler {:body (fu/parameters "database" #fhir/integer 1)})]
+      (doseq [[value msg]
+              [[#fhir/integer 1 "Should be of type `code` but was of type `integer`."]
+               [#fhir/code "foo" "Should be one of `index`, `transaction` or `resource` but was `foo`."]]]
+        (let [{:keys [status body]}
+              @(handler {:body (fu/parameters "database" value)})]
 
-        (is (= 400 status))
+          (is (= 400 status))
 
-        (given body
-          :fhir/type := :fhir/OperationOutcome
-          [:issue 0 :severity] := #fhir/code "error"
-          [:issue 0 :code] := #fhir/code "invalid"
-          [:issue 0 :diagnostics] := #fhir/string "Invalid value for parameter `database`. Has to be a code."))))
+          (given body
+            :fhir/type := :fhir/OperationOutcome
+            [:issue 0 :severity] := #fhir/code "error"
+            [:issue 0 :code] := #fhir/code "invalid"
+            [:issue 0 :diagnostics] := (type/string (str "Invalid value for parameter `database`. " msg)))))))
 
   (testing "invalid file-size parameter"
     (with-handler [handler]
-      (doseq [value [#fhir/decimal 0.0001M #fhir/decimal 100M #fhir/integer 1]]
+      (doseq [[value msg]
+              [[#fhir/decimal 0.0001M "Should be a decimal between 0.0009765625 and 64 GiBy but was `0.0001`."]
+               [#fhir/decimal 100M "Should be a decimal between 0.0009765625 and 64 GiBy but was `100`."]
+               [#fhir/integer 1 "Should be of type `decimal` but was of type `integer`."]]]
         (let [{:keys [status body]}
               @(handler {:body (fu/parameters "file-size" value)})]
 
@@ -119,11 +126,14 @@
             :fhir/type := :fhir/OperationOutcome
             [:issue 0 :severity] := #fhir/code "error"
             [:issue 0 :code] := #fhir/code "invalid"
-            [:issue 0 :diagnostics] := #fhir/string "Invalid value for parameter `file-size`. Has to be a decimal between 1 MiB and 64 GiB.")))))
+            [:issue 0 :diagnostics] := (type/string (str "Invalid value for parameter `file-size`. " msg)))))))
 
   (testing "invalid phase-duration parameter"
     (with-handler [handler]
-      (doseq [value [#fhir/decimal 0M #fhir/decimal 301M #fhir/integer 10]]
+      (doseq [[value msg]
+              [[#fhir/decimal 0M "Should be a decimal between 0.001 and 300 s but was `0`."]
+               [#fhir/decimal 301M "Should be a decimal between 0.001 and 300 s but was `301`."]
+               [#fhir/integer 10 "Should be of type `decimal` but was of type `integer`."]]]
         (let [{:keys [status body]}
               @(handler {:body (fu/parameters "phase-duration" value)})]
 
@@ -133,11 +143,14 @@
             :fhir/type := :fhir/OperationOutcome
             [:issue 0 :severity] := #fhir/code "error"
             [:issue 0 :code] := #fhir/code "invalid"
-            [:issue 0 :diagnostics] := #fhir/string "Invalid value for parameter `phase-duration`. Has to be a decimal between 0 and 300 seconds.")))))
+            [:issue 0 :diagnostics] := (type/string (str "Invalid value for parameter `phase-duration`. " msg)))))))
 
   (testing "invalid max-concurrency parameter"
     (with-handler [handler]
-      (doseq [value [#fhir/integer 0 #fhir/positiveInt 1025 #fhir/decimal 4M]]
+      (doseq [[value msg]
+              [[#fhir/integer 0 "Should be of type `positiveInt` but was of type `integer`."]
+               [#fhir/positiveInt 1025 "Should be an integer between 1 and 1024 but was `1025`."]
+               [#fhir/decimal 4M "Should be of type `positiveInt` but was of type `decimal`."]]]
         (let [{:keys [status body]}
               @(handler {:body (fu/parameters "max-concurrency" value)})]
 
@@ -147,7 +160,7 @@
             :fhir/type := :fhir/OperationOutcome
             [:issue 0 :severity] := #fhir/code "error"
             [:issue 0 :code] := #fhir/code "invalid"
-            [:issue 0 :diagnostics] := #fhir/string "Invalid value for parameter `max-concurrency`. Has to be an integer between 1 and 1024.")))))
+            [:issue 0 :diagnostics] := (type/string (str "Invalid value for parameter `max-concurrency`. " msg)))))))
 
   (testing "success"
     (testing "without parameters"
@@ -165,7 +178,7 @@
     (testing "with boundary parameters"
       (doseq [[name value] [["file-size" #fhir/decimal 0.0009765625M]
                             ["file-size" #fhir/decimal 64M]
-                            ["phase-duration" #fhir/decimal 0.2M]
+                            ["phase-duration" #fhir/decimal 0.001M]
                             ["phase-duration" #fhir/decimal 300M]
                             ["max-concurrency" #fhir/positiveInt 1]
                             ["max-concurrency" #fhir/positiveInt 1024]]]

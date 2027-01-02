@@ -8,7 +8,7 @@
   resumed job stays resumed until its first progress update, which happens
   right after the benchmark has started."
   (:require
-   [blaze.anomaly :as ba :refer [if-ok when-ok]]
+   [blaze.anomaly :as ba :refer [if-ok]]
    [blaze.async.comp :as ac]
    [blaze.executors :as ex]
    [blaze.fhir.canonical :as canonical]
@@ -16,8 +16,10 @@
    [blaze.fhir.util :as fu]
    [blaze.job-scheduler.protocols :as p]
    [blaze.job.disk-perf.engine :as engine]
+   [blaze.job.disk-perf.parameter :as disk-perf-parameter]
    [blaze.job.disk-perf.score :as score]
    [blaze.job.disk-perf.spec]
+   [blaze.job.parameter :as parameter]
    [blaze.job.util :as job-util]
    [blaze.module :as m]
    [blaze.time :as bt]
@@ -35,14 +37,6 @@
 (def ^:private parameter-system (canonical/url "CodeSystem/DiskPerfJobParameter"))
 
 (def ^:private output-system (canonical/url "CodeSystem/DiskPerfJobOutput"))
-
-(def ^:private ^:const ^long default-file-size (* 4 u/gib))
-
-(def ^:private ^:const ^long default-phase-duration-millis 30000)
-
-(def ^:private ^:const ^long default-max-concurrency 32)
-
-(def ^:private ^:const ^long max-concurrency-limit 1024)
 
 (defn- coding [system code]
   (type/coding {:system (type/uri-interned system) :code (type/code code)}))
@@ -85,45 +79,21 @@
     max-concurrency
     (update :input conj-vec (task-input "max-concurrency" (type/positiveInt max-concurrency)))))
 
-(defn- database [job]
-  (or (:value (job-util/input-value job parameter-system "database")) "index"))
+(defmethod job-util/params :disk-perf [job]
+  (parameter/job-params disk-perf-parameter/description job))
 
-(defn- dir [{:keys [dirs]} job]
-  (let [database (database job)]
-    (or (get dirs database)
-        (ba/incorrect (format "No local storage directory available for the `%s` database." database)))))
+(defn- find-dir [{:keys [dirs]} database]
+  (or (get dirs database)
+      (ba/incorrect (format "No local storage directory available for the `%s` database." database))))
 
-(defn- file-size-bytes [job]
-  (if-some [file-size (job-util/input-value job parameter-system "file-size")]
-    (let [gib-value (-> file-size :value :value)]
-      (if (s/valid? ::file-size gib-value)
-        (long (* gib-value u/gib))
-        (ba/incorrect (format "Invalid `file-size` parameter %s GiB. The file size has to be between 1 MiB and 64 GiB." gib-value))))
-    default-file-size))
-
-(defn- phase-duration-millis [job]
-  (if-some [phase-duration (job-util/input-value job parameter-system "phase-duration")]
-    (let [seconds (-> phase-duration :value :value)]
-      (if (s/valid? ::phase-duration seconds)
-        (long (* seconds 1000))
-        (ba/incorrect (format "Invalid `phase-duration` parameter %s s. The phase duration has to be between 0 and 300 seconds." seconds))))
-    default-phase-duration-millis))
-
-(defn- max-concurrency [job]
-  (if-some [value (:value (job-util/input-value job parameter-system "max-concurrency"))]
-    (if (s/valid? ::max-concurrency value)
-      value
-      (ba/incorrect (format "Invalid `max-concurrency` parameter %s. The maximum concurrency has to be between 1 and %d." value max-concurrency-limit)))
-    default-max-concurrency))
-
-(defn- params [{:keys [block-size]} job]
-  (when-ok [file-size (file-size-bytes job)
-            phase-duration-millis (phase-duration-millis job)
-            max-concurrency (max-concurrency job)]
-    {:file-size file-size
-     :block-size block-size
-     :concurrencies (engine/concurrency-levels max-concurrency)
-     :phase-duration-millis phase-duration-millis}))
+(defn- engine-params
+  "Returns the parameters of the engine, which need bytes and milliseconds."
+  {:arglists '([context params])}
+  [{:keys [block-size]} {:keys [file-size phase-duration max-concurrency]}]
+  {:file-size (long (* file-size u/gib))
+   :block-size block-size
+   :concurrencies (engine/concurrency-levels max-concurrency)
+   :phase-duration-millis (long (* phase-duration 1000))})
 
 (def ^:private initial-duration
   #fhir/Quantity
@@ -387,9 +357,10 @@
   "Calls `f` with the directory and the parameters of `job` or fails `job` if
   they are invalid."
   [{:keys [admin-node] :as context} job f]
-  (if-ok [dir (dir context job)
-          params (params context job)]
-    (f dir params)
+  (if-ok [params (job-util/params job)
+          {:keys [database] :as params} (parameter/with-defaults disk-perf-parameter/description params)
+          dir (find-dir context database)]
+    (f dir (engine-params context params))
     (partial job-util/update-job admin-node job job-util/fail-job)))
 
 (defn- on-start [{:keys [admin-node] :as context} job]

@@ -12,9 +12,7 @@
 (defn copy-profiles [_]
   (doseq [file ["Bundle-JobSearchParameterBundle"
                 "CodeSystem-ColumnFamily"
-                "CodeSystem-Database"
-                "ValueSet-ColumnFamily"
-                "ValueSet-Database"]]
+                "CodeSystem-Database"]]
     (b/copy-file
      {:src (str "../ig/fsh-generated/resources/" file ".json")
       :target (str "target/generated-resources/blaze/db/" file ".json")})))

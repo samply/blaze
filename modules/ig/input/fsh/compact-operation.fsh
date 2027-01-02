@@ -12,23 +12,20 @@ Usage: #definition
 * system = true
 * type = false
 * instance = false
-* parameter[+]
-  * name = #database
-  * use = #in
-  * min = 1
-  * max = "1"
-  * documentation = "The name of the database holding the column family."
-  * type = #code
-  * binding
-    * strength = #required
-    * valueSet = "https://blaze-server.org/fhir/ValueSet/Database"
-* parameter[+]
-  * name = #column-family
-  * use = #in
-  * min = 1
-  * max = "1"
-  * documentation = "The name of the column family to compact. Which column families exist depends on the database."
-  * type = #code
-  * binding
-    * strength = #required
-    * valueSet = "https://blaze-server.org/fhir/ValueSet/ColumnFamily"
+* inputProfile = Canonical(CompactParameters)
+* insert CompactOperationParameters
+
+Profile: CompactParameters
+Parent: Parameters
+Id: CompactParameters
+Title: "Compact Parameters"
+Description: "The in parameters of the $compact operation."
+* insert CompactParametersSlices
+
+Instance: CompactParametersExample
+InstanceOf: CompactParameters
+Description: "The in parameters of a compaction of the search param value index."
+* parameter[database].name = "database"
+* parameter[database].valueCode = #index
+* parameter[columnFamily].name = "column-family"
+* parameter[columnFamily].valueCode = #search-param-value-index

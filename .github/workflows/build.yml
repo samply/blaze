@@ -92,6 +92,12 @@ jobs:
       with:
         node-version-file: .nvmrc
 
+    # generates the FSH of the job parameters
+    - name: Setup Clojure
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
+      with:
+        cli: ${{ env.CLOJURE_CLI_VERSION }}
+
     - name: Install Validator
       run: .github/scripts/install-validator.sh
 
@@ -251,6 +257,7 @@ jobs:
         - job-async-interaction
         - job-compact
         - job-disk-perf
+        - job-fsh
         - job-re-index
         - job-scheduler
         - job-util
@@ -3248,6 +3255,9 @@ jobs:
     - name: Create Invalid Jobs
       run: .github/scripts/admin-api/create-invalid-jobs.sh
 
+    - name: Create Job
+      run: .github/scripts/admin-api/create-job.sh
+
     - name: Create Async Job
       run: .github/scripts/admin-api/async-job.sh
 
@@ -3256,6 +3266,12 @@ jobs:
 
     - name: Compact Unknown Database
       run: .github/scripts/compact-unknown-database.sh
+
+    - name: Compact Unknown Column Family
+      run: .github/scripts/compact-unknown-column-family.sh
+
+    - name: Invalid Disk Performance Parameters
+      run: .github/scripts/disk-perf-invalid-parameters.sh
 
     - name: Measure Disk Performance
       run: .github/scripts/disk-perf.sh
